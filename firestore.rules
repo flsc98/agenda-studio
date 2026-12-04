@@ -1,0 +1,112 @@
+rules_version = '2';
+// Regras de segurança da agenda do studio.
+// E-mail da Carol (o mesmo cadastrado em Authentication → Usuários).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function ehCarol() {
+      return request.auth != null && request.auth.token.email == 'carol.ronch@gmail.com';
+    }
+    // minutos que a cliente tem para pagar o sinal
+    function prazoMin() {
+      return get(/databases/$(database)/documents/config/studio).data.holdMin;
+    }
+    function expirou() {
+      return resource.data.criado < request.time - duration.value(prazoMin(), 'm');
+    }
+    function pacoteAtivo(cod) {
+      let p = get(/databases/$(database)/documents/pacotes/$(cod)).data;
+      return p.status == 'ativo' && p.validade > request.time;
+    }
+    // Cada bloco de 30 min ocupado é um documento "dia_hora" (ex.: 2026-12-05_09:30)
+    // st 'pendente' = aguardando sinal; st 'pago' com pac = agendamento usando saldo de pacote ativo
+    function blocoValido(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['dia', 'hora', 'ini', 'st', 'criado', 'pac'])
+        && (d.st == 'pendente' || (d.st == 'pago' && d.pac is string && pacoteAtivo(d.pac)))
+        && d.criado == request.time
+        && d.dia is string && d.hora is string && d.ini is string
+        && id == d.dia + '_' + d.hora;
+    }
+
+    // Configuração (horários, procedimentos, pacotes, Pix): todos leem, só a Carol altera
+    match /config/{doc} {
+      allow read: if true;
+      allow write: if ehCarol();
+    }
+
+    // Ajustes por dia (fechado, horário especial, feriado)
+    match /dias/{dia} {
+      allow read: if true;
+      allow write: if ehCarol();
+    }
+
+    // Blocos ocupados — sem nome de cliente, por isso pode ser público
+    match /ocupados/{id} {
+      allow read: if true;
+      allow delete: if ehCarol();
+      allow create: if ehCarol() || blocoValido(id);
+      allow update: if ehCarol()
+        // cliente pega um bloco cuja reserva passou do prazo sem pagamento
+        || (resource.data.st == 'pendente' && expirou() && blocoValido(id))
+        // cliente avisa "Já paguei" dentro do prazo
+        || (resource.data.st == 'pendente' && !expirou()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['st'])
+            && request.resource.data.st == 'pago');
+    }
+
+    // Reservas (dados das clientes) — só a Carol lê
+    match /reservas/{id} {
+      allow read, delete: if ehCarol();
+      allow create: if ehCarol() || (
+        request.resource.data.keys().hasOnly(['dia', 'hora', 'nome', 'fone', 'cid', 'servs', 'serv', 'dur', 'total', 'acrescimo', 'criado', 'status', 'pacote', 'itensPac', 'pago'])
+        && request.resource.data.status == 'pendente'
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() > 1 && request.resource.data.nome.size() < 80
+        && request.resource.data.fone is string && request.resource.data.fone.size() < 30
+        && request.resource.data.cid is string && request.resource.data.cid.size() < 40
+        && request.resource.data.serv is string && request.resource.data.serv.size() < 500
+        && request.resource.data.servs is list && request.resource.data.servs.size() <= 12
+        && request.resource.data.dur is int && request.resource.data.total is number
+        && request.resource.data.criado == request.time
+        && getAfter(/databases/$(database)/documents/ocupados/$(request.resource.data.dia + '_' + request.resource.data.hora)).data.criado == request.time
+        // agendamento pelo pacote já nasce "pago"; os outros só marcam pago depois, com "Já paguei"
+        && (('pacote' in request.resource.data)
+              ? (request.resource.data.pago == true && pacoteAtivo(request.resource.data.pacote))
+              : !('pago' in request.resource.data))
+      );
+      allow update: if ehCarol() || (
+        // cliente marca "Já paguei" na própria reserva (o id é secreto, só ela tem)
+        resource.data.status == 'pendente'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pago', 'pagoEm'])
+        && request.resource.data.pago == true
+        && request.resource.data.pagoEm == request.time
+      );
+    }
+
+    // Pacotes — o código (id) é secreto: quem tem o link consulta o próprio saldo
+    match /pacotes/{cod} {
+      allow get: if true;
+      allow list, delete: if ehCarol();
+      allow create: if ehCarol() || (
+        request.resource.data.keys().hasOnly(['nome', 'fone', 'cid', 'tipo', 'itens', 'saldo', 'valor', 'validadeDias', 'status', 'criado', 'pago'])
+        && request.resource.data.status == 'aguardando'
+        && request.resource.data.pago == false
+        && request.resource.data.nome is string && request.resource.data.nome.size() > 1 && request.resource.data.nome.size() < 80
+        && request.resource.data.fone is string && request.resource.data.fone.size() < 30
+        && request.resource.data.criado == request.time
+      );
+      allow update: if ehCarol() || (
+        resource.data.status == 'aguardando'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pago', 'pagoEm'])
+        && request.resource.data.pago == true
+        && request.resource.data.pagoEm == request.time
+      );
+    }
+
+    // Cadastro de clientes — só a Carol
+    match /clientes/{id} {
+      allow read, write: if ehCarol();
+    }
+  }
+}

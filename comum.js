@@ -1,0 +1,238 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
+export const app = configurado ? initializeApp(firebaseConfig) : null;
+export const db = app ? getFirestore(app) : null;
+export const auth = app ? getAuth(app) : null;
+
+/** Tamanho de cada bloco da agenda, em minutos. */
+export const G = 30;
+
+// Configuração padrão do studio (usada até a Carol salvar os Ajustes)
+const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação tradicional", ADIC = "Adicionais";
+/** Filtros da página da cliente, na ordem em que aparecem (as categorias + Pacotes). */
+export const FILTROS = [ALONG, GEL, TRAD, "Pacotes", ADIC];
+export const ORIENTACOES_PADRAO = `• Se acontecer algum imprevisto, pedimos que avise com pelo menos 24 horas de antecedência.
+• Em caso de cancelamento com menos de 24 horas de antecedência ou não comparecimento, o valor do agendamento não será reembolsado.
+• Para proporcionar uma experiência personalizada, pedimos que venha sem acompanhantes.
+• Temos tolerância de até 10 minutos de atraso. Atrasos superiores podem afetar o tempo do procedimento e levar ao cancelamento do atendimento, para não prejudicar as próximas clientes. Nesses casos, o valor do agendamento não será reembolsado.
+• Pedimos que não chegue com muita antecedência: o ideal é chegar no máximo 5 minutos antes do horário marcado.
+• Para procedimentos de esmaltação em gel — incluindo Alongamento Soft Gel e Banho de Gel — há cuidados recomendados para prolongar o resultado. As orientações serão explicadas durante o atendimento.
+Agradecemos a compreensão e esperamos você! 💅🏻🤍`;
+export const CFG_PADRAO = {
+  nome: "Studio Carol Cardoso",
+  dias: [1, 2, 3, 4, 5, 6],
+  ini: "09:00", fim: "18:00",
+  almIni: "12:00", almFim: "13:00",
+  // preco = valor normal; precoRet = valor de retorno se a cliente fez o MESMO procedimento há até diasRet dias
+  // min/max = tempo estimado em minutos (a agenda reserva o máximo); adicional = só junto com outro procedimento
+  servicos: [
+    { cat: ALONG, nome: "Alongamento Soft Gel", preco: 125, precoRet: 120, diasRet: 15, min: 180, max: 210 },
+    { cat: GEL, nome: "Banho de gel", preco: 90, precoRet: 85, diasRet: 15, min: 120, max: 150 },
+    { cat: GEL, nome: "Esmaltação em gel com blindagem", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150 },
+    { cat: TRAD, nome: "Pé", preco: 50, precoRet: 45, diasRet: 7, min: 60, max: 90 },
+    { cat: TRAD, nome: "Mão", preco: 40, precoRet: 35, diasRet: 7, min: 60, max: 90 },
+    { cat: ADIC, nome: "Desenhos simples, traços ou francesinha", preco: 10, min: 0, max: 15, adicional: true },
+    { cat: ADIC, nome: "Acabamento cromado", preco: 10, min: 0, max: 15, adicional: true },
+    { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true },
+    { cat: ADIC, nome: "Remoção de alongamento feito por outra profissional", preco: 30, min: 30, max: 30, adicional: true },
+    { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true },
+    { cat: ADIC, nome: "Remoção de esmaltação em gel feita por outra profissional", preco: 20, min: 30, max: 30, adicional: true }
+  ],
+  // pacotes: pagos à vista; o saldo vale por "validade" dias a partir da aprovação do pagamento
+  pacotes: [
+    { nome: "Pacote 4 mãos e 2 pés", preco: 230, itens: { "Mão": 4, "Pé": 2 }, validade: 30 },
+    { nome: "Pacote 2 mãos e 2 pés", preco: 160, itens: { "Mão": 2, "Pé": 2 }, validade: 30 }
+  ],
+  acrescimo: 20, // por atendimento em domingo ou feriado
+  sinal: 25,
+  holdMin: 30, // minutos para pagar o sinal
+  whatsapp: "",
+  endereco: "",
+  orientacoes: ORIENTACOES_PADRAO,
+  pixChave: "+5547920014431", pixNome: "Caroline Ronchi Cardoso", pixCidade: "Itajai",
+  diasVisiveis: 15
+};
+/** Garante campos novos em configurações salvas por versões antigas. */
+export function normalizaCfg(c) {
+  const cfg = { ...CFG_PADRAO, ...c };
+  if (!Array.isArray(cfg.servicos) || cfg.servicos.some(x => typeof x === "string" || !("cat" in x))) cfg.servicos = CFG_PADRAO.servicos;
+  if (!Array.isArray(cfg.pacotes)) cfg.pacotes = CFG_PADRAO.pacotes;
+  // categorias da versão anterior
+  cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
+  return cfg;
+}
+export const categorias = cfg => { const l = [...new Set(cfg.servicos.map(s => s.cat || "Outros"))]; return l.sort((a, b) => (FILTROS.indexOf(a) + 99) % 99 - (FILTROS.indexOf(b) + 99) % 99); };
+
+export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+export const pad = n => String(n).padStart(2, "0");
+export const chave = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+export const parse = k => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+export const hoje = () => chave(new Date());
+export const somaDias = (k, n) => { const d = parse(k); d.setDate(d.getDate() + n); return chave(d); };
+export const difDias = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+export const toM = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+export const fromM = m => pad(Math.floor(m / 60)) + ":" + pad(m % 60);
+export const DS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+export const DL = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+export const dm = k => { const d = parse(k); return pad(d.getDate()) + "/" + pad(d.getMonth() + 1); };
+export const dma = k => dm(k) + "/" + k.slice(2, 4);
+export const reais = v => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
+export const soDigitos = s => String(s || "").replace(/\D/g, "");
+export const foneWa = s => { const d = soDigitos(s); return d.length === 10 || d.length === 11 ? "55" + d : d; };
+/** Identificador da cliente = telefone só com números (sem o 55). */
+export const idCliente = (fone, nome = "") => {
+  const d = soDigitos(fone).replace(/^55(?=\d{10,11}$)/, "");
+  return d.length >= 10 ? d : "sem-" + String(nome).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+};
+export const idHorario = (dia, hora) => dia + "_" + hora;
+export const ms = t => t ? (t.toMillis ? t.toMillis() : +t) : 0;
+
+/* ---------- procedimentos ---------- */
+export const tempo = m => m < 60 ? m + "min" : Math.floor(m / 60) + "h" + (m % 60 ? pad(m % 60) : "");
+export const faixa = s => +s.min === +s.max ? tempo(+s.max) : !+s.min ? "até " + tempo(+s.max) : tempo(+s.min) + " a " + tempo(+s.max);
+/** Soma preço e tempo dos procedimentos escolhidos (pelos nomes). */
+export function resumo(cfg, nomes = []) {
+  const l = nomes.map(n => cfg.servicos.find(s => s.nome === n)).filter(Boolean);
+  const r = { itens: l, preco: 0, min: 0, max: 0, principais: l.filter(s => !s.adicional).length };
+  l.forEach(s => { r.preco += +s.preco || 0; r.min += +s.min || 0; r.max += +s.max || 0; });
+  r.max = Math.max(G, Math.ceil(r.max / G) * G);
+  return r;
+}
+export const blocosDe = (hora, dur) => Array.from({ length: Math.max(1, Math.ceil(dur / G)) }, (_, i) => fromM(toM(hora) + i * G));
+
+/* ---------- agenda ---------- */
+/** Minutos para pagar o sinal. */
+export const prazoMin = cfg => +cfg.holdMin || 30;
+/** Pendente vencido = reserva que não informou pagamento dentro do prazo. ("pago" não vence: espera a Carol.) */
+export function vencido(oc, cfg, agora = Date.now()) {
+  if (!oc || oc.st !== "pendente" || !oc.criado) return false;
+  return agora - ms(oc.criado) > prazoMin(cfg) * 60e3;
+}
+/** Milissegundos que faltam para o prazo do sinal acabar. */
+export const restaMs = (criado, cfg, agora = Date.now()) => ms(criado) + prazoMin(cfg) * 60e3 - agora;
+/** Blocos de atendimento do dia (expediente, sem a pausa). diaDoc pode ter fechado, ini, fim. */
+export function grade(cfg, dia, dd = {}) {
+  if (dd.fechado) return [];
+  const especial = dd.ini && dd.fim;
+  if (!especial && !(cfg.dias || []).includes(parse(dia).getDay())) return [];
+  const a = toM(especial ? dd.ini : cfg.ini), b = toM(especial ? dd.fim : cfg.fim);
+  const la = cfg.almIni ? toM(cfg.almIni) : 0, lb = cfg.almFim ? toM(cfg.almFim) : 0, out = [];
+  for (let t = a; t + G <= b; t += G) { if (lb > la && t < lb && t + G > la) continue; out.push(fromM(t)); }
+  return out;
+}
+/**
+ * Estado de cada bloco do dia: [{t, st, ini, oc, passado, expediente}]
+ * st: livre | pendente | pago (cliente informou) | agendado | bloqueado
+ */
+export function blocosDoDia(cfg, dia, dd = {}, ocupDia = {}, agora = new Date()) {
+  const g = new Set(grade(cfg, dia, dd)), todos = new Set(g);
+  Object.entries(ocupDia).forEach(([t, o]) => { if (!vencido(o, cfg, agora.getTime())) todos.add(t); });
+  const ehHoje = dia === chave(agora), nm = agora.getHours() * 60 + agora.getMinutes(), passouDia = dia < chave(agora);
+  return [...todos].sort((x, y) => toM(x) - toM(y)).map(t => {
+    const o = ocupDia[t], ativo = o && !vencido(o, cfg, agora.getTime());
+    return { t, st: ativo ? o.st : "livre", ini: ativo ? (o.ini || t) : null, oc: ativo ? o : null, expediente: g.has(t), passado: passouDia || (ehHoje && toM(t) < nm) };
+  });
+}
+/** Horários de início possíveis para um atendimento com a duração dada. */
+export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date()) {
+  const livres = new Set(blocosDoDia(cfg, dia, dd, ocupDia, agora).filter(b => b.st === "livre" && b.expediente && !b.passado).map(b => b.t));
+  return [...livres].sort((x, y) => toM(x) - toM(y)).filter(t => blocosDe(t, dur).every(b => livres.has(b)));
+}
+/** Períodos livres seguidos do dia: [{de, ate}] */
+export function janelasLivres(cfg, dia, dd, ocupDia, agora = new Date()) {
+  const out = [];
+  blocosDoDia(cfg, dia, dd, ocupDia, agora).forEach(b => {
+    if (b.st !== "livre" || !b.expediente || b.passado) return;
+    const u = out[out.length - 1];
+    if (u && u.ate === b.t) u.ate = fromM(toM(b.t) + G); else out.push({ de: b.t, ate: fromM(toM(b.t) + G) });
+  });
+  return out;
+}
+
+/* ---------- valores: retorno, acréscimo, feriados ---------- */
+function pascoa(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3),
+    h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+    mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, mes - 1, dia);
+}
+const FIXOS = { "01-01": "Confraternização Universal", "04-21": "Tiradentes", "05-01": "Dia do Trabalho", "09-07": "Independência", "10-12": "Nossa Senhora Aparecida", "11-02": "Finados", "11-15": "Proclamação da República", "11-20": "Consciência Negra", "12-25": "Natal" };
+/** Nome do feriado nacional, ou null. */
+export function feriadoNacional(k) {
+  if (FIXOS[k.slice(5)]) return FIXOS[k.slice(5)];
+  const p = pascoa(+k.slice(0, 4)); p.setDate(p.getDate() - 2);
+  return chave(p) === k ? "Sexta-feira Santa" : null;
+}
+/** "Domingo", nome do feriado, ou null. dd.feriado marca feriado local (true ou nome). */
+export function diaEspecial(k, dd = {}) {
+  if (dd.feriado) return dd.feriado === true ? "Feriado" : dd.feriado;
+  if (parse(k).getDay() === 0) return "Domingo";
+  return feriadoNacional(k);
+}
+export const acrescimoDia = (cfg, k, dd) => diaEspecial(k, dd) ? +cfg.acrescimo || 0 : 0;
+
+/**
+ * Preço de cada procedimento da reserva, aplicando o valor de retorno quando a cliente
+ * teve o MESMO procedimento confirmado há até diasRet dias. Itens do pacote saem por R$0.
+ * historico = reservas da cliente.  pac = { "Mão": 1 } itens pagos pelo pacote.
+ */
+export function precos(cfg, servs, dia, historico = [], ignorarId = null, pac = {}) {
+  const usados = { ...pac };
+  const itens = servs.map(nome => {
+    const s = cfg.servicos.find(x => x.nome === nome) || { nome, preco: 0, desconhecido: true };
+    if (usados[nome] > 0) { usados[nome]--; return { nome, preco: 0, pacote: true }; }
+    if (s.precoRet != null && s.precoRet !== "" && s.diasRet) {
+      const ant = historico.filter(r => r.id !== ignorarId && r.status === "confirmado" && r.dia < dia && (r.servs || []).includes(nome) && difDias(r.dia, dia) <= s.diasRet)
+        .sort((a, b) => b.dia.localeCompare(a.dia))[0];
+      if (ant) return { nome, preco: +s.precoRet, normal: +s.preco, retorno: ant.dia };
+    }
+    return { nome, preco: +s.preco, ...(s.desconhecido ? { desconhecido: true } : {}) };
+  });
+  return { itens, soma: itens.reduce((t, i) => t + i.preco, 0), economia: itens.reduce((t, i) => t + (i.normal ? i.normal - i.preco : 0), 0) };
+}
+/** Data AAAAMMDDTHHMMSS para links do Google Agenda. */
+const gcal = (dia, hhmm) => dia.replace(/-/g, "") + "T" + hhmm.replace(":", "") + "00";
+export function linkAgenda({ titulo, dia, ini, fim, detalhes = "", local = "" }) {
+  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(titulo) + "&dates=" + gcal(dia, ini) + "/" + gcal(dia, fim) +
+    "&ctz=America/Sao_Paulo&details=" + encodeURIComponent(detalhes) + (local ? "&location=" + encodeURIComponent(local) : "");
+}
+/** Código secreto para o link do pacote. */
+export const codigo = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
+
+/* ---------- Pix "copia e cola" (BR Code estático com valor) ---------- */
+const semAcento = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9 .@+\-]/g, "").toUpperCase();
+const campo = (id, v) => id + pad(v.length) + v;
+function crc16(s) {
+  let c = 0xFFFF;
+  for (let i = 0; i < s.length; i++) {
+    c ^= s.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) c = c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1;
+    c &= 0xFFFF;
+  }
+  return c.toString(16).toUpperCase().padStart(4, "0");
+}
+/** Deixa a chave Pix no formato que os bancos aceitam no copia e cola. */
+export function chavePix(k) {
+  const s = String(k || "").trim(), dig = s.replace(/\D/g, "");
+  if (!s) return "";
+  if (s.includes("@")) return s.toLowerCase();                                                // e-mail
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) return s.toLowerCase(); // aleatória
+  if (s.startsWith("+")) return "+" + dig;                                                    // celular já com +55
+  if (/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(s) || /^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(s)) return dig; // CPF/CNPJ com pontos
+  if (/[()]/.test(s) || /^\d{2}\s9\d{4}-?\d{4}$/.test(s) || /^\d{2}\s?9\d{4}-\d{4}$/.test(s)) return "+55" + dig;              // celular digitado como (11) 91234-5678
+  if (/^55\d{10,11}$/.test(dig) && dig.length === 13) return "+" + dig;                      // 5511912345678
+  return /^[\d.\-\/\s]+$/.test(s) ? dig : s;                                                  // CPF/CNPJ só números
+}
+export function pixCopiaCola({ chave: k, nome, cidade, valor, txid = "***" }) {
+  const conta = campo("00", "br.gov.bcb.pix") + campo("01", chavePix(k));
+  const tx = String(txid).replace(/[^A-Za-z0-9]/g, "").slice(0, 25) || "***";
+  const p = campo("00", "01") + campo("26", conta) + campo("52", "0000") + campo("53", "986") +
+    campo("54", Number(valor).toFixed(2)) + campo("58", "BR") +
+    campo("59", semAcento(nome).slice(0, 25) || "STUDIO") + campo("60", semAcento(cidade).slice(0, 15) || "BRASIL") +
+    campo("62", campo("05", tx)) + "6304";
+  return p + crc16(p);
+}

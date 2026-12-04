@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agendar horário</title>
+<meta name="theme-color" content="#c8235f">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+<style>
+.bag{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--plum);color:var(--bg);padding:10px max(4vw,14px) calc(10px + env(safe-area-inset-bottom))}
+.bag .in{max-width:720px;margin:0 auto;display:flex;gap:12px;align-items:center}
+.bag .t{flex:1;line-height:1.25}.bag b{font-size:18px}
+.bag .btn{border-color:transparent}
+.cat{margin:20px 0 8px;font-size:19px;color:var(--plum)}
+.item{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 14px;margin-bottom:8px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.item.on{background:var(--accs);border-color:transparent}
+.item .pr{font-weight:700;color:var(--plum);white-space:nowrap}
+.item .btn{min-height:44px;padding:0 14px}
+.cnt{font-size:clamp(34px,9vw,48px);font-weight:700;color:var(--acc);line-height:1;font-variant-numeric:tabular-nums}
+.ok-box{background:var(--okbg);border-color:transparent}
+.ori{white-space:pre-wrap;font-size:15px}
+.filtro{position:sticky;top:0;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:10px 0;margin:6px 0 0;background:var(--bg)}
+.filtro button{flex:none;min-height:42px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:600;white-space:nowrap}
+.filtro button[aria-pressed=true]{background:var(--plum);color:var(--bg);border-color:var(--plum)}
+.banner{background:var(--plum);color:var(--bg);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+.banner .btn{background:var(--bg);color:var(--plum);border-color:transparent}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><h1>Agendar horário</h1><p class="st">Carregando horários…</p></div>
+<div class="bag" id="bag" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script type="module">
+import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { db, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo } from "./comum.js";
+
+const app = document.getElementById("app"), bag = document.getElementById("bag");
+const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
+let ui = { filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null };
+let feita = ls.get("minha-reserva", null);
+if (feita && (feita.dia < hoje() || !feita.rid)) feita = null;
+let estado = feita?.pago ? "pago" : "pendente", ouvindo = null;
+// pacotes da cliente: códigos guardados no aparelho ou vindos do link ?pacote=
+let codigos = ls.get("meus-pacotes", []), pacotes = {};
+const qp = new URLSearchParams(location.search).get("pacote");
+if (qp && /^[a-z0-9]{6,30}$/.test(qp) && !codigos.includes(qp)) { codigos.push(qp); ls.set("meus-pacotes", codigos); }
+
+async function carregar() {
+  const c = await getDoc(doc(db, "config", "studio"));
+  cfg = normalizaCfg(c.exists() ? c.data() : {});
+  const ini = hoje(), fim = somaDias(ini, (cfg.diasVisiveis || 15) - 1);
+  const [ds, os] = await Promise.all([
+    getDocs(query(collection(db, "dias"), where(documentId(), ">=", ini), where(documentId(), "<=", fim))),
+    getDocs(query(collection(db, "ocupados"), where("dia", ">=", ini), where("dia", "<=", fim)))
+  ]);
+  dias = {}; ds.forEach(d => dias[d.id] = d.data());
+  ocup = {}; os.forEach(d => { const o = d.data(); (ocup[o.dia] = ocup[o.dia] || {})[o.hora] = o; });
+  ui.servs = ui.servs.filter(n => cfg.servicos.some(s => s.nome === n));
+}
+function ouvirPacotes() {
+  codigos.forEach(cod => onSnapshot(doc(db, "pacotes", cod), s => {
+    if (!s.exists()) { delete pacotes[cod]; codigos = codigos.filter(c => c !== cod); ls.set("meus-pacotes", codigos); }
+    else pacotes[cod] = { cod, ...s.data() };
+    if (!ui.enviando && ui.passo !== 3) render();
+  }, () => {}));
+}
+const pacAtivo = p => p && p.status === "ativo" && ms(p.validade) > Date.now();
+const saldoTxt = p => Object.entries(p.saldo || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
+
+/* ---------- cálculo da sacolinha ---------- */
+const R = () => resumo(cfg, ui.servs);
+/** itens da sacolinha pagos pelo pacote (no modo pacote) */
+const itensPac = () => { if (!ui.pac) return {}; const p = pacotes[ui.pac], o = {}; ui.servs.forEach(n => { if ((p?.saldo?.[n] || 0) > (o[n] || 0)) o[n] = (o[n] || 0) + 1; }); return o; };
+function valores(dia) {
+  const pc = itensPac(); let soma = 0;
+  const itens = ui.servs.map(n => { const s = cfg.servicos.find(x => x.nome === n); if (pc[n] > 0) { pc[n]--; return { ...s, pago: 0, pacote: true }; } soma += +s.preco; return { ...s, pago: +s.preco }; });
+  const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0;
+  return { itens, soma, acr, total: soma + acr };
+}
+const inicios = k => iniciosLivres(cfg, k, dias[k], ocup[k], R().max);
+const proxDias = () => Array.from({ length: cfg.diasVisiveis || 15 }, (_, i) => somaDias(hoje(), i));
+const passos = n => `<div class="steps" aria-label="Etapa ${n} de 4">${[1, 2, 3, 4].map(i => `<span class="${i <= n ? "on" : ""}"></span>`).join("")}</div>`;
+const quando = r => `${DL[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}`;
+const tempoTxt = r => r.min === r.max ? tempo(r.max) : tempo(r.min) + " a " + tempo(r.max);
+const podeSeguir = () => R().principais > 0;
+
+/* ---------- barra da sacolinha ---------- */
+function barra() {
+  const mostra = ui.servs.length && ui.passo <= 3 && !ui.compra;
+  bag.hidden = !mostra; document.body.style.paddingBottom = mostra ? "84px" : "";
+  if (!mostra) return;
+  const v = valores(ui.passo >= 2 ? ui.dia : null), r = R();
+  bag.innerHTML = `<div class="in"><div class="t">Sacolinha · ${ui.servs.length} ${ui.servs.length > 1 ? "itens" : "item"}<br><b>${reais(v.total)}</b> · ${tempoTxt(r)}</div>
+  ${ui.passo === 1 ? `<button class="btn p" data-act="ir2" ${podeSeguir() ? "" : "disabled"}>Escolher horário</button>` : `<button class="btn" style="background:var(--bg);color:var(--plum)" data-act="ir1">Ver sacolinha</button>`}</div>`;
+}
+
+/* ---------- telas ---------- */
+function render() {
+  const topo = `<h1>${esc(cfg.nome)}</h1><p class="st">Agende seu horário${ui.pac ? " com seu pacote" : ` · sinal de ${reais(cfg.sinal)} para confirmar`}</p>`;
+  if (ui.compra) { app.innerHTML = topo + vCompra(); barra(); return; }
+  if (ui.passo === 4 && feita) { app.innerHTML = topo + vPagamento(); barra(); return; }
+  let h = topo;
+  if (ui.passo === 1) h += vCatalogo();
+  else if (ui.passo === 2) h += vHorario();
+  else if (ui.passo === 3) h += vConfirmar();
+  app.innerHTML = h; barra();
+  const fb = document.querySelector(".filtro [aria-pressed=true]"); if (fb) fb.parentElement.scrollLeft = fb.offsetLeft - 16;
+  document.getElementById("strip")?.querySelector("[aria-current=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
+}
+function cartaoItem(s, limite) {
+  const on = ui.servs.includes(s.nome), ret = s.precoRet != null && s.precoRet !== "" && s.diasRet;
+  const naoPode = !on && limite != null && limite <= 0;
+  return `<div class="item ${on ? "on" : ""}"><div><div style="font-weight:600">${esc(s.nome)}</div>
+  <div class="st">${+s.max ? faixa(s) + " · " : ""}<span class="pr">${ui.pac && limite != null ? "no pacote" : reais(s.preco)}</span>${ret && !(ui.pac && limite != null) ? ` · retorno em até ${s.diasRet} dias: ${reais(s.precoRet)}` : ""}</div></div>
+  <button class="btn ${on ? "" : "p"}" data-serv="${esc(s.nome)}" aria-pressed="${on}" ${naoPode ? "disabled" : ""}>${on ? "Remover" : "Adicionar"}</button></div>`;
+}
+function vMeusPacotes() {
+  const l = Object.values(pacotes).filter(p => p.status !== "recusado");
+  if (!l.length) return "";
+  return l.map(p => {
+    if (p.status === "aguardando") return `<div class="box"><h3>${esc(p.tipo)}</h3><p class="st">${p.pago ? "Pagamento informado — aguardando aprovação do studio." : "Aguardando pagamento."}</p><div class="row"><button class="btn w" data-verpac="${p.cod}">Ver pagamento</button></div></div>`;
+    const ativo = pacAtivo(p), total = Object.values(p.saldo || {}).reduce((a, b) => a + b, 0);
+    return `<div class="banner"><b>${esc(p.tipo)}</b><br>${ativo ? `Saldo: ${esc(saldoTxt(p))}<br>Válido até ${dm(chaveData(ms(p.validade)))}` : "Pacote vencido ou encerrado"}
+    ${ativo && total ? `<div class="row"><button class="btn w" data-usarpac="${p.cod}">Agendar com o pacote</button></div>` : ""}</div>`;
+  }).join("");
+}
+const chaveData = t => { const d = new Date(t); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+function vCatalogo() {
+  let h = passos(1);
+  if (feita) h += `<div class="box"><h3>Você tem um agendamento</h3><p>${quando(feita)}</p><div class="row"><button class="btn p w" data-act="verpix">Ver meu agendamento</button></div></div>`;
+  if (ui.pac) {
+    const p = pacotes[ui.pac];
+    h += `<div class="banner"><b>Agendando com o ${esc(p?.tipo || "pacote")}</b><br>Saldo: ${esc(saldoTxt(p || {}))}<div class="row"><button class="btn w" data-act="sairpac">Sair do modo pacote</button></div></div>
+    <h2>Escolha os itens do pacote</h2><p class="st">Se quiser, inclua adicionais (pagos no dia).</p>`;
+    const pc = itensPac();
+    cfg.servicos.filter(s => (p?.saldo?.[s.nome] || 0) > 0).forEach(s => { h += cartaoItem(s, (p.saldo[s.nome] || 0) - (pc[s.nome] || 0)); });
+    h += `<h3 class="cat">Adicionais e remoções</h3>` + cfg.servicos.filter(s => s.adicional).map(s => cartaoItem(s)).join("");
+    return h;
+  }
+  h += vMeusPacotes() + `<h2>Monte sua sacolinha</h2><p class="st">Adicione um ou mais procedimentos.</p>`;
+  const cats = categorias(cfg), opcoes = ["Todos", ...FILTROS.filter(f => f === "Pacotes" ? cfg.pacotes.length : cats.includes(f)), ...cats.filter(c => !FILTROS.includes(c))];
+  if (!opcoes.includes(ui.filtro)) ui.filtro = "Todos";
+  h += `<div class="filtro" role="group" aria-label="Filtrar por tipo de procedimento">${opcoes.map(f => `<button data-filtro="${esc(f)}" aria-pressed="${ui.filtro === f}">${esc(f)}</button>`).join("")}</div>`;
+  const ver = c => ui.filtro === "Todos" || ui.filtro === c;
+  cats.filter(ver).forEach(c => {
+    const l = cfg.servicos.filter(s => (s.cat || "Outros") === c);
+    h += `<h3 class="cat">${esc(c)}</h3>${l.some(s => s.adicional) ? `<p class="st" style="margin-top:-4px">Só junto com outro procedimento.</p>` : ""}` + l.map(s => cartaoItem(s)).join("");
+  });
+  if (cfg.pacotes.length && ver("Pacotes")) h += `<h3 class="cat">Pacotes</h3><p class="st" style="margin-top:-4px">Pagamento total antecipado. Você agenda cada atendimento quando quiser, dentro da validade.</p>` +
+    cfg.pacotes.map((p, i) => `<div class="item"><div><div style="font-weight:600">${esc(p.nome)}</div><div class="st"><span class="pr">${reais(p.preco)}</span> · validade de ${p.validade} dias</div></div><button class="btn p" data-comprar="${i}">Comprar</button></div>`).join("");
+  h += `<p class="note">Valores de retorno: aplicados na confirmação quando você repete o mesmo procedimento dentro do prazo. Domingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.</p>`;
+  if (ui.servs.length && !podeSeguir()) h += `<p class="err">Adicionais e remoções precisam de um procedimento principal.</p>`;
+  return h;
+}
+function vHorario() {
+  const ks = proxDias().filter(k => inicios(k).length), r = R();
+  if (!ui.dia || !ks.includes(ui.dia)) ui.dia = ks[0] || null;
+  let h = passos(2) + `<h2>Escolha o dia e o horário</h2><p class="st">${esc(ui.servs.join(" + "))} · reservamos ${tempo(r.max)}</p>`;
+  if (!ks.length) h += `<div class="empty">Não há horário livre com esse tempo nos próximos dias.${cfg.whatsapp ? `<br><a href="https://wa.me/${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Fale com o studio no WhatsApp</a>` : ""}</div>`;
+  else {
+    const esp = diaEspecial(ui.dia, dias[ui.dia]);
+    h += `<div class="days" id="strip">${ks.map(k => { const d = parse(k), e = diaEspecial(k, dias[k]); return `<button class="day" data-dia="${k}" aria-current="${k === ui.dia}"><small>${k === hoje() ? "Hoje" : DS[d.getDay()]}</small><b>${d.getDate()}</b><i>${e ? "+" + reais(cfg.acrescimo).replace("R$ ", "") : inicios(k).length + " hor."}</i></button>`; }).join("")}</div>
+    <div class="sum"><h2 style="font-size:19px">${DL[parse(ui.dia).getDay()]}, ${dm(ui.dia)}</h2>${esp ? `<span class="chip">${esc(esp)} · + ${reais(cfg.acrescimo)}</span>` : ""}</div>
+    <div class="grid">${inicios(ui.dia).map(t => `<button class="hb" data-hora="${t}" aria-pressed="${ui.hora === t}">${t}</button>`).join("")}</div>
+    ${ui.hora ? `<p class="note">Das ${ui.hora} até no máximo ${fromM(toM(ui.hora) + r.max)}.</p>` : ""}`;
+  }
+  return h + `<div class="row"><button class="btn w" data-act="ir1">Voltar</button><button class="btn p w" data-act="ir3" ${ui.hora ? "" : "disabled"}>Continuar</button></div>`;
+}
+function vConfirmar() {
+  const v = valores(ui.dia), p = ui.pac ? pacotes[ui.pac] : null;
+  if (p && !ui.nome) { ui.nome = p.nome; ui.fone = p.fone; }
+  return passos(3) + `<h2>Confira e confirme</h2>
+  <div class="box" style="margin-top:10px">${v.itens.map(s => `<div class="svc"><span>${esc(s.nome)}</span><b>${s.pacote ? "pacote" : reais(s.pago)}</b></div>`).join("")}
+  ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(ui.dia, dias[ui.dia]))}</span><b>+ ${reais(v.acr)}</b></div>` : ""}
+  <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${p ? "A pagar no dia" : "Total"}</b></span><b>${reais(v.total)}</b></div>
+  <p style="margin:8px 0 0"><b>${DL[parse(ui.dia).getDay()]}, ${dm(ui.dia)} às ${ui.hora}</b></p></div>
+  <form id="f"><label for="nome">Seu nome</label><input id="nome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">
+  <label for="fone">Seu WhatsApp</label><input id="fone" required inputmode="tel" autocomplete="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}">
+  <p class="note">${p ? "Este agendamento usa o saldo do seu pacote, sem sinal. O studio confirma em seguida." :
+    `Ao confirmar, o horário fica guardado por <b>${prazoMin(cfg)} minutos</b> para você pagar o sinal de <b>${reais(cfg.sinal)}</b> por Pix (descontado do total). Se você repetir um procedimento dentro do prazo de retorno, o valor de retorno é aplicado na confirmação.`}</p>
+  ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
+  <div class="row"><button type="button" class="btn w" data-act="ir2">Voltar</button><button class="btn p w" ${ui.enviando ? "disabled" : ""}>${ui.enviando ? "Enviando…" : p ? "Confirmar agendamento" : "Confirmar e ir para o pagamento"}</button></div></form>`;
+}
+
+/* ---------- Pix ---------- */
+function blocoPix(valor, txid) {
+  if (!cfg.pixChave) return `<p>Peça a chave Pix pelo WhatsApp do studio.</p>`;
+  const code = pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor, txid });
+  setTimeout(() => { const q = document.getElementById("qr"); if (q && window.QRCode && !q.children.length) new QRCode(q, { text: code, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M }); }, 0);
+  return `<div class="qr" id="qr"></div><label>Pix copia e cola</label><div class="pix" id="pixc">${esc(code)}</div>
+  <div class="row"><button class="btn w" data-act="copiar">Copiar código Pix</button></div><p class="note" id="cn">No app do banco: Pix → Pix copia e cola.</p>`;
+}
+const confirmadoBox = r => `<div class="box ok-box"><h3>Agendamento confirmado!</h3><p>A Carol aprovou seu horário. Até lá!</p></div>
+  <div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)}${cfg.endereco ? `<br>${esc(cfg.endereco)}` : ""}
+  <div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda({ titulo: "Unhas — " + cfg.nome, dia: r.dia, ini: r.hora, fim: fromM(Math.min(toM(r.hora) + (r.dur || 60), 1439)), detalhes: r.servs.join(" + "), local: cfg.endereco }))}">Salvar na minha agenda</a></div></div>
+  ${cfg.orientacoes ? `<div class="box"><h3>Orientações para o seu atendimento</h3><div class="ori">${esc(cfg.orientacoes)}</div></div>` : ""}`;
+
+/* ---------- acompanhamento do agendamento ---------- */
+function acompanhar() {
+  if (ouvindo) ouvindo();
+  if (!feita) return;
+  ouvindo = onSnapshot(doc(db, "ocupados", idHorario(feita.dia, feita.hora)), s => {
+    const o = s.exists() ? s.data() : null, minha = o && o.ini === feita.hora, antes = estado;
+    estado = !minha ? (feita.pago ? "recusado" : "expirado") : o.st === "agendado" ? "confirmado" : o.st === "pago" ? "pago" : "pendente";
+    if (estado === "pendente" && restaMs() <= 0) estado = "expirado";
+    if (ui.passo === 4 && antes !== estado) render();
+  }, () => {});
+}
+const restaMs = () => feita.criadoMs + prazoMin(cfg) * 60e3 - Date.now();
+const mmss = m => { const s = Math.max(0, Math.floor(m / 1000)); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); };
+function vPagamento() {
+  const r = feita, resumoBox = `<div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)} · ${r.pac ? "pelo pacote" : "total " + reais(r.total)}</div>`;
+  const wa = cfg.whatsapp ? `https://wa.me/${foneWa(cfg.whatsapp)}?text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.`)}` : "";
+  const nova = `<div class="row"><button class="btn w" data-act="nova">Fazer outro agendamento</button></div>`;
+  if (estado === "confirmado") return confirmadoBox(r) + nova;
+  if (estado === "recusado") return `<div class="box"><h3>Agendamento não aprovado</h3><p>O studio não conseguiu confirmar este horário.${r.pac ? " O saldo do seu pacote continua o mesmo." : " Se você pagou o sinal, ele será devolvido no seu Pix."}</p></div>${resumoBox}
+    ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://wa.me/${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}<div class="row"><button class="btn p w" data-act="nova">Escolher outro horário</button></div>`;
+  if (estado === "expirado") return `<div class="box"><h3>O prazo acabou</h3><p>Os ${prazoMin(cfg)} minutos para pagar o sinal passaram e o horário foi liberado. Se você já pagou, fale com o studio.</p></div>${resumoBox}
+    ${wa ? `<div class="row"><a class="btn w" href="${esc(wa)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}<div class="row"><button class="btn p w" data-act="nova">Escolher outro horário</button></div>`;
+  if (estado === "pago") return passos(4) + (r.pac
+    ? `<div class="box ok-box"><h3>Pedido enviado</h3><p>O studio vai confirmar seu horário. Esta página mostra quando for aprovado.</p></div>${resumoBox}`
+    : `<div class="box ok-box"><h3>Pagamento informado</h3><p>Agora é só enviar o comprovante. A Carol confere e aprova seu horário. Esta página mostra quando for aprovado.</p></div>${resumoBox}
+    ${wa ? `<div class="row"><a class="btn ok w" href="${esc(wa)}" target="_blank" rel="noopener">Enviar comprovante no WhatsApp</a></div>` : ""}`) + nova;
+  return passos(4) + `<div class="box"><h3>Pague o sinal em até</h3><div class="cnt" id="cnt">${mmss(restaMs())}</div><p class="st">Seu horário fica guardado enquanto o tempo corre.</p></div>${resumoBox}
+  <div class="box"><h3>Sinal · ${reais(cfg.sinal)}</h3>${blocoPix(cfg.sinal, "SINAL" + r.dia.replace(/-/g, "").slice(2) + r.hora.replace(":", ""))}</div>
+  ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
+  <div class="row"><button class="btn p w" data-act="paguei" ${ui.enviando ? "disabled" : ""}>${ui.enviando ? "Enviando…" : "Já paguei"}</button></div>
+  <div class="row"><button class="btn d w" data-act="desistir">Desistir deste horário</button></div>`;
+}
+setInterval(() => {
+  if (ui.passo !== 4 || !feita || estado !== "pendente" || ui.compra) return;
+  const el = document.getElementById("cnt"), m = restaMs();
+  if (m <= 0) { estado = "expirado"; render(); } else if (el) el.textContent = mmss(m);
+}, 1000);
+
+/* ---------- compra de pacote ---------- */
+function vCompra() {
+  const c = ui.compra;
+  if (c.cod) {
+    const p = pacotes[c.cod] || { status: "aguardando", tipo: c.tipo, valor: c.valor };
+    const wa = cfg.whatsapp ? `https://wa.me/${foneWa(cfg.whatsapp)}?text=${encodeURIComponent(`Olá! Comprei o ${p.tipo} pelo site (${reais(p.valor)}).\nNome: ${p.nome || c.nome}\nSegue o comprovante do Pix.`)}` : "";
+    const voltar = `<div class="row"><button class="btn w" data-act="fimcompra">Voltar</button></div>`;
+    if (p.status === "ativo") return `<div class="box ok-box"><h3>Pacote ativo!</h3><p>${esc(p.tipo)}<br>Saldo: ${esc(saldoTxt(p))}<br>Válido até ${dm(chaveData(ms(p.validade)))}</p></div>
+      <div class="row"><button class="btn p w" data-usarpac="${c.cod}">Agendar agora</button></div>${voltar}`;
+    if (p.status === "recusado") return `<div class="box"><h3>Compra não aprovada</h3><p>Se você pagou, o valor será devolvido no seu Pix.</p></div>${voltar}`;
+    if (p.pago) return `<div class="box ok-box"><h3>Pagamento informado</h3><p>Envie o comprovante. Quando o studio aprovar, seu pacote fica ativo por ${c.validade || 30} dias e você já pode agendar.</p></div>
+      ${wa ? `<div class="row"><a class="btn ok w" href="${esc(wa)}" target="_blank" rel="noopener">Enviar comprovante no WhatsApp</a></div>` : ""}${voltar}`;
+    return `<div class="box"><h3>${esc(p.tipo)}</h3><div class="big">${reais(p.valor)}</div><p class="st">Pagamento total antecipado. Validade de ${c.validade || 30} dias a partir da confirmação do pagamento.</p>
+      ${blocoPix(p.valor, "PAC" + c.cod.slice(0, 10))}</div>
+      ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
+      <div class="row"><button class="btn p w" data-act="pagueipac" ${ui.enviando ? "disabled" : ""}>Já paguei</button></div>${voltar}`;
+  }
+  const pk = cfg.pacotes[c.idx];
+  return `<h2>${esc(pk.nome)}</h2><div class="box" style="margin-top:10px">${Object.entries(pk.itens).map(([k, v]) => `<div class="svc"><span>${esc(k)}</span><b>${v}x</b></div>`).join("")}
+  <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Total à vista</b></span><b>${reais(pk.preco)}</b></div>
+  <p class="note">O pacote tem <b>validade de ${pk.validade} dias</b> a partir da confirmação do pagamento. Você agenda cada atendimento quando quiser, e o que não for agendado fica como saldo até o fim da validade.</p></div>
+  <form id="fp"><label for="pnome">Seu nome</label><input id="pnome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">
+  <label for="pfone">Seu WhatsApp</label><input id="pfone" required inputmode="tel" autocomplete="tel" value="${esc(ui.fone)}">
+  ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
+  <div class="row"><button type="button" class="btn w" data-act="fimcompra">Voltar</button><button class="btn p w" ${ui.enviando ? "disabled" : ""}>Comprar e pagar</button></div></form>`;
+}
+async function comprarPacote(ev) {
+  const nome = document.getElementById("pnome").value.trim(), fone = document.getElementById("pfone").value.trim(), pk = cfg.pacotes[ui.compra.idx];
+  if (soDigitos(fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
+  ui.nome = nome; ui.fone = fone; ui.erro = ""; ui.enviando = true; render();
+  try {
+    const cod = codigo();
+    await setDoc(doc(db, "pacotes", cod), { nome, fone, cid: idCliente(fone, nome), tipo: pk.nome, itens: pk.itens, saldo: pk.itens, valor: pk.preco, validadeDias: pk.validade, status: "aguardando", pago: false, criado: serverTimestamp() });
+    codigos.push(cod); ls.set("meus-pacotes", codigos);
+    ui.compra = { cod, tipo: pk.nome, valor: pk.preco, validade: pk.validade, nome };
+    onSnapshot(doc(db, "pacotes", cod), s => { if (s.exists()) { pacotes[cod] = { cod, ...s.data() }; render(); } }, () => {});
+  } catch (e) { console.error(e); ui.erro = "Não foi possível registrar a compra. Tente de novo."; }
+  ui.enviando = false; render(); scrollTo(0, 0);
+}
+
+/* ---------- reservar ---------- */
+async function reservar() {
+  ui.nome = document.getElementById("nome").value.trim(); ui.fone = document.getElementById("fone").value.trim();
+  if (soDigitos(ui.fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
+  ui.erro = ""; ui.enviando = true; render();
+  const r = R(), v = valores(ui.dia), pac = ui.pac, ip = itensPac();
+  try {
+    const b = writeBatch(db), rref = doc(collection(db, "reservas"));
+    blocosDe(ui.hora, r.max).forEach(t => b.set(doc(db, "ocupados", idHorario(ui.dia, t)), pac ? { dia: ui.dia, hora: t, ini: ui.hora, st: "pago", pac, criado: serverTimestamp() } : { dia: ui.dia, hora: t, ini: ui.hora, st: "pendente", criado: serverTimestamp() }));
+    const dados = { dia: ui.dia, hora: ui.hora, nome: ui.nome, fone: ui.fone, cid: idCliente(ui.fone, ui.nome), servs: ui.servs, serv: ui.servs.join(" + "),
+      dur: r.max, total: v.soma, acrescimo: v.acr, status: "pendente", criado: serverTimestamp() };
+    if (pac) Object.assign(dados, { pacote: pac, itensPac: ip, pago: true });
+    b.set(rref, dados);
+    await b.commit();
+    feita = { rid: rref.id, dia: ui.dia, hora: ui.hora, dur: r.max, servs: ui.servs, nome: ui.nome, total: v.total, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
+    ls.set("minha-reserva", feita); ui.servs = []; ui.pac = null; ls.set("sacolinha", []); estado = feita.pago ? "pago" : "pendente"; acompanhar();
+    ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);
+  } catch (e) {
+    console.error(e);
+    ui.enviando = false; ui.hora = null; ui.passo = 2;
+    await carregar().catch(() => {});
+    render();
+    app.insertAdjacentHTML("afterbegin", `<p class="err">${pac ? "Não foi possível agendar (o horário foi ocupado ou o pacote não está ativo)." : "Esse horário acabou de ser reservado por outra pessoa."} Escolha outro, por favor.</p>`);
+  }
+}
+async function jaPaguei() {
+  ui.enviando = true; ui.erro = ""; render();
+  try {
+    const b = writeBatch(db);
+    blocosDe(feita.hora, feita.dur).forEach(t => b.update(doc(db, "ocupados", idHorario(feita.dia, t)), { st: "pago" }));
+    b.update(doc(db, "reservas", feita.rid), { pago: true, pagoEm: serverTimestamp() });
+    await b.commit();
+    feita.pago = true; ls.set("minha-reserva", feita); estado = "pago";
+  } catch (e) { console.error(e); ui.erro = "Não foi possível registrar. Se o prazo acabou, fale com o studio pelo WhatsApp e envie o comprovante."; }
+  ui.enviando = false; render();
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  const d = b.dataset;
+  if (d.serv) { const n = d.serv; ui.servs = ui.servs.includes(n) ? ui.servs.filter(x => x !== n) : [...ui.servs, n]; ui.hora = null; if (!ui.pac) ls.set("sacolinha", ui.servs); return render(); }
+  if (d.dia) { ui.dia = d.dia; ui.hora = null; return render(); }
+  if (d.filtro) { ui.filtro = d.filtro; render(); return document.querySelector(".filtro")?.scrollIntoView({ block: "start", behavior: "smooth" }); }
+  if (d.hora) { ui.hora = d.hora; return render(); }
+  if (d.comprar) { ui.compra = { idx: +d.comprar }; ui.erro = ""; render(); return scrollTo(0, 0); }
+  if (d.verpac) { const p = pacotes[d.verpac]; const pk = cfg.pacotes.find(x => x.nome === p.tipo); ui.compra = { cod: d.verpac, tipo: p.tipo, valor: p.valor, validade: p.validadeDias || pk?.validade, nome: p.nome }; render(); return scrollTo(0, 0); }
+  if (d.usarpac) { ui.compra = null; ui.pac = d.usarpac; ui.servs = []; ui.passo = 1; ui.nome = pacotes[d.usarpac]?.nome || ui.nome; ui.fone = pacotes[d.usarpac]?.fone || ui.fone; render(); return scrollTo(0, 0); }
+  const a = d.act;
+  if (a === "ir1") { ui.passo = 1; render(); scrollTo(0, 0); }
+  if (a === "ir2" && podeSeguir()) { ui.passo = 2; ui.erro = ""; render(); scrollTo(0, 0); }
+  if (a === "ir3") { ui.passo = 3; render(); scrollTo(0, 0); }
+  if (a === "verpix") { acompanhar(); ui.passo = 4; render(); }
+  if (a === "sairpac") { ui.pac = null; ui.servs = ls.get("sacolinha", []); render(); }
+  if (a === "fimcompra") { ui.compra = null; ui.erro = ""; render(); }
+  if (a === "paguei") jaPaguei();
+  if (a === "pagueipac") { ui.enviando = true; render(); try { const c = ui.compra.cod; await updateDoc(doc(db, "pacotes", c), { pago: true, pagoEm: serverTimestamp() }); } catch (e) { console.error(e); ui.erro = "Não foi possível registrar. Envie o comprovante pelo WhatsApp."; } ui.enviando = false; render(); }
+  if (a === "desistir") { feita = null; ls.set("minha-reserva", null); if (ouvindo) ouvindo(); ui.passo = 1; await carregar().catch(() => {}); render(); }
+  if (a === "nova") { if (estado !== "pendente" && estado !== "pago") { feita = null; ls.set("minha-reserva", null); } ui = { ...ui, passo: 1, hora: null, erro: "" }; await carregar().catch(() => {}); render(); scrollTo(0, 0); }
+  if (a === "copiar") {
+    const t = document.getElementById("pixc").textContent, n = document.getElementById("cn");
+    try { await navigator.clipboard.writeText(t); n.textContent = "Código copiado! Cole no app do seu banco (Pix copia e cola)."; }
+    catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById("pixc")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); n.textContent = "Código selecionado — toque em Copiar."; }
+  }
+});
+app.addEventListener("submit", ev => { ev.preventDefault(); if (ev.target.id === "fp") comprarPacote(); else reservar(); });
+
+if (!configurado) app.innerHTML = `<h1>Quase pronto</h1><p>Falta colar a configuração do Firebase no arquivo <b>firebase-config.js</b>.</p>`;
+else carregar().then(() => { ouvirPacotes(); if (feita) { acompanhar(); if (!feita.pago) ui.passo = 4; } render(); })
+  .catch(e => { console.error(e); app.innerHTML = `<h1>${esc(cfg.nome)}</h1><p class="err">Não foi possível carregar os horários. Tente de novo em instantes.</p>`; });
+</script>
+</body>
+</html>
