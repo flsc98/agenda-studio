@@ -79,3 +79,5 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;padding:10px 12p
 .per span{font-size:14px;color:var(--mut)}
 [data-per]>.btn.mini{margin-top:4px}
 #svbox>.svc h3{flex:1}
+.chk{display:flex;gap:10px;align-items:center;font-weight:500}.chk input{width:22px;min-height:22px}
+[hidden]{display:none!important}

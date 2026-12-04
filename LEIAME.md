@@ -55,7 +55,8 @@ Leva uns 20 minutos. Faça pelo computador, que é bem mais fácil.
 2. Em **Ajustes**, ela confere e completa:
    - o Pix já vem preenchido (chave, nome e cidade). Toque em **Testar Pix** e cole o código no app do banco para conferir o nome
    - **WhatsApp do studio** (para onde as clientes mandam o comprovante)
-   - dias e horários de atendimento, duração, pausa, valor do sinal e prazo para pagar
+   - dias e horários de atendimento: cada dia pode ter um ou mais períodos (ex.: 09:00 às 12:00 e 14:00 às 18:00), com os botões **+ Período** e **✕**
+   - valor do sinal e prazo para pagar
 
    Depois, toca em **Salvar ajustes**.
 3. No celular dela: menu do navegador → **Adicionar à tela inicial**. O app fica com ícone, igual a um aplicativo.
@@ -82,7 +83,7 @@ Leva uns 20 minutos. Faça pelo computador, que é bem mais fácil.
 
 ## Procedimentos, valores e tempo
 
-O catálogo completo já vem cadastrado nas categorias **Alongamento, Esmaltação em gel, Esmaltação tradicional e Adicionais** (as remoções ficam em Adicionais). Na página da cliente, um filtro no topo (Todos, Alongamento, Esmaltação em gel, Esmaltação tradicional, Pacotes, Adicionais) mostra só o tipo escolhido. A categoria de cada procedimento pode ser mudada em Ajustes. Em **Ajustes → Procedimentos**, cada um tem:
+O catálogo completo já vem cadastrado nas categorias **Alongamento, Esmaltação em gel, Esmaltação tradicional e Adicionais** (as remoções ficam em Adicionais). Na página da cliente, um filtro no topo (Todos, Alongamento, Esmaltação em gel, Esmaltação tradicional, Pacotes, Adicionais) mostra só o tipo escolhido. A categoria de cada procedimento pode ser mudada em Ajustes. Em **Ajustes → Procedimentos** (toque em **Mostrar** para abrir a lista e em **Recolher** para fechar), cada um tem:
 
 - **valor** e **valor de retorno**: o de retorno vale quando a cliente repete o **mesmo** procedimento dentro do prazo (15 dias no gel, 7 dias na tradicional);
 - **tempo mínimo e máximo**: a agenda reserva o máximo. Os tempos de banho de gel, adicionais e remoções são estimativas, então ajuste se precisar;
@@ -92,7 +93,11 @@ O valor de retorno é calculado sozinho pelo histórico da cliente e aparece no 
 
 ## Domingos e feriados
 
-Todo atendimento em domingo ou feriado nacional (o app já sabe quais são, inclusive a Sexta-feira Santa) ganha **+ R$20**. Feriado da cidade: Agenda → Horário do dia → marcar "Feriado". Para atender num domingo, abra o dia em "Horário do dia".
+Todo atendimento em domingo ou feriado nacional (o app já sabe quais são, inclusive a Sexta-feira Santa) ganha **+ R$20**. Feriado da cidade: Agenda → Horário do dia → marcar "Feriado".
+
+## Horário diferente numa data
+
+Em **Ajustes → Datas com horário diferente**, toque em **📅 Escolher data e horário** e escolha a data no calendário (ou, na **Agenda**, toque em **Horário do dia**). Ali dá para colocar um ou mais períodos só para essa data (por exemplo, só à tarde, ou abrir um domingo). **Voltar ao normal** retorna ao horário da semana. Para não atender na data, marque **Não atender nesta data**. As datas alteradas aparecem em uma lista em Ajustes, com o botão **Editar**.
 
 ## Pacotes
 

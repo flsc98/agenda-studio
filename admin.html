@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=5.2">
+<link rel="stylesheet" href="estilo.css?v=5.3">
 </head>
 <body>
 <div id="app"><div class="wrap"><h1>Agenda do Studio</h1><p class="st">Carregando…</p></div></div>
@@ -410,6 +410,22 @@ const lerPer = key => [...document.querySelectorAll(`[data-per="${key}"] .per`)]
 const perInvalido = key => lerPer(key).some(p => { const x = lePer(p); return !x || toM(x[1]) <= toM(x[0]); });
 const linhaSemana = (c, i) => { const on = c.dias.includes(i);
   return `<div class="sem${on ? "" : " off"}" data-wdrow="${i}"><label class="sw"><input type="checkbox" data-wd="${i}" ${on ? "checked" : ""}> ${DL[i]}</label>${editorPer(perSemana(c, i), "w" + i)}</div>`; };
+/** Folha "Horário de uma data": calendário + períodos só daquela data. */
+function abrirHoraDia(dia) {
+  if (!dia || dia < hoje()) dia = hoje();
+  const dd = dias[dia] || {}, wd = parse(dia).getDay(), esp = perEspecial(dd), sem = cfg.dias.includes(wd) ? perSemana(cfg, wd) : [], mudou = esp || dd.fechado;
+  abrirSheet(`<h3>Horário de uma data</h3>
+  <label for="hdd">Data (toque para abrir o calendário)</label><input id="hdd" type="date" min="${hoje()}" value="${dia}">
+  <p class="st"><b>${DL[wd]}, ${dm(dia)}</b>${diaEspecial(dia, dd) && diaEspecial(dia, dd) !== "Domingo" ? " · " + esc(diaEspecial(dia, dd)) : ""}. Normal de ${DL[wd].toLowerCase()}: ${sem.length ? textoPer(sem) : "não atende"}.${mudou ? ` <b>Esta data já tem horário diferente.</b>` : ""}</p>
+  <form id="hdf" data-dia="${dia}">
+  <label class="chk"><input id="hfech" type="checkbox" ${dd.fechado ? "checked" : ""}> Não atender nesta data</label>
+  <div id="hdper"${dd.fechado ? " hidden" : ""}><label>Horários de atendimento nesta data</label>${editorPer(esp || (sem.length ? sem : perSemana(cfg, wd)), "dia")}</div>
+  <p class="st" id="hderr" role="alert" style="color:var(--acc);font-weight:600"></p>
+  <label class="chk"><input id="hfer" type="checkbox" ${dd.feriado ? "checked" : ""}> Feriado (cobra + ${reais(cfg.acrescimo)} por atendimento)</label>
+  <div class="row"><button class="btn p w">Salvar</button>${mudou ? `<button type="button" class="btn w" data-hpadrao="${dia}">Voltar ao normal</button>` : ""}</div><div class="row"><button type="button" class="btn w" data-act="close">Fechar</button></div></form>`);
+}
+/** Datas futuras com horário diferente (para a lista em Ajustes). */
+const datasEspeciais = () => Object.keys(dias).filter(k => k >= hoje() && (perEspecial(dias[k]) || dias[k].fechado)).sort();
 const linhaServ = (s, i) => `<div class="box" style="padding:10px 12px" data-sv="${i}"><div class="svc"><input data-f="nome" value="${esc(s.nome)}" placeholder="Nome do procedimento"><button type="button" class="x" data-rmsv="${i}" aria-label="Remover">✕</button></div>
   <div class="g2"><div><label>Categoria</label><input data-f="cat" value="${esc(s.cat || "")}" list="dlcat"></div><div><label>Valor (R$)</label><input data-f="preco" type="number" min="0" step="0.01" value="${s.preco}"></div></div>
   <div class="g2"><div><label>Valor de retorno (R$)</label><input data-f="precoRet" type="number" min="0" step="0.01" value="${s.precoRet ?? ""}" placeholder="sem retorno"></div><div><label>Retorno em até (dias)</label><input data-f="diasRet" type="number" min="0" value="${s.diasRet ?? ""}"></div></div>
@@ -440,6 +456,9 @@ function vAjustes() {
   <label for="nome">Nome do studio</label><input id="nome" value="${esc(c.nome)}">
   <label>Dias e horários de atendimento</label><p class="st" style="margin-top:0">Marque os dias em que atende. Cada dia pode ter um ou mais períodos (ex.: 09:00 às 12:00 e 14:00 às 18:00). Para mudar só uma data, use Agenda → Horário do dia.</p>
   ${[1, 2, 3, 4, 5, 6, 0].map(i => linhaSemana(c, i)).join("")}
+  <label>Datas com horário diferente</label><p class="st" style="margin-top:0">Para um dia específico (ex.: só das 15:00 às 17:30, ou não atender). Vale só para aquela data.</p>
+  ${datasEspeciais().map(k => { const dd = dias[k]; return `<div class="svc sem" style="margin:6px 0"><span><b>${DS[parse(k).getDay()]}, ${dm(k)}</b><br><span class="st">${dd.fechado ? "não atende" : textoPer(perEspecial(dd))}</span></span><button type="button" class="btn mini" data-hdia="${k}">Editar</button></div>`; }).join("") || `<p class="st">Nenhuma data com horário diferente.</p>`}
+  <div class="row" style="margin-top:6px"><button type="button" class="btn w" data-hdia="">📅 Escolher data e horário</button></div>
   <div class="g2"><div><label for="acr">Acréscimo domingo/feriado (R$)</label><input id="acr" type="number" min="0" step="0.01" value="${c.acrescimo}"></div><div><label for="dv">Clientes veem quantos dias</label><input id="dv" type="number" min="1" max="60" value="${c.diasVisiveis || 15}"></div></div>
   <p class="note">Domingos e feriados nacionais já são reconhecidos. Feriados da cidade: marque em Agenda → Horário do dia.</p></div>
   <div class="box"><h3>Sinal e Pix</h3>
@@ -534,6 +553,8 @@ document.addEventListener("click", async ev => {
   if (d.sinal) return agir(() => updateDoc(doc(db, "reservas", d.sinal), { sinalPago: true }), "Sinal registrado.");
   if (d.addper !== undefined) { const lst = document.querySelector(`[data-per="${d.addper}"] .perl`), ult = lerPer(d.addper).map(lePer).filter(Boolean).pop();
     const ini = ult ? Math.min(toM(ult[1]) + 60, 22 * 60) : 9 * 60; lst.insertAdjacentHTML("beforeend", linhaPer(fromM(ini), fromM(Math.min(ini + 180, 23 * 60 + 30)))); return; }
+  if (d.hdia !== undefined) return abrirHoraDia(d.hdia || somaDias(hoje(), 1));
+  if (d.hpadrao) return agir(() => setDoc(doc(db, "dias", d.hpadrao), { periodos: deleteField(), ini: deleteField(), fim: deleteField(), fechado: false }, { merge: true }), "Horário normal restaurado.");
   if (d.rmper !== undefined) { b.closest(".per").remove(); return; }
   if (d.rmsv) { const l = lerServs(); l.splice(+d.rmsv, 1); document.getElementById("svced").innerHTML = l.map(linhaServ).join(""); return; }
   if (d.copy) {
@@ -563,12 +584,7 @@ document.addEventListener("click", async ev => {
     <div class="row"><button class="btn p w">Cadastrar</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
   if (a === "bloq") abrirSheet(`<h3>Bloquear período · ${dm(dia)}</h3><form id="blf"><div class="g2"><div><label for="bde">De</label><input id="bde" type="time" step="1800" value="12:00" required></div><div><label for="bat">Até</label><input id="bat" type="time" step="1800" value="13:00" required></div></div>
     <label for="bob">Motivo (opcional)</label><input id="bob" placeholder="Compromisso, curso…"><div class="row"><button class="btn p w">Bloquear</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
-  if (a === "hdia") { const dd = dias[dia] || {}, wd = parse(dia).getDay(), esp = perEspecial(dd), sem = cfg.dias.includes(wd) ? perSemana(cfg, wd) : [];
-    abrirSheet(`<h3>Horário de ${DS[wd]}, ${dm(dia)}</h3><p class="st">Muda só esta data. Normal de ${DL[wd].toLowerCase()}: ${sem.length ? textoPer(sem) : "não atende"}.</p>
-    <form id="hdf">${editorPer(esp || (sem.length ? sem : perSemana(cfg, wd)), "dia")}<p class="st" id="hderr" role="alert" style="color:var(--acc);font-weight:600"></p>
-    <label style="display:flex;gap:10px;align-items:center"><input id="hfer" type="checkbox" ${dd.feriado ? "checked" : ""} style="width:22px;min-height:22px"> Feriado (cobra + ${reais(cfg.acrescimo)} por atendimento)</label>
-    <div class="row"><button class="btn p w">Salvar</button>${esp ? `<button type="button" class="btn w" data-act="hpadrao">Voltar ao normal</button>` : ""}</div><div class="row"><button type="button" class="btn w" data-act="close">Fechar</button></div></form>`); }
-  if (a === "hpadrao") agir(() => setDoc(dref, { periodos: deleteField(), ini: deleteField(), fim: deleteField() }, { merge: true }), "Horário normal restaurado.");
+  if (a === "hdia") abrirHoraDia(dia);
   if (a === "svtoggle") { ui.svAberto = !ui.svAberto; salvaUI(); const bx = document.getElementById("svbox"); bx.classList.toggle("fech", !ui.svAberto);
     const t = bx.querySelector('[data-act="svtoggle"]'); t.textContent = ui.svAberto ? "Recolher ▲" : "Mostrar ▼"; t.setAttribute("aria-expanded", ui.svAberto); if (!ui.svAberto) bx.scrollIntoView({ block: "start" }); }
   if (a === "fechar") agir(() => setDoc(dref, { fechado: !dias[dia]?.fechado }, { merge: true }));
@@ -599,9 +615,11 @@ document.addEventListener("submit", async ev => {
     agir(() => setDoc(doc(db, "clientes", cid), { nome, fone, aniver: val("nan"), obs: val("nob"), criado: serverTimestamp(), atualizado: serverTimestamp() }, { merge: true }), "Cliente cadastrada.").then(() => { ui.cli = cid; salvaUI(); render(); }); }
   if (f === "clif") agir(() => setDoc(doc(db, "clientes", ui.cli), { nome: val("cno"), fone: val("cfo"), aniver: val("can"), obs: val("cob"), atualizado: serverTimestamp() }, { merge: true }), "Cadastro salvo.");
   if (f === "blf") agir(() => bloquear(dia, val("bde"), val("bat"), val("bob")), "Período bloqueado.");
-  if (f === "hdf") { const l = limpaPer(lerPer("dia"));
-    if (perInvalido("dia") || !l.length) { document.getElementById("hderr").textContent = "Confira os períodos: o fim precisa ser depois do início. Para não atender nesse dia, use Fechar dia."; return; }
-    agir(() => setDoc(doc(db, "dias", dia), { periodos: l, ini: deleteField(), fim: deleteField(), fechado: false, feriado: document.getElementById("hfer").checked }, { merge: true }), "Horário do dia salvo."); }
+  if (f === "hdf") { const dh = ev.target.dataset.dia, fer = document.getElementById("hfer").checked;
+    if (document.getElementById("hfech").checked) return agir(() => setDoc(doc(db, "dias", dh), { fechado: true, feriado: fer }, { merge: true }), `${dm(dh)}: não atende.`);
+    const l = limpaPer(lerPer("dia"));
+    if (perInvalido("dia") || !l.length) { document.getElementById("hderr").textContent = "Confira os horários: o fim precisa ser depois do início. Para não atender, marque \"Não atender nesta data\"."; return; }
+    agir(() => setDoc(doc(db, "dias", dh), { periodos: l, ini: deleteField(), fim: deleteField(), fechado: false, feriado: fer }, { merge: true }), `Horário de ${dm(dh)} salvo: ${textoPer(l)}.`); }
   if (f === "cfgf") {
     const semPer = [...document.querySelectorAll("[data-wd]:checked")].filter(x => perInvalido("w" + x.dataset.wd) || !limpaPer(lerPer("w" + x.dataset.wd)).length).map(x => DL[+x.dataset.wd]);
     if (semPer.length) { erro = `Confira os horários de: ${semPer.join(", ")} (o fim precisa ser depois do início).`; return render(); }
@@ -621,7 +639,7 @@ document.addEventListener("input", ev => {
   if (id === "busca") { ui.busca = ev.target.value; salvaUI(); document.getElementById("clist").innerHTML = itensClientes(); }
   if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarAgendar(); }
 });
-document.addEventListener("change", ev => { if (ev.target.closest("#agf")) atualizarAgendar(); if (ev.target.dataset.wd !== undefined) ev.target.closest(".sem")?.classList.toggle("off", !ev.target.checked); });
+document.addEventListener("change", ev => { if (ev.target.closest("#agf")) atualizarAgendar(); if (ev.target.id === "hdd" && ev.target.value) return abrirHoraDia(ev.target.value); if (ev.target.id === "hfech") document.getElementById("hdper").hidden = ev.target.checked; if (ev.target.dataset.wd !== undefined) ev.target.closest(".sem")?.classList.toggle("off", !ev.target.checked); });
 document.addEventListener("keydown", ev => { if (ev.key === "Escape") fecharSheet(); });
 setInterval(() => { if (user && !sheetAberta && (ui.tab === "agenda" || ui.tab === "pedidos")) render(); }, 60000);
 setInterval(() => { let fim = false; document.querySelectorAll(".cd").forEach(el => { const m = restaMs(+el.dataset.criado, cfg); el.textContent = mmss(m); if (m <= 0) fim = true; }); if (fim && !sheetAberta) render(); }, 1000);

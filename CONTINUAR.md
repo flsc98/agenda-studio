@@ -1,6 +1,6 @@
 # Continuar o projeto em outro chat
 
-## Onde paramos (04/12/2026, versão 5.2)
+## Onde paramos (04/12/2026, versão 5.3)
 App de agendamento do studio de unhas da Carol: site estático no GitHub Pages + Firebase (Firestore + Auth e-mail/senha), plano gratuito.
 
 ## Arquivos
@@ -31,6 +31,9 @@ App de agendamento do studio de unhas da Carol: site estático no GitHub Pages +
 ## Mudanças da 5.2
 - Ajustes: lista de procedimentos recolhida por padrão (botão Mostrar/Recolher em cima e embaixo).
 - Ajustes: cada dia da semana com um ou mais períodos (+ Período / ✕). Agenda → Horário do dia usa o mesmo editor, com "Voltar ao normal".
+
+## Mudanças da 5.3
+- Folha "Horário de uma data" (`abrirHoraDia`): campo de data com calendário, períodos só da data, "Não atender nesta data", feriado e "Voltar ao normal". Abre pela Agenda (Horário do dia) e por Ajustes → "Escolher data e horário", que também lista as datas futuras com horário diferente (Editar).
 
 ## Versão nos links (cache)
 admin.html e index.html carregam `comum.js?v=X` e `estilo.css?v=X`, e comum.js carrega `firebase-config.js?v=X`. Ao mudar comum.js, estilo.css ou firebase-config.js, aumentar o X nos três arquivos e mandar também admin.html e index.html. Se a página ficar em "Carregando…" por 10 s, aparece um link para tentar de novo.
