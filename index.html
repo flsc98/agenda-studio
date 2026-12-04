@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#c8235f">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="estilo.css?v=5.2">
 <style>
 .bag{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--plum);color:var(--bg);padding:10px max(4vw,14px) calc(10px + env(safe-area-inset-bottom))}
 .bag .in{max-width:720px;margin:0 auto;display:flex;gap:12px;align-items:center}
@@ -32,10 +32,12 @@
 <div class="wrap" id="app"><h1>Agendar horário</h1><p class="st">Carregando horários…</p></div>
 <div class="bag" id="bag" hidden></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>/* se o app não abrir em 10 s, mostra o que fazer (normalmente é arquivo antigo guardado no navegador) */
+setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carregando/.test(p.textContent)) p.innerHTML = 'Não carregou. Toque aqui para <a href="?v=' + Date.now() + '">tentar de novo</a>. Se continuar, feche e abra o navegador.'; }, 10000);</script>
 <script type="module">
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { db, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo } from "./comum.js";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo } from "./comum.js?v=5.2";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };

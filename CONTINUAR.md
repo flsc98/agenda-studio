@@ -1,6 +1,6 @@
 # Continuar o projeto em outro chat
 
-## Onde paramos (04/12/2026, versão 5.1)
+## Onde paramos (04/12/2026, versão 5.2)
 App de agendamento do studio de unhas da Carol: site estático no GitHub Pages + Firebase (Firestore + Auth e-mail/senha), plano gratuito.
 
 ## Arquivos
@@ -10,8 +10,8 @@ App de agendamento do studio de unhas da Carol: site estático no GitHub Pages +
 - `firestore.rules`: regras de segurança (trocar o e-mail da Carol). `estilo.css`, `firebase-config.js`, `LEIAME.md` (passo a passo).
 
 ## Modelo de dados (Firestore)
-- `config/studio`: nome, dias, ini, fim, almIni, almFim, servicos[{cat, nome, preco, precoRet, diasRet, min, max, adicional}], pacotes[{nome, preco, itens{Mão:4,Pé:2}, validade}], acrescimo, orientacoes, sinal, holdMin (int, minutos), endereco, pix*, whatsapp, diasVisiveis
-- `dias/{AAAA-MM-DD}`: fechado, ini, fim (horário especial), feriado
+- `config/studio`: nome, dias, semana {"0".."6": ["09:00-12:00","14:00-18:00"]} (períodos de cada dia da semana; ini/fim/almIni/almFim só como reserva para configs antigas), servicos[{cat, nome, preco, precoRet, diasRet, min, max, adicional}], pacotes[{nome, preco, itens{Mão:4,Pé:2}, validade}], acrescimo, orientacoes, sinal, holdMin (int, minutos), endereco, pix*, whatsapp, diasVisiveis
+- `dias/{AAAA-MM-DD}`: fechado, periodos ["HH:MM-HH:MM", ...] (horário só dessa data; ini/fim antigos ainda são lidos), feriado. Lógica em `comum.js`: `periodosDia`, `perSemana`, `limpaPer`, `grade`.
 - `pacotes/{código secreto}`: nome, fone, cid, tipo, itens, saldo, valor, validadeDias, status (aguardando|ativo|recusado), pago, validade, ativadoEm, estorno. A cliente lê o próprio pacote pelo link ?pacote=código.
 - `ocupados/{dia_HH:MM}`: um doc por bloco de 30 min → dia, hora, ini (início do atendimento), st (pendente|pago|agendado|bloqueado), criado. É público, sem nomes. A cliente só cria bloco novo, pega bloco pendente vencido ou muda pendente→pago ("Já paguei") dentro do prazo.
 - `reservas/{auto}`: dia, hora, nome, fone, cid, servs[], serv, dur, total, status (pendente|confirmado|recusado|cancelado|faltou), pago/pagoEm (cliente tocou "Já paguei"), estorno (pendente|feito), sinalPago, lembrete, obs, criado. Só a Carol lê; a cliente só pode marcar pago.
@@ -27,6 +27,14 @@ App de agendamento do studio de unhas da Carol: site estático no GitHub Pages +
 - Fase 2 (futuro): Mercado Pago + API oficial do WhatsApp, com um servidor pequeno.
 - Pix já no código (`CFG_PADRAO`): chave +5547920014431 (celular), Caroline Ronchi Cardoso, Itajai. Gravado em config/studio no primeiro login da Carol; dá para mudar em Ajustes (botão "Testar Pix").
 - Firebase: projeto `agenda-studio-3d387` (Firestore em São Paulo, `firebase-config.js` preenchido). Login da Carol: carol.ronch@gmail.com (já nas regras). Usuário corrigiu o cadastro de @gnail para @gmail no Authentication.
+
+## Mudanças da 5.2
+- Ajustes: lista de procedimentos recolhida por padrão (botão Mostrar/Recolher em cima e embaixo).
+- Ajustes: cada dia da semana com um ou mais períodos (+ Período / ✕). Agenda → Horário do dia usa o mesmo editor, com "Voltar ao normal".
+
+## Versão nos links (cache)
+admin.html e index.html carregam `comum.js?v=X` e `estilo.css?v=X`, e comum.js carrega `firebase-config.js?v=X`. Ao mudar comum.js, estilo.css ou firebase-config.js, aumentar o X nos três arquivos e mandar também admin.html e index.html. Se a página ficar em "Carregando…" por 10 s, aparece um link para tentar de novo.
+- O usuário prefere receber só os arquivos alterados (não o zip inteiro).
 
 ## Status
 Código pronto; lógica testada em Node e telas conferidas num navegador com dados de teste. Configuração em andamento: Firestore criado, app Web registrado, Authentication ativado. Falta: colar as regras e publicar, subir no GitHub Pages, adicionar o domínio github.io em Authentication → Domínios autorizados, e o primeiro teste real (reservar como cliente e aprovar como Carol).
