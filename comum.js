@@ -114,15 +114,48 @@ export function vencido(oc, cfg, agora = Date.now()) {
 }
 /** Milissegundos que faltam para o prazo do sinal acabar. */
 export const restaMs = (criado, cfg, agora = Date.now()) => ms(criado) + prazoMin(cfg) * 60e3 - agora;
-/** Blocos de atendimento do dia (expediente, sem a pausa). diaDoc pode ter fechado, ini, fim. */
-export function grade(cfg, dia, dd = {}) {
+/* ---------- períodos de atendimento ----------
+ * Um período é a string "HH:MM-HH:MM" (o Firestore não aceita lista dentro de lista).
+ * cfg.semana = { "1": ["09:00-12:00", "14:00-18:00"], ... } → horário de cada dia da semana (0 = domingo)
+ * dias/{dia}.periodos = [...] → horário só daquele dia (substitui o da semana)
+ */
+export const lePer = p => { const m = String(p).match(/^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})$/); return m ? [m[1].padStart(5, "0"), m[2].padStart(5, "0")] : null; };
+/** Arruma a lista: só períodos válidos, em ordem, sem sobreposição. */
+export function limpaPer(l) {
+  const v = (l || []).map(lePer).filter(x => x && toM(x[1]) > toM(x[0])).sort((a, b) => toM(a[0]) - toM(b[0])), out = [];
+  v.forEach(([a, b]) => { const u = out[out.length - 1]; if (u && toM(a) <= toM(u[1])) { if (toM(b) > toM(u[1])) u[1] = b; } else out.push([a, b]); });
+  return out.map(([a, b]) => a + "-" + b);
+}
+/** Períodos a partir do horário antigo (abre, fecha e pausa). */
+export function perPadrao(ini, fim, almIni, almFim) {
+  if (!ini || !fim) return [];
+  const a = toM(ini), b = toM(fim), la = almIni ? toM(almIni) : 0, lb = almFim ? toM(almFim) : 0;
+  if (lb > la && la > a && lb < b) return [ini + "-" + almIni, almFim + "-" + fim];
+  return [ini + "-" + fim];
+}
+/** Horário da semana para o dia (0–6), mesmo que o dia não esteja marcado como aberto. */
+export function perSemana(cfg, wd) {
+  const s = cfg.semana && cfg.semana[wd];
+  return Array.isArray(s) && s.length ? limpaPer(s) : perPadrao(cfg.ini, cfg.fim, cfg.almIni, cfg.almFim);
+}
+/** Períodos de atendimento de uma data. dd = dias/{dia} (fechado, periodos, ou ini/fim das versões antigas). */
+export function periodosDia(cfg, dia, dd = {}) {
   if (dd.fechado) return [];
-  const especial = dd.ini && dd.fim;
-  if (!especial && !(cfg.dias || []).includes(parse(dia).getDay())) return [];
-  const a = toM(especial ? dd.ini : cfg.ini), b = toM(especial ? dd.fim : cfg.fim);
-  const la = cfg.almIni ? toM(cfg.almIni) : 0, lb = cfg.almFim ? toM(cfg.almFim) : 0, out = [];
-  for (let t = a; t + G <= b; t += G) { if (lb > la && t < lb && t + G > la) continue; out.push(fromM(t)); }
-  return out;
+  if (Array.isArray(dd.periodos) && dd.periodos.length) return limpaPer(dd.periodos);
+  if (dd.ini && dd.fim) return perPadrao(dd.ini, dd.fim, cfg.almIni, cfg.almFim);
+  const wd = parse(dia).getDay();
+  return (cfg.dias || []).includes(wd) ? perSemana(cfg, wd) : [];
+}
+/** Horário especial do dia (diferente da semana), ou null. */
+export const perEspecial = dd => Array.isArray(dd?.periodos) && dd.periodos.length ? limpaPer(dd.periodos) : dd?.ini && dd?.fim ? [dd.ini + "-" + dd.fim] : null;
+/** "09:00–12:00 e 14:00–18:00" */
+export const textoPer = l => { const t = (l || []).map(p => p.replace("-", "–")); return t.length > 1 ? t.slice(0, -1).join(", ") + " e " + t[t.length - 1] : t[0] || "fechado"; };
+/** Blocos de atendimento do dia (só dentro dos períodos). */
+export function grade(cfg, dia, dd = {}) {
+  const out = [];
+  periodosDia(cfg, dia, dd).forEach(p => { const [a, b] = lePer(p).map(toM);
+    for (let t = Math.ceil(a / G) * G; t + G <= b; t += G) out.push(fromM(t)); });
+  return [...new Set(out)];
 }
 /**
  * Estado de cada bloco do dia: [{t, st, ini, oc, passado, expediente}]

@@ -67,3 +67,15 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;padding:10px 12p
 .ped{border-radius:14px;padding:12px 14px;margin-bottom:10px;background:var(--card);border:1px solid var(--line)}
 .ped b{color:var(--plum)}
 .steps{display:flex;gap:6px;margin:4px 0 14px;font-size:13px;color:var(--mut)}.steps span{flex:1;height:5px;border-radius:9px;background:var(--line)}.steps span.on{background:var(--acc)}
+/* Ajustes: procedimentos recolhíveis e editor de períodos */
+.btn.mini{min-height:40px;padding:0 14px;font-size:14px}
+#svbox>.svc{align-items:center}
+.fech .dobra{display:none}
+.sem{border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:8px 0;background:var(--card)}
+.sem .sw{display:flex;align-items:center;gap:10px;margin:0;min-height:40px;font-size:16px}
+.sem .sw input{width:22px;min-height:22px}
+.sem.off [data-per]{display:none}.sem.off .sw{color:var(--mut)}
+.per{display:grid;grid-template-columns:1fr auto 1fr auto;align-items:center;gap:8px;margin:6px 0}
+.per span{font-size:14px;color:var(--mut)}
+[data-per]>.btn.mini{margin-top:4px}
+#svbox>.svc h3{flex:1}
