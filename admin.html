@@ -272,7 +272,8 @@ function vMsgPacote(p) {
 }
 /* ---------- mensagem de agendamento e lembrete ---------- */
 function textoComprovante(r) {
-  const v = valores({ ...r, status: "confirmado", sinalPago: r.pacote ? false : true });
+  // pedido do site aprovado = sinal pago; agendamento feito pela Carol = o que ela marcou em "Sinal já pago"
+  const v = valores({ ...r, status: "confirmado", sinalPago: r.pacote ? false : r.manual ? !!r.sinalPago : true });
   const itens = v.pr.itens.map(i => v.fixo ? `• ${i.nome}${i.pacote ? " — pacote" : ""}` : `• ${i.nome} — ${i.pacote ? "pacote" : reais(i.preco)}${i.normal ? " (retorno)" : ""}`).join("\n");
   const esp = diaEspecial(r.dia, dias[r.dia]);
   return [
