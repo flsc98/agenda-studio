@@ -33,7 +33,7 @@ let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), e
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
 if (ui.sel < hoje()) ui.sel = hoje();
 const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify(ui)); } catch (e) {} };
-const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="266"></picture>`;
+const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo centro" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="266"></picture>`;
 const linkCliente = () => new URL("../agendar/", location.href).href;
 let pararOuvir = [], sheetAberta = false, pendRender = false;
 
