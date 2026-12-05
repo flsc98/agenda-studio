@@ -42,6 +42,10 @@ a.btn{text-align:center}
 .convite{border:2px solid var(--accs)}
 .lista{margin:6px 0 4px;padding-left:20px;font-size:15px}.lista li{margin:4px 0}
 details summary{cursor:pointer;font-weight:600;color:var(--plum);min-height:44px;display:flex;align-items:center}
+details summary{list-style:none;gap:8px}
+details summary::-webkit-details-marker{display:none}
+details summary::after{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-3px) rotate(45deg);transition:transform .2s;flex:none;margin-left:4px}
+details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 </style>
 </head>
 <body>
@@ -237,6 +241,7 @@ document.addEventListener("click", async ev => {
       if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") { try { sessionStorage.setItem("ir-area", "1"); return await signInWithRedirect(auth, prov); } catch (e2) { console.warn(e2); } }
       if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") ui.erro = ({
         "auth/operation-not-allowed": "O login com Google ainda não foi ativado no studio.",
+        "auth/admin-restricted-operation": "O cadastro de novas contas está desligado no studio.",
         "auth/unauthorized-domain": "Este endereço do site ainda não foi autorizado para login com Google.",
         "auth/network-request-failed": "Sem conexão com a internet. Confira e tente de novo.",
         "auth/web-storage-unsupported": "Este navegador está bloqueando o login. Abra no Safari ou no Chrome."
