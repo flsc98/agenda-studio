@@ -387,7 +387,7 @@ function render() {
 document.addEventListener("focusout", () => setTimeout(() => { if (pendRender && !sheetAberta && !document.activeElement?.matches?.("input,textarea,select")) { pendRender = false; render(); } }, 50));
 
 function vLogin() {
-  app.innerHTML = `<div class="wrap" style="max-width:440px"><h1>Agenda do Studio</h1><p class="st">Entre com o e-mail e a senha da Carol.</p>
+  app.innerHTML = `<div class="wrap" style="max-width:440px"><h1>Agenda do Studio</h1><p class="st">Entre com o seu e-mail e senha de administrador.</p>
   <form id="login" class="box"><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" required>
   <label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" required>
   ${erro ? `<p class="err">${esc(erro)}</p>` : ""}${aviso ? `<p class="note">${esc(aviso)}</p>` : ""}

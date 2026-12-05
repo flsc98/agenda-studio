@@ -138,6 +138,16 @@ O app da Carol monta e atualiza tudo sozinho (precisa estar aberto; leva alguns 
 
 Observação: no celular da Carol, não entre com o Google na página da cliente. O login é o mesmo para todas as páginas do site, e isso tiraria a Carol do app da agenda (era só entrar de novo com e-mail e senha).
 
+## Admin de suporte (acesso para ajudar a Carol)
+
+Além da Carol, o e-mail **flsc98@gmail.com** também pode entrar no app da agenda (`/admin.html`) e ver ou mexer em tudo. No topo do app aparece qual conta está conectada.
+
+**Para ativar (uma vez só):**
+1. Firebase → **Authentication → Usuários → Adicionar usuário**: e-mail `flsc98@gmail.com` e uma senha sua.
+2. Firebase → **Firestore Database → Regras**: cole o `firestore.rules` novo e clique em **Publicar**.
+
+Para incluir ou tirar alguém, mude a lista de e-mails no começo do `firestore.rules` (função `ehCarol`) e publique de novo. Só vale login com **e-mail e senha**: entrar com o Google na página das clientes não dá acesso de admin. Não use o mesmo e-mail para entrar com o Google na página das clientes, porque o Firebase pode trocar o tipo de login da conta.
+
 ## Clientes e histórico
 
 - Na aba **Clientes**: busca por nome ou telefone, cadastro (nome, WhatsApp, aniversário e observações), quantidade de atendimentos, quanto já gastou, faltas, próximo horário e o histórico completo.
