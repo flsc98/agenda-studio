@@ -19,11 +19,11 @@ import { doc, setDoc, updateDoc, collection, query, where, documentId, onSnapsho
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo } from "./comum.js?v=5.5";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade } from "./comum.js?v=5.5";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
-let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), per: "7", msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
+let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
 if (ui.sel < hoje()) ui.sel = hoje();
 const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify(ui)); } catch (e) {} };
@@ -109,6 +109,7 @@ const clienteDoc = (cid, nome, fone) => clientes[cid] ? { atualizado: serverTime
  * A cliente liga a conta Google mostrando que tem o link de um agendamento (ag) ou do pacote (pac).
  * O app da Carol monta e atualiza tudo sozinho.
  */
+const excluidas = new Set(); // clientes excluídas nesta sessão: a sincronização não recria
 let areas = {}, contas = {}, agends = {}, carregado = {}, semAreas = false, novosCod = {}, novosAg = {}, syncT = null, syncando = false;
 const pronto = k => { carregado[k] = true; clearTimeout(syncT); syncT = setTimeout(sincronizarAreas, 1500); };
 const codArea = cid => clientes[cid]?.area || (novosCod[cid] = novosCod[cid] || codigo());
@@ -143,6 +144,7 @@ async function sincronizarAreas() {
   try {
     const ops = [];
     listaClientes().forEach(c => {
+      if (excluidas.has(c.id)) return;
       const dados = montarArea(c.id); if (!dados) return;
       const cod = codArea(c.id);
       if (!clientes[c.id]?.area) ops.push(b => b.set(doc(db, "clientes", c.id), clientes[c.id] ? { area: cod } : { nome: c.nome || "", fone: c.fone || "", area: cod, criado: serverTimestamp(), atualizado: serverTimestamp() }, { merge: true }));
@@ -154,7 +156,7 @@ async function sincronizarAreas() {
     });
     // link de cada agendamento: todo confirmado de hoje em diante ganha um; os que já têm são atualizados (ex.: cancelado)
     reservas.forEach(r => {
-      if (!r.ag && !(r.status === "confirmado" && r.dia >= hoje())) return;
+      if (excluidas.has(r.cid) || (!r.ag && !(r.status === "confirmado" && r.dia >= hoje()))) return;
       const ag = agCod(r), dados = montarAgend(r);
       if (!r.ag) ops.push(b => b.update(doc(db, "reservas", r.id), { ag }));
       if (estavel(dados) !== estavel(agends[ag])) ops.push(b => b.set(doc(db, "agend", ag), { ...dados, atualizado: serverTimestamp() }));
@@ -508,6 +510,7 @@ function vFicha(cid) {
   <label for="can">Aniversário (dia/mês)</label><input id="can" placeholder="25/03" maxlength="5" value="${esc(c.aniver || "")}">
   <label for="cob">Observações</label><textarea id="cob" placeholder="Preferências, cores que gosta, cuidados…">${esc(c.obs || "")}</textarea>
   <div class="row"><button class="btn p w">Salvar cadastro</button></div></form>
+  <div class="row" style="margin:-4px 0 14px"><button class="btn d w" data-exccli="${esc(cid)}">Excluir cliente</button></div>
   <h2 style="margin-top:8px">Histórico</h2>
   ${hist.length ? hist.map(r => `<button class="slot ${r.status === "confirmado" ? "livre" : r.status === "pendente" ? "pendente" : "bloqueado"}" style="grid-template-columns:76px 1fr auto" data-res="${r.id}"><span class="h" style="font-size:17px">${dma(r.dia)}<br>${r.hora}</span><span><div class="who">${esc(r.serv)}</div><div class="sv">${reais(totalDe(r))}${valores(r).desc ? " (retorno)" : ""}${r.pacote ? " · pacote" : ""}${r.crono?.fim ? " · ⏱ " + tempo(minDe(cronoMs(r.crono))) : ""}${r.obs ? " · " + esc(r.obs) : ""}</div></span><span class="tag">${statusLbl(r)}</span></button>`).join("") : `<div class="empty">Sem atendimentos ainda.</div>`}`;
 }
@@ -524,6 +527,37 @@ function vAreaCliente(cid, c) {
   ${semAreas ? `<p class="err" style="margin-top:0">A área ainda não está ativa: publique as regras novas do Firebase (passo a passo no LEIAME).</p>` : ""}
   ${link && !google ? `<div class="row">${c.fone ? `<a class="btn ok w" href="https://wa.me/${foneWa(c.fone)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Enviar acesso no WhatsApp</a>` : `<span class="st">${esc(link)}</span>`}</div>` : ""}</div>`;
 }
+
+/* ---------- excluir cliente ---------- */
+function abrirExcluirCliente(cid) {
+  const c = listaClientes().find(x => x.id === cid); if (!c) return;
+  const h = histDe(cid), fut = h.filter(r => ativa(r) && r.dia >= hoje()), pk = pacsDe(cid).filter(p => (p.status === "ativo" && pacAtivo(p)) || p.status === "aguardando");
+  const est = estornos().filter(x => x.cid === cid), feitos = h.filter(r => r.status === "confirmado" && r.dia <= hoje()).length;
+  if (fut.length || pk.length || est.length) return abrirSheet(`<h3>Ainda não dá para excluir</h3><p>${esc(c.nome)} tem:</p><ul>
+    ${fut.length ? `<li>${fut.length} horário${fut.length > 1 ? "s" : ""} marcado${fut.length > 1 ? "s" : ""} (${fut.map(r => `${dm(r.dia)} às ${r.hora}`).join(", ")}): cancele ou recuse antes</li>` : ""}
+    ${pk.length ? `<li>pacote ativo ou aguardando pagamento: recuse ou espere vencer</li>` : ""}
+    ${est.length ? `<li>estorno a fazer: marque como feito antes</li>` : ""}</ul>
+    <div class="row"><button class="btn w" data-act="close">Entendi</button></div>`);
+  abrirSheet(`<h3>Excluir ${esc(c.nome)}?</h3>
+  <p>Isto apaga <b>para sempre</b>:</p><ul><li>o cadastro (nome, WhatsApp, aniversário, observações)</li>
+  <li>o histórico${h.length ? ` (${h.length} registro${h.length > 1 ? "s" : ""}${feitos ? `, ${feitos} atendimento${feitos > 1 ? "s" : ""}` : ""})` : ""}${feitos ? ": <b>os valores saem do Faturamento</b>" : ""}</li>
+  <li>pacotes antigos, a área da cliente e o acesso dela pela conta Google</li></ul>
+  <p class="st">Não dá para desfazer. Se ela voltar a agendar, entra como cliente nova.</p>
+  <div class="row"><button class="btn p w" data-exccliok="${esc(cid)}" style="background:var(--acc)">Excluir para sempre</button><button class="btn w" data-act="close">Cancelar</button></div>`);
+}
+const excluirCliente = cid => agir(async () => {
+  excluidas.add(cid);
+  const h = histDe(cid), area = clientes[cid]?.area, refs = [doc(db, "clientes", cid)];
+  h.forEach(r => {
+    refs.push(doc(db, "reservas", r.id));
+    if (r.ag) refs.push(doc(db, "agend", r.ag));
+    blocosDe(r.hora, r.dur).forEach(t => { const o = ocupDoc[idHorario(r.dia, t)]; if (o && o.ini === r.hora && ms(o.criado) === ms(r.criado)) refs.push(doc(db, "ocupados", idHorario(r.dia, t))); });
+  });
+  pacsDe(cid).forEach(p => refs.push(doc(db, "pacotes", p.cod)));
+  if (area) { refs.push(doc(db, "areas", area)); Object.entries(contas).forEach(([uid, x]) => { if (x.cod === area) refs.push(doc(db, "contas", uid)); }); }
+  for (let i = 0; i < refs.length; i += 450) { const b = writeBatch(db); refs.slice(i, i + 450).forEach(r => b.delete(r)); await b.commit(); }
+  ui.cli = null; salvaUI();
+}, "Cliente excluída.");
 
 /* ---------- faturamento ---------- */
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -553,9 +587,16 @@ function vCaixa() {
 }
 
 /* ---------- enviar / ajustes ---------- */
+/** Período escolhido na aba Enviar: { de, ate } (no máximo 60 dias, nunca antes de hoje). */
+function periodoEnvio() {
+  let de = ui.envDe && ui.envDe >= hoje() ? ui.envDe : hoje(), ate = ui.envAte && ui.envAte >= de ? ui.envAte : de;
+  if (ate > somaDias(de, 59)) ate = somaDias(de, 59);
+  return { de, ate };
+}
+const PRESETS = [["hoje", "Hoje", 0, 0], ["amanha", "Amanhã", 1, 1], ["7", "Próximos 7 dias", 0, 6], ["15", "Próximos 15 dias", 0, 14]];
 function textoLivres() {
-  const n = ui.per === "dia" ? 1 : +ui.per, ini = ui.per === "dia" ? ui.sel : hoje(), out = [];
-  for (let i = 0; i < n; i++) { const k = somaDias(ini, i), j = janelasLivres(cfg, k, dias[k], ocup[k]);
+  const { de, ate } = periodoEnvio(), out = [];
+  for (let k = de; k <= ate; k = somaDias(k, 1)) { const j = janelasLivres(cfg, k, dias[k], ocup[k]);
     if (j.length) out.push(`*${DS[parse(k).getDay()]}, ${dm(k)}*\n${j.map(x => x.de + " às " + x.ate).join("  •  ")}`); }
   if (!out.length) return "";
   const precosTxt = ui.precos ? "\n\n" + categorias(cfg).map(c => `*${c}*\n` + cfg.servicos.filter(s => s.cat === c).map(s => `• ${s.nome} — ${reais(s.preco)}${s.diasRet ? ` (retorno em até ${s.diasRet} dias: ${reais(s.precoRet)})` : ""}`).join("\n")).join("\n\n")
@@ -567,7 +608,11 @@ const waLivres = () => `https://wa.me/${foneWa(ui.fone)}?text=${encodeURICompone
 function vEnviar() {
   const t = textoLivres();
   return `<div class="box"><h3>Link de agendamento das clientes</h3><div class="pix" id="lnk">${esc(linkCliente())}</div><div class="row"><button class="btn w" data-copy="lnk">Copiar link</button></div></div>
-  <div class="box"><h3>Enviar horários livres</h3><div class="pills">${[["1", "Hoje"], ["2", "Hoje e amanhã"], ["7", "7 dias"], ["15", "15 dias"], ["dia", "Só " + dm(ui.sel)]].map(([v, l]) => `<button data-per="${v}" aria-pressed="${ui.per === v}">${l}</button>`).join("")}</div>
+  <div class="box"><h3>Enviar horários livres</h3>${(() => { const { de, ate } = periodoEnvio();
+    return `<p class="st" style="margin-top:0">Escolha uma data, ou o primeiro e o último dia do período.</p>
+  <div class="g2"><div><label for="envde">De</label><input id="envde" type="date" min="${hoje()}" value="${de}"></div><div><label for="envate">Até (opcional)</label><input id="envate" type="date" min="${de}" max="${somaDias(de, 59)}" value="${ate === de ? "" : ate}"></div></div>
+  <p class="st"><b>${de === ate ? `${DL[parse(de).getDay()]}, ${dm(de)}` : `De ${DS[parse(de).getDay()].toLowerCase()} ${dm(de)} a ${DS[parse(ate).getDay()].toLowerCase()} ${dm(ate)}`}</b></p>
+  <div class="pills">${PRESETS.map(([id, l, a, b]) => `<button data-envp="${id}" aria-pressed="${de === somaDias(hoje(), a) && ate === somaDias(hoje(), b)}">${l}</button>`).join("")}</div>`; })()}
   <div class="pills" style="margin-top:8px"><button data-act="precos" aria-pressed="${ui.precos}">Incluir valores</button></div>
   <label for="msg">Mensagem de abertura</label><input id="msg" value="${esc(ui.msg)}">
   <label for="fone">WhatsApp da cliente (opcional)</label><input id="fone" inputmode="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}"></div>
@@ -675,14 +720,25 @@ function cidDoForm() {
 function atualizarAgendar() {
   const f = document.getElementById("agf"); if (!f) return;
   const servs = [...f.querySelectorAll("[name=sv]:checked")].map(x => x.value), dia = val("ad") || ui.sel, rs = resumo(cfg, servs), cid = cidDoForm();
-  const sel = document.getElementById("ah"), atual = sel.value || f.dataset.pref, ops = dia >= hoje() ? iniciosLivres(cfg, dia, dias[dia], ocup[dia], rs.max) : [];
-  sel.innerHTML = ops.length ? ops.map(t => `<option ${t === atual ? "selected" : ""}>${t}</option>`).join("") : `<option value="">Sem horário livre</option>`;
+  const sel = document.getElementById("ah"), atual = sel.value || f.dataset.pref, ops = dia >= hoje() ? iniciosAdmin(dia, rs.max) : [];
+  const pref = ops.some(o => o.t === atual) ? atual : (ops.find(o => !o.fora) || ops[0])?.t;
+  sel.innerHTML = ops.length ? ops.map(o => `<option value="${o.t}" ${o.t === pref ? "selected" : ""}>${o.t}${o.fora ? " · fora do horário de atendimento" : ""}</option>`).join("") : `<option value="">Sem horário livre</option>`;
   const pw = document.getElementById("apacw"), ativos = pacsDe(cid).filter(pacAtivo), escolhido = document.getElementById("apac")?.value || "";
   if (pw.dataset.cid !== cid) { pw.dataset.cid = cid; pw.innerHTML = ativos.length ? `<label for="apac">Usar pacote</label><select id="apac"><option value="">Não usar</option>${ativos.map(p => `<option value="${p.cod}" ${p.cod === escolhido ? "selected" : ""}>${esc(p.tipo)} (${esc(saldoTxt(p))})</option>`).join("")}</select>` : ""; }
   const pac = document.getElementById("apac")?.value, p = pacs.find(x => x.cod === pac), ip = {};
   if (p) servs.forEach(n => { if ((p.saldo?.[n] || 0) > (ip[n] || 0)) ip[n] = (ip[n] || 0) + 1; });
   const v = valores({ servs, dia, cid, id: null, itensPac: ip, pacote: pac || null });
   document.getElementById("ares").innerHTML = servs.length ? `Total ${reais(v.tot)}${v.desc ? ` · <b style="color:var(--ok)">com retorno (−${reais(v.desc)})</b>` : ""}${v.acr ? ` · inclui + ${reais(v.acr)} (${esc(diaEspecial(dia, dias[dia]))})` : ""} · reserva ${tempo(rs.max)}${sel.value ? ` (${sel.value}–${fromM(toM(sel.value) + rs.max)})` : ""}` : "Escolha os procedimentos.";
+}
+/**
+ * Horários de início para a Carol agendar: qualquer horário das 06:00 às 23:30 (o atendimento termina até 24:00),
+ * em qualquer data — mesmo fora dos dias/horários de atendimento dos Ajustes. Só não pode bater com bloco ocupado.
+ */
+function iniciosAdmin(dia, dur) {
+  const exp = new Set(grade(cfg, dia, dias[dia])), oc = ocup[dia] || {}, livre = t => !oc[t] || vencido(oc[t], cfg), out = [];
+  for (let m = 6 * 60; m + dur <= 24 * 60; m += G) { const t = fromM(m), bl = blocosDe(t, dur);
+    if (bl.every(livre)) out.push({ t, fora: !bl.every(b => exp.has(b)) }); }
+  return out;
 }
 function abrirReserva(id) {
   const r = reservas.find(x => x.id === id); if (!r) return;
@@ -713,8 +769,10 @@ document.addEventListener("click", async ev => {
   if (d.bloq) return abrirSheet(`<h3>Bloqueio · ${d.bloq}</h3><p>Liberar este período bloqueado?</p><div class="row"><button class="btn p w" data-libbloq="${d.bloq}">Liberar</button><button class="btn w" data-act="close">Fechar</button></div>`);
   if (d.libbloq) return agir(() => liberarBloqueio(dia, d.libbloq), "Período liberado.");
   if (d.cli) { ui.cli = d.cli; salvaUI(); render(); scrollTo(0, 0); return; }
+  if (d.exccli) return abrirExcluirCliente(d.exccli);
+  if (d.exccliok) return excluirCliente(d.exccliok);
   if (d.vercli) { fecharSheet(); ui.tab = "clientes"; ui.cli = d.vercli; salvaUI(); render(); scrollTo(0, 0); return; }
-  if (d.per) { ui.per = d.per; salvaUI(); render(); return; }
+  if (d.envp) { const [, , a, b] = PRESETS.find(x => x[0] === d.envp); ui.envDe = somaDias(hoje(), a); ui.envAte = somaDias(hoje(), b); salvaUI(); render(); return; }
   const r = id => reservas.find(x => x.id === id);
   if (d.conf) return confirmar(r(d.conf));
   if (d.canc) return cancelar(r(d.canc));
@@ -820,7 +878,11 @@ document.addEventListener("input", ev => {
   if (id === "busca") { ui.busca = ev.target.value; salvaUI(); document.getElementById("clist").innerHTML = itensClientes(); }
   if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarAgendar(); }
 });
-document.addEventListener("change", ev => { if (ev.target.closest("#agf")) atualizarAgendar(); if (ev.target.id === "hdd" && ev.target.value) return abrirHoraDia(ev.target.value); if (ev.target.id === "hfech") document.getElementById("hdper").hidden = ev.target.checked; if (ev.target.id === "cet") { document.getElementById("cefw").hidden = !ev.target.checked; cronoPrevia(); } if (ev.target.dataset.wd !== undefined) ev.target.closest(".sem")?.classList.toggle("off", !ev.target.checked); });
+document.addEventListener("change", ev => {
+  if (ev.target.id === "envde" || ev.target.id === "envate") { // calendário da aba Enviar
+    if (ev.target.id === "envde") { ui.envDe = ev.target.value || hoje(); if (ui.envAte && ui.envAte < ui.envDe) ui.envAte = ""; } else ui.envAte = ev.target.value;
+    salvaUI(); ev.target.blur(); return render();
+  } if (ev.target.closest("#agf")) atualizarAgendar(); if (ev.target.id === "hdd" && ev.target.value) return abrirHoraDia(ev.target.value); if (ev.target.id === "hfech") document.getElementById("hdper").hidden = ev.target.checked; if (ev.target.id === "cet") { document.getElementById("cefw").hidden = !ev.target.checked; cronoPrevia(); } if (ev.target.dataset.wd !== undefined) ev.target.closest(".sem")?.classList.toggle("off", !ev.target.checked); });
 document.addEventListener("keydown", ev => { if (ev.key === "Escape") fecharSheet(); });
 setInterval(() => { if (user && !sheetAberta && (ui.tab === "agenda" || ui.tab === "pedidos")) render(); }, 60000);
 setInterval(() => { document.querySelectorAll("[data-crono]").forEach(el => { const r = reservas.find(x => x.id === el.dataset.crono); if (r?.crono) el.textContent = hms(cronoMs(r.crono)); }); }, 1000);

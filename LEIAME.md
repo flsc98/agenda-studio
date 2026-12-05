@@ -138,6 +138,12 @@ O app da Carol monta e atualiza tudo sozinho (precisa estar aberto; leva alguns 
 
 Observação: no celular da Carol, não entre com o Google na página da cliente. O login é o mesmo para todas as páginas do site, e isso tiraria a Carol do app da agenda (era só entrar de novo com e-mail e senha).
 
+## Agendar pela Carol, enviar horários e excluir cliente
+
+- **+ Agendar (app da Carol):** aceita qualquer data e qualquer horário livre das 06:00 às 22:30, mesmo em dia ou horário que não está nos Ajustes (ex.: um domingo ou um encaixe à noite). Os horários fora do atendimento normal aparecem marcados como "fora do horário de atendimento". Para as clientes nada muda: elas só veem os horários dos Ajustes.
+- **Enviar:** escolha no calendário uma data (só "De") ou um período ("De" e "Até"), ou use os atalhos Hoje, Amanhã, Próximos 7 dias e Próximos 15 dias.
+- **Excluir cliente:** na ficha da cliente (aba Clientes). Só dá para excluir quem não tem horário marcado, pacote ativo ou estorno pendente. A exclusão apaga para sempre o cadastro, o histórico (os valores saem do Faturamento), os pacotes antigos e a área da cliente.
+
 ## Admin de suporte (acesso para ajudar a Carol)
 
 Além da Carol, o e-mail **flsc98@gmail.com** também pode entrar no app da agenda (`/admin.html`) e ver ou mexer em tudo. No topo do app aparece qual conta está conectada.
