@@ -15,6 +15,15 @@
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gerenciamento">
 <script src="../app.js?v=2" defer></script>
+<style>
+.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;padding:4px 8px;min-width:66px}
+.tabs .ti{font-size:19px;line-height:1}
+.dbom{color:var(--ok);font-weight:600}
+.druim{color:#b3261e;color:light-dark(#b3261e,#ff8a80);font-weight:600}
+.legenda{font-size:13px;color:var(--mut);margin:-4px 0 12px;line-height:1.6}
+.barra{height:8px;border-radius:9px;background:var(--line)}.barra>div{height:8px;border-radius:9px;background:var(--acc)}
+.per-est{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+</style>
 </head>
 <body>
 <div id="app"><div class="wrap"><h1>Agenda do Studio</h1><p class="st">Carregando…</p></div></div>
@@ -472,8 +481,8 @@ function render() {
   document.title = (np ? `(${np}) ` : "") + "Agenda do Studio";
   app.innerHTML = `<div class="wrap"><h1 class="sr">${esc(cfg.nome)}</h1>${LOGO}<div class="st">Agenda · ${esc(user.email)}</div>
   ${erro ? `<p class="err">${esc(erro)}</p>` : ""}${aviso ? `<p class="note" style="font-weight:600;color:var(--ok)">${esc(aviso)}</p>` : ""}
-  <div class="tabs" role="tablist">${[["agenda", "Agenda"], ["pedidos", "Pedidos" + (np ? `<span class="badge">${np}</span>` : "")], ["clientes", "Clientes"], ["caixa", "Faturamento"], ["enviar", "Enviar"], ["ajustes", "Ajustes"]].map(([id, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.tab === id}">${l}</button>`).join("")}</div>
-  ${vCronoBarra()}${vAvisos()}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, enviar: vEnviar, ajustes: vAjustes }[ui.tab]()}</div>
+  <div class="tabs" role="tablist">${[["agenda", "📅", "Agenda"], ["pedidos", "🔔", "Pedidos" + (np ? `<span class="badge">${np}</span>` : "")], ["clientes", "👩", "Clientes"], ["caixa", "💰", "Faturamento"], ["estat", "📊", "Estatísticas"], ["enviar", "📤", "Enviar"], ["ajustes", "⚙️", "Ajustes"]].map(([id, ic, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.tab === id}"><span class="ti" aria-hidden="true">${ic}</span><span>${l}</span></button>`).join("")}</div>
+  ${vCronoBarra()}${vAvisos()}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, estat: vEstat, enviar: vEnviar, ajustes: vAjustes }[ui.tab]()}</div>
   <div class="veil" id="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
   <datalist id="dlc">${listaClientes().map(c => `<option value="${esc(c.nome)}"></option>`).join("")}</datalist>`;
   const st = document.getElementById("strip");
@@ -571,11 +580,62 @@ function statsDe(cid) {
   const prim = at[at.length - 1]?.dia || null, man = clientes[cid]?.desde || null, desde = man && (!prim || man < prim) ? man : prim;
   return { h, at, prox, gasto, faltas: h.filter(r => r.status === "faltou").length, ultimo: at[0]?.dia, prim, desde };
 }
+const diasEntre = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+/** Categoria da cliente pela frequência: média de dias entre as visitas (últimas 7).
+ *  Se ela está sem horário marcado e já passou do maior intervalo dela, esse tempo sem vir também entra na conta. */
+const FREQ = { fiel: { ic: "💎", nome: "Fiel", txt: "vem a cada 15 dias ou menos" }, regular: { ic: "⭐", nome: "Regular", txt: "vem a cada 16 a 25 dias" },
+  ocasional: { ic: "🌙", nome: "Ocasional", txt: "fica mais de 25 dias sem vir" }, nova: { ic: "🌱", nome: "Nova", txt: "só um atendimento até agora" } };
+function freqDe(s) {
+  const vis = [...new Set(s.at.map(r => r.dia))].sort().slice(-7);
+  if (!vis.length) return null;
+  const iv = []; for (let i = 1; i < vis.length; i++) iv.push(diasEntre(vis[i - 1], vis[i]));
+  const gap = diasEntre(vis[vis.length - 1], hoje());
+  if (!s.prox && gap > (iv.length ? Math.max(...iv) : 25)) iv.push(gap);
+  if (!iv.length) return { k: "nova", media: null, ...FREQ.nova };
+  const media = Math.round(iv.reduce((t, x) => t + x, 0) / iv.length), k = media <= 15 ? "fiel" : media <= 25 ? "regular" : "ocasional";
+  return { k, media, ...FREQ[k] };
+}
+const icFreq = f => f ? `<span title="Cliente ${f.nome.toLowerCase()}: ${f.txt}" aria-label="Cliente ${f.nome.toLowerCase()}">${f.ic}</span>` : "";
+/** Dias sem vir (verde até 15, vermelho acima) ou aviso de horário já marcado. */
+function semVir(s) {
+  if (s.prox) return `<span class="dbom">📅 já tem horário agendado (${dm(s.prox.dia)})</span>`;
+  if (!s.ultimo) return `<span class="st">ainda sem atendimento</span>`;
+  const n = diasEntre(s.ultimo, hoje());
+  return `<span class="${n > 15 ? "druim" : "dbom"}">${n === 0 ? "veio hoje" : `${n} dia${n === 1 ? "" : "s"} sem vir`}</span>`;
+}
+/* ---------- mensagem para clientes sumidas (mais de 20 dias sem vir) ---------- */
+const DIAS_SAUDADE = 20;
+const MSG_SAUDADE_PADRAO = `Oi, {nome}! Tudo bem? 💕
+
+Aqui é a Carol, do {studio}. Estamos sentindo sua falta por aqui! 🥰
+
+Já faz {dias} dias desde o seu último atendimento ({procedimento}) e suas unhas devem estar pedindo um carinho 💅
+
+Que tal marcar sua próxima visita? Quando fica bom para você?
+Você pode escolher o melhor horário por aqui: {link}
+
+Vou adorar te ver de novo! ✨`;
+const precisaSaudade = s => !s.prox && s.ultimo && diasEntre(s.ultimo, hoje()) > DIAS_SAUDADE;
+const saudadeEnviada = (cid, s) => { const d = clientes[cid]?.saudade; return d && s.ultimo && d >= s.ultimo ? d : null; };
+function textoSaudade(c, s) {
+  const t = String(cfg.msgSaudade || "").trim() || MSG_SAUDADE_PADRAO, ult = s.at[0];
+  return t.replace(/\{nome\}/g, String(c.nome || "").trim().split(" ")[0]).replace(/\{dias\}/g, s.ultimo ? diasEntre(s.ultimo, hoje()) : "")
+    .replace(/\{procedimento\}/g, ult ? (ult.servs?.length ? ult.servs.join(" + ") : ult.serv) : "").replace(/\{studio\}/g, cfg.nome).replace(/\{link\}/g, linkCliente());
+}
+const btnSaudade = (c, s, cls = "btn ok w") => c.fone ? `<a class="${cls}" href="https://api.whatsapp.com/send?phone=${foneWa(c.fone)}&text=${encodeURIComponent(textoSaudade(c, s))}" target="_blank" rel="noopener" data-saud="${esc(c.id)}">💬 Enviar mensagem de saudade</a>` : "";
+const LEGENDA_FREQ = Object.values(FREQ).map(f => `${f.ic} ${f.nome} <span style="opacity:.8">(${f.txt})</span>`).join(" · ");
+/** Ícone de cada categoria de procedimento. */
+function icCat(cat) {
+  const c = String(cat || "").toLowerCase();
+  return c.includes("along") ? "💅" : c.includes("gel") ? "✨" : c.includes("tradic") ? "🌸" : c.includes("adicion") || c.includes("remo") ? "➕" : c.includes("pacote") ? "🎁" : "🏷️";
+}
+const icProc = nome => icCat(cfg.servicos.find(x => x.nome === nome)?.cat);
+
 function itensClientes() {
   const q = ui.busca.trim().toLowerCase(), qd = q.replace(/\D/g, "");
   const l = listaClientes().filter(c => !q || String(c.nome).toLowerCase().includes(q) || (qd && String(c.fone).replace(/\D/g, "").includes(qd)));
   return l.length ? l.map(c => { const s = statsDe(c.id);
-    return `<button class="slot livre" style="grid-template-columns:1fr auto" data-cli="${esc(c.id)}"><span><div class="who">${esc(c.nome)}</div><div class="sv">${esc(c.fone || "sem telefone")}${s.ultimo ? " · último " + dma(s.ultimo) : ""}</div></span><span class="tag">${s.at.length} atend.</span></button>`; }).join("")
+    return `<button class="slot livre" style="grid-template-columns:1fr auto" data-cli="${esc(c.id)}"><span><div class="who">${esc(c.nome)} ${icFreq(freqDe(s))}</div><div class="sv">${esc(c.fone || "sem telefone")}${s.ultimo ? " · último " + dma(s.ultimo) : ""}</div><div class="sv">${semVir(s)}</div></span><span class="tag">${s.at.length} atend.</span></button>`; }).join("")
     : `<div class="empty">${q ? "Nenhuma cliente encontrada." : "Nenhuma cliente cadastrada ainda."}</div>`;
 }
 function vClientes() {
@@ -583,20 +643,24 @@ function vClientes() {
   return `<div class="sum"><h2>Clientes</h2><span class="st">${listaClientes().length} no total</span></div>
   <input id="busca" type="search" placeholder="Buscar por nome ou telefone" value="${esc(ui.busca)}" autocomplete="off">
   <div class="row" style="margin-bottom:12px"><button class="btn p w" data-act="novacli">+ Nova cliente</button></div>
+  <p class="legenda">${LEGENDA_FREQ}</p>
   <div id="clist">${itensClientes()}</div>`;
 }
 function vFicha(cid) {
   const c = listaClientes().find(x => x.id === cid);
   if (!c) { ui.cli = null; return vClientes(); }
-  const s = statsDe(cid), pc = pacsDe(cid).filter(p => p.status === "ativo" || p.status === "aguardando");
+  const s = statsDe(cid), f = freqDe(s), pc = pacsDe(cid).filter(p => p.status === "ativo" || p.status === "aguardando");
   const retornos = cfg.servicos.filter(x => x.diasRet).map(x => { const u = s.at.find(r => (r.servs || []).includes(x.nome)); const ate = u ? somaDias(u.dia, +x.diasRet) : null; return ate && ate >= hoje() ? `${x.nome}: ${reais(x.precoRet)} até ${dm(ate)}` : null; }).filter(Boolean);
   const hist = s.h.slice().sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora));
   return `<div class="row" style="margin-top:0"><button class="btn" data-act="voltarcli">‹ Clientes</button></div>
-  <h2 style="margin-top:12px">${esc(c.nome)}</h2><p class="st">${esc(c.fone || "sem telefone")}${c.semCadastro ? " · ainda sem cadastro completo" : ""}</p>
-  <div class="chips" style="margin:8px 0 14px"><span class="chip">${s.at.length} atendimento${s.at.length === 1 ? "" : "s"}</span><span class="chip">gastou ${reais(s.gasto)}</span>${s.faltas ? `<span class="chip">${s.faltas} falta${s.faltas > 1 ? "s" : ""}</span>` : ""}${s.desde ? `<span class="chip">cliente desde ${dma(s.desde)}</span>` : ""}${s.ultimo ? `<span class="chip">último ${dma(s.ultimo)}</span>` : ""}</div>
+  <h2 style="margin-top:12px">${esc(c.nome)} ${icFreq(f)}</h2><p class="st">${esc(c.fone || "sem telefone")}${c.semCadastro ? " · ainda sem cadastro completo" : ""}</p>
+  <p style="margin:4px 0 0">${semVir(s)}</p>
+  <div class="chips" style="margin:8px 0 14px">${f ? `<span class="chip">${f.ic} cliente ${f.nome.toLowerCase()}${f.media ? ` · a cada ~${f.media} dias` : ""}</span>` : ""}<span class="chip">${s.at.length} atendimento${s.at.length === 1 ? "" : "s"}</span><span class="chip">gastou ${reais(s.gasto)}</span>${s.faltas ? `<span class="chip">${s.faltas} falta${s.faltas > 1 ? "s" : ""}</span>` : ""}${s.desde ? `<span class="chip">cliente desde ${dma(s.desde)}</span>` : ""}${s.ultimo ? `<span class="chip">último ${dma(s.ultimo)}</span>` : ""}</div>
   ${retornos.length ? `<div class="box" style="background:var(--okbg);border-color:transparent"><b>Valor de retorno:</b><br>${retornos.map(esc).join("<br>")}</div>` : ""}
   ${pc.map(p => `<div class="box"><b>${esc(p.tipo)}</b> · ${p.status === "ativo" ? (pacAtivo(p) ? `válido até ${dm(dataDe(p.validade))}` : "vencido") : "aguardando aprovação"}<br>Saldo: ${esc(saldoTxt(p))}
     ${p.status === "ativo" ? `<div class="row"><button class="btn w" data-msgpac="${p.cod}">Reenviar link do pacote</button></div>` : ""}</div>`).join("")}
+  ${precisaSaudade(s) ? `<div class="box" style="border-color:var(--acc)"><b>Está há ${diasEntre(s.ultimo, hoje())} dias sem vir.</b> ${saudadeEnviada(cid, s) ? `<span class="st">· mensagem enviada em ${dma(saudadeEnviada(cid, s))}</span>` : ""}
+    ${c.fone ? `<div class="row">${btnSaudade(c, s)}</div>` : `<p class="st">Cadastre o WhatsApp dela para mandar a mensagem.</p>`}</div>` : ""}
   ${s.prox ? `<div class="box"><b>Próximo:</b> ${DS[parse(s.prox.dia).getDay()]}, ${dm(s.prox.dia)} às ${s.prox.hora} · ${esc(s.prox.serv)} (${statusLbl(s.prox).toLowerCase()})</div>` : ""}
   ${vAreaCliente(cid, c)}
   ${cfg.pacotes.length ? `<div class="row"><button class="btn w" data-act="regpac">+ Registrar pacote (já pago)</button></div>` : ""}
@@ -660,7 +724,7 @@ function abrirRegistrarHist() {
   <label for="rhn">Cliente</label><input id="rhn" list="dlc" autocomplete="off" required placeholder="Nome da cliente">
   <label for="rhfo">WhatsApp</label><input id="rhfo" inputmode="tel" placeholder="(11) 91234-5678">
   <div class="g2"><div><label for="rhd">Data</label><input id="rhd" type="date" max="${hoje()}" value="${padrao}" required></div><div><label for="rhh">Horário (opcional)</label><input id="rhh" type="time" step="1800"></div></div>
-  ${categorias(cfg).map(cat => `<label>${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="rhs" value="${esc(x.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${reais(x.preco)}</label>`).join("")).join("")}
+  ${categorias(cfg).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="rhs" value="${esc(x.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${reais(x.preco)}</label>`).join("")).join("")}
   <label for="rhv">Valor recebido (R$)</label><input id="rhv" type="number" min="0" step="0.01" inputmode="decimal" required>
   <p class="st" id="rhvn" style="margin:4px 0 0">Marque os procedimentos: o valor da tabela aparece aqui e pode ser mudado.</p>
   <label for="rho">Observação (opcional)</label><input id="rho">
@@ -742,7 +806,7 @@ function vCaixa() {
   <div class="box" style="background:var(--plum);color:var(--bg);border-color:transparent"><div style="opacity:.8">Faturamento do mês (realizado + agendado)</div><div style="font-size:clamp(32px,9vw,46px);font-weight:700">${reais(realizado + previsto)}</div></div>
   <div class="g2" style="margin-bottom:14px">${kpi("Realizado", reais(realizado), `${feitos.length} atendimento${feitos.length === 1 ? "" : "s"}`)}${kpi("Ainda agendado", reais(previsto), `${futuros.length} atendimento${futuros.length === 1 ? "" : "s"}`)}
   ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? soma(conf) / conf.length : 0), "por atendimento")}</div>
-  <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${esc(n)} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
+  <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(n)} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
     <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div></div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
   <div class="box"><h3>Outros números</h3><div class="svc"><span>Faltas</span><b>${faltas.length}</b></div><div class="svc"><span>Sinais retidos (faltas e cancelamentos)</span><b>${reais(retidos)}</b></div>
   <div class="svc"><span>Domingos e feriados (acréscimos)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acr, 0))}</b></div><div class="svc"><span>Estornos feitos</span><b>${estFeitos}</b></div></div>
@@ -751,6 +815,74 @@ function vCaixa() {
     return hm.length ? hm.map(r => `<button class="slot livre" style="grid-template-columns:76px 1fr auto;min-height:52px" data-res="${r.id}"><span class="h" style="font-size:16px">${dma(r.dia)}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(r.serv)}</div></span><b>${reais(totalDe(r))}</b></button>`).join("") : ""; })()}
   <div class="row"><button class="btn p w" data-act="reghist">+ Registrar atendimento já feito</button></div></div>
   <p class="note">Atendimentos do pacote entram por R$0 (o valor entra quando o pacote é vendido). Adicionais e acréscimos do dia entram no valor do atendimento.</p>`;
+}
+
+/* ---------- estatísticas ---------- */
+const PER_EST = [["30", "30 dias"], ["90", "3 meses"], ["365", "12 meses"], ["tudo", "Tudo"]];
+const barraEst = (rot, n, max, dir) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${rot}</span><b>${dir}</b></div><div class="barra"><div style="width:${(max ? n / max * 100 : 0).toFixed(1)}%"></div></div></div>`;
+const horaMin = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? pad(m % 60) : ""}`;
+function vEstat() {
+  const per = ui.estPer || "90", h = hoje(), ini = per === "tudo" ? "0000-00-00" : somaDias(h, -(+per) + 1);
+  const noPer = reservas.filter(r => r.dia >= ini && r.dia <= h), feitos = noPer.filter(r => r.status === "confirmado");
+  const faltas = noPer.filter(r => r.status === "faltou").length, canc = noPer.filter(r => r.status === "cancelado").length;
+  const fat = feitos.reduce((t, r) => t + totalDe(r), 0), cids = [...new Set(feitos.map(r => r.cid))];
+  const todas = listaClientes().map(c => ({ c, s: statsDe(c.id) })).filter(x => x.s.at.length).map(x => ({ ...x, f: freqDe(x.s) }));
+  const novas = todas.filter(x => x.s.desde && x.s.desde >= ini).length;
+  const kpi = (t, v, sub) => `<div class="box" style="margin:0"><div class="st">${t}</div><div style="font-size:clamp(22px,6vw,30px);font-weight:700;color:var(--plum);white-space:nowrap">${v}</div>${sub ? `<div class="st">${sub}</div>` : ""}</div>`;
+
+  // procedimentos mais vendidos
+  const proc = {};
+  feitos.forEach(r => valores(r).pr.itens.forEach(i => { const o = proc[i.nome] = proc[i.nome] || { n: 0, v: 0 }; o.n++; o.v += +i.preco || 0; }));
+  const lp = Object.entries(proc).sort((a, b) => b[1].n - a[1].n || b[1].v - a[1].v).slice(0, 10), maxP = Math.max(0, ...lp.map(x => x[1].n));
+
+  // tempo médio (cronômetro): por combinação de procedimentos
+  const tm = {};
+  reservas.filter(r => r.dia >= ini && r.dia <= h && r.status === "confirmado" && r.crono?.fim && cronoMs(r.crono) > 0).forEach(r => {
+    const k = (r.servs?.length ? r.servs.slice().sort((a, b) => a.localeCompare(b, "pt-BR")) : [r.serv]).join(" + ");
+    const o = tm[k] = tm[k] || { n: 0, t: 0, min: Infinity, max: 0, res: 0, ic: icProc((r.servs || [])[0]) }; const m = minDe(cronoMs(r.crono));
+    o.n++; o.t += m; o.min = Math.min(o.min, m); o.max = Math.max(o.max, m); o.res += +r.dur || 0; });
+  const lt = Object.entries(tm).sort((a, b) => b[1].n - a[1].n);
+
+  // clientes que mais vêm
+  const pc = {};
+  feitos.forEach(r => { const o = pc[r.cid] = pc[r.cid] || { dias: new Set(), v: 0, nome: r.nome }; o.dias.add(r.dia); o.v += totalDe(r); });
+  const lc = Object.entries(pc).map(([cid, o]) => ({ cid, n: o.dias.size, v: o.v, nome: clientes[cid]?.nome || o.nome, f: todas.find(x => x.c.id === cid)?.f })).sort((a, b) => b.n - a.n || b.v - a.v).slice(0, 10);
+
+  // dias da semana e horários
+  const sem = [0, 0, 0, 0, 0, 0, 0]; feitos.forEach(r => sem[parse(r.dia).getDay()]++);
+  const maxS = Math.max(0, ...sem), hor = {}; feitos.forEach(r => { const k = r.hora.slice(0, 2) + "h"; hor[k] = (hor[k] || 0) + 1; });
+  const lh = Object.entries(hor).sort((a, b) => b[1] - a[1]).slice(0, 6), maxH = Math.max(0, ...lh.map(x => x[1]));
+
+  // categorias das clientes (todas, independente do período) e quem passou do tempo de costume
+  const cont = { fiel: 0, regular: 0, ocasional: 0, nova: 0 }; todas.forEach(x => x.f && cont[x.f.k]++);
+  const medias = todas.filter(x => x.f?.media).map(x => x.f.media), mediaGeral = medias.length ? Math.round(medias.reduce((t, x) => t + x, 0) / medias.length) : null;
+  const chamar = todas.filter(x => precisaSaudade(x.s)).map(x => ({ ...x, gap: diasEntre(x.s.ultimo, h), env: saudadeEnviada(x.c.id, x.s) }))
+    .sort((a, b) => (a.env ? 1 : 0) - (b.env ? 1 : 0) || a.gap - b.gap).slice(0, 40);
+
+  return `<div class="sum"><h2>Estatísticas</h2></div>
+  <div class="per-est" role="group" aria-label="Período">${PER_EST.map(([k, l]) => `<button class="btn${per === k ? " p" : ""}" data-estper="${k}" aria-pressed="${per === k}">${l}</button>`).join("")}</div>
+  <div class="g2" style="margin-bottom:14px">${kpi("Atendimentos feitos", feitos.length, `${cids.length} cliente${cids.length === 1 ? "" : "s"} atendida${cids.length === 1 ? "" : "s"}`)}${kpi("Faturamento dos atendimentos", reais(fat), "sem a venda de pacotes")}
+  ${kpi("Ticket médio", reais(feitos.length ? fat / feitos.length : 0), "por atendimento")}${kpi("Clientes novas", novas, "primeiro atendimento no período")}
+  ${kpi("Faltas", faltas, feitos.length + faltas ? `${Math.round(faltas / (feitos.length + faltas) * 100)}% dos horários` : "")}${kpi("Cancelamentos", canc, "")}</div>
+
+  <div class="box"><h3>Procedimentos mais feitos</h3>${lp.length ? lp.map(([n, o]) => barraEst(`${icProc(n)} ${esc(n)} <span class="st">· ${reais(o.v)}</span>`, o.n, maxP, `${o.n}x`)).join("") : `<p class="st">Sem atendimentos no período.</p>`}</div>
+
+  <div class="box"><h3>⏱ Tempo médio de cada procedimento</h3><p class="st" style="margin-top:0">Pelo cronômetro dos atendimentos. "Reservado" é o tempo que a agenda separa.</p>
+  ${lt.length ? lt.map(([k, o]) => { const md = Math.round(o.t / o.n), rs = Math.round(o.res / o.n);
+    return `<div class="svc" style="align-items:flex-start"><span>${o.ic} ${esc(k)}<br><span class="st">${o.n} atendimento${o.n === 1 ? "" : "s"}${o.n > 1 ? ` · de ${horaMin(o.min)} a ${horaMin(o.max)}` : ""}${rs ? ` · reservado ${horaMin(rs)}` : ""}</span></span><b class="${rs && md > rs ? "druim" : ""}" style="white-space:nowrap">${horaMin(md)}</b></div>`; }).join("")
+    : `<p class="st">Ainda sem tempos. Use o cronômetro (Iniciar / Finalizar) na ficha do atendimento para começar a medir.</p>`}</div>
+
+  <div class="box"><h3>Clientes que mais vêm</h3>${lc.length ? lc.map((x, i) => `<button class="slot livre" style="grid-template-columns:28px 1fr auto;min-height:52px" data-cli="${esc(x.cid)}"><span class="h" style="font-size:16px">${i + 1}º</span><span><div class="who">${esc(x.nome)} ${icFreq(x.f)}</div><div class="sv">${reais(x.v)}</div></span><span class="tag">${x.n} vez${x.n === 1 ? "" : "es"}</span></button>`).join("") : `<p class="st">Sem atendimentos no período.</p>`}</div>
+
+  <div class="box"><h3>Clientes por frequência</h3><p class="st" style="margin-top:0">Todas as clientes com atendimento${mediaGeral ? ` · em média voltam a cada ${mediaGeral} dias` : ""}.</p>
+  ${Object.entries(FREQ).map(([k, f]) => barraEst(`${f.ic} ${f.nome} <span class="st">· ${f.txt}</span>`, cont[k], todas.length, cont[k])).join("")}</div>
+
+  <div class="box"><h3>📲 Para chamar de volta</h3><p class="st" style="margin-top:0">Mais de ${DIAS_SAUDADE} dias sem vir e sem horário marcado. O botão abre o WhatsApp com a mensagem pronta (dá para mudar o texto em Ajustes).</p>
+  ${chamar.length ? chamar.map(x => `<div style="margin:8px 0"><button class="slot livre" style="grid-template-columns:1fr auto;min-height:52px;margin-bottom:4px" data-cli="${esc(x.c.id)}"><span><div class="who">${esc(x.c.nome)} ${icFreq(x.f)}</div><div class="sv">último ${dma(x.s.ultimo)}${x.f?.media ? ` · costuma vir a cada ~${x.f.media} dias` : ""}${x.env ? ` · 💬 mensagem enviada em ${dma(x.env)}` : ""}</div></span><span class="druim">${x.gap} dias</span></button>${btnSaudade(x.c, x.s, x.env ? "btn w" : "btn ok w") || `<p class="st" style="margin:0">Sem WhatsApp cadastrado.</p>`}</div>`).join("") : `<p class="st">Ninguém há mais de ${DIAS_SAUDADE} dias sem vir. 🎉</p>`}</div>
+
+  <div class="box"><h3>Dias da semana mais movimentados</h3>${feitos.length ? [1, 2, 3, 4, 5, 6, 0].filter(i => sem[i]).map(i => barraEst(DL[i], sem[i], maxS, sem[i])).join("") : `<p class="st">Sem atendimentos no período.</p>`}</div>
+  <div class="box"><h3>Horários mais procurados</h3>${lh.length ? lh.map(([k, n]) => barraEst(k, n, maxH, n)).join("") : `<p class="st">Sem atendimentos no período.</p>`}</div>
+  <p class="note">Contam os atendimentos confirmados até hoje (inclui os registrados à mão). Atendimentos de pacote entram com valor R$0.</p>`;
 }
 
 /* ---------- enviar / ajustes ---------- */
@@ -856,6 +988,7 @@ function vAjustes() {
   <label for="wz">WhatsApp do studio (recebe os comprovantes)</label><input id="wz" inputmode="tel" value="${esc(c.whatsapp)}" placeholder="(11) 91234-5678">
   <label for="end">Endereço do studio (vai na mensagem de agendamento e no lembrete)</label><input id="end" value="${esc(c.endereco || "")}" placeholder="Rua, número, bairro"></div>
   <div class="box"><h3>Orientações para as clientes</h3><p class="st">Aparecem depois do horário confirmado e na mensagem de agendamento.</p><textarea id="ori" style="min-height:220px">${esc(c.orientacoes || "")}</textarea></div>
+  <div class="box"><h3>💬 Mensagem para clientes sumidas</h3><p class="st">Vai no botão "Enviar mensagem de saudade" (clientes com mais de ${DIAS_SAUDADE} dias sem vir). Palavras trocadas sozinhas: {nome} primeiro nome · {dias} dias sem vir · {procedimento} último procedimento · {studio} nome do studio · {link} página de agendamento.</p><textarea id="msgsd" style="min-height:220px">${esc(String(c.msgSaudade || "").trim() || MSG_SAUDADE_PADRAO)}</textarea></div>
   <div class="row"><button class="btn p w">Salvar ajustes</button></div></form>
   <div class="box"><h3>Cópia de segurança</h3><p class="st">Baixa um arquivo com tudo do app (agendamentos, clientes, pacotes, horários e ajustes). Guarde no computador ou no OneDrive. Bom fazer uma vez por semana. É mais fácil pelo computador.</p>
   <p class="st">${(() => { let u = ""; try { u = localStorage.getItem("backup-ultimo") || ""; } catch (e) {} return u ? "Última cópia baixada neste aparelho: " + esc(u) : "Nenhuma cópia baixada neste aparelho ainda."; })()}</p>
@@ -903,7 +1036,7 @@ function abrirAgendar(p = {}) {
   <label for="an">Cliente</label><input id="an" list="dlc" autocomplete="off" required value="${esc(c?.nome || "")}" placeholder="Nome da cliente">
   <label for="afo">WhatsApp</label><input id="afo" inputmode="tel" value="${esc(c?.fone || "")}">
   <div id="apacw"></div>
-  ${categorias(cfg).map(cat => `<label>${esc(cat)}</label>` + cfg.servicos.filter(s => s.cat === cat).map(s => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(s.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(s.nome)} · ${reais(s.preco)}</label>`).join("")).join("")}
+  ${categorias(cfg).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(s => s.cat === cat).map(s => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(s.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(s.nome)} · ${reais(s.preco)}</label>`).join("")).join("")}
   <div class="g2"><div><label for="ad">Dia</label><input id="ad" type="date" min="${hoje()}" value="${p.dia || ui.sel}"></div><div><label for="ah">Início</label><select id="ah"></select></div></div>
   <label class="chk" style="margin-top:12px"><input id="avp" type="checkbox"> Valor personalizado</label>
   <div id="avpw" hidden><label for="avv">Valor total combinado (R$)</label><input id="avv" type="number" min="0" step="0.01" inputmode="decimal" placeholder="ex.: 100,00">
@@ -977,18 +1110,22 @@ function abrirReserva(id) {
 /* ================= eventos ================= */
 document.addEventListener("click", async ev => {
   if (ev.target.id === "veil") return fecharSheet();
+  const sd = ev.target.closest("a[data-saud]");
+  if (sd) { const cid = sd.dataset.saud, c = listaClientes().find(x => x.id === cid);
+    if (c) setDoc(doc(db, "clientes", cid), { ...clienteDoc(cid, c.nome, c.fone || ""), saudade: hoje() }, { merge: true }).catch(e => console.warn(e)); return; }
   const lk = ev.target.closest("a[data-lemb]"); if (lk) { updateDoc(doc(db, "reservas", lk.dataset.lemb), { lembrete: true }).catch(() => {}); return; }
   const b = ev.target.closest("button"); if (!b || b.type === "submit" && b.form) return;
   const d = b.dataset, dia = ui.sel;
   if (d.cr) return cronoAcao(d.crid, d.cr);
   if (d.crzerar) { const rz = reservas.find(x => x.id === d.crzerar); if (rz && confirm("Apagar o cronômetro deste atendimento?")) { cronoGravar(rz, null); abrirReserva(rz.id); } return; }
+  if (d.estper) { ui.estPer = d.estper; salvaUI(); render(); return; }
   if (d.tab) { ui.tab = d.tab; aviso = ""; erro = ""; salvaUI(); render(); scrollTo(0, 0); return; }
   if (d.day) { ui.sel = d.day; salvaUI(); render(); return; }
   if (d.livre) return abrirAgendar({ dia, hora: d.livre });
   if (d.res) return abrirReserva(d.res);
   if (d.bloq) return abrirSheet(`<h3>Bloqueio · ${d.bloq}</h3><p>Liberar este período bloqueado?</p><div class="row"><button class="btn p w" data-libbloq="${d.bloq}">Liberar</button><button class="btn w" data-act="close">Fechar</button></div>`);
   if (d.libbloq) return agir(() => liberarBloqueio(dia, d.libbloq), "Período liberado.");
-  if (d.cli) { ui.cli = d.cli; salvaUI(); render(); scrollTo(0, 0); return; }
+  if (d.cli) { ui.cli = d.cli; ui.tab = "clientes"; salvaUI(); render(); scrollTo(0, 0); return; }
   if (d.exccli) return abrirExcluirCliente(d.exccli);
   if (d.exccliok) return excluirCliente(d.exccliok);
   if (d.vercli) { fecharSheet(); ui.tab = "clientes"; ui.cli = d.vercli; salvaUI(); render(); scrollTo(0, 0); return; }
@@ -1111,6 +1248,7 @@ document.addEventListener("submit", async ev => {
       semana: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, limpaPer(lerPer("w" + i))])),
       diasVisiveis: Math.min(60, Math.max(1, Math.round(num("dv", 15)))), sinal: Math.max(0, num("sinal", 25)),
       holdMin: Math.min(1440, Math.max(5, Math.round(num("hold", 30)))), endereco: v("end"), acrescimo: Math.max(0, num("acr", 20)), orientacoes: document.getElementById("ori").value.trim(),
+      msgSaudade: (t => t === MSG_SAUDADE_PADRAO.trim() ? "" : t)(document.getElementById("msgsd").value.trim()),
       pixChave: v("pk"), pixNome: v("pn"), pixCidade: v("pc"), whatsapp: v("wz"),
       encaixe: document.querySelector("[name=encaixe]:checked")?.value || "estrito" };
     agir(() => setDoc(doc(db, "config", "studio"), novo, { merge: true }), "Ajustes salvos.");
