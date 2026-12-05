@@ -1,7 +1,7 @@
 /* Service worker do app (clientes e Carol).
    Sempre busca a versão mais nova na internet; o que ficou guardado só é usado sem internet.
    Firebase, fontes e outros sites não passam por aqui. */
-const CACHE = "agenda-studio-v1";
+const CACHE = "agenda-studio-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 
