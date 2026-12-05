@@ -81,3 +81,13 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;padding:10px 12p
 #svbox>.svc h3{flex:1}
 .chk{display:flex;gap:10px;align-items:center;font-weight:500}.chk input{width:22px;min-height:22px}
 [hidden]{display:none!important}
+/* Ajustes: encaixe dos horários */
+.chk.enc{align-items:flex-start;margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}.chk.enc input{margin-top:2px;flex:none}.chk.enc:has(input:checked){border-color:var(--plum)}
+/* Cronômetro do atendimento */
+.crbox{text-align:center}.crbox .svc{text-align:left}
+.crt{font-size:clamp(40px,13vw,58px);font-weight:700;line-height:1.1;margin:6px 0 2px;color:var(--plum);font-variant-numeric:tabular-nums}
+.crp{color:var(--warn)}
+.crbar{background:var(--accs);border-color:transparent;display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 10px}
+.crbar .row{grid-column:1/-1}
+.crnome{border:0;background:none;padding:0;text-align:left;display:grid}
+.crt.crmini{font-size:26px;margin:0}

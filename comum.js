@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.2";
+import { firebaseConfig } from "./firebase-config.js?v=5.5";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -15,7 +15,18 @@ export const G = 30;
 const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação tradicional", ADIC = "Adicionais";
 /** Filtros da página da cliente, na ordem em que aparecem (as categorias + Pacotes). */
 export const FILTROS = [ALONG, GEL, TRAD, "Pacotes", ADIC];
-export const ORIENTACOES_PADRAO = `• Se acontecer algum imprevisto, pedimos que avise com pelo menos 24 horas de antecedência.
+export const ORIENTACOES_PADRAO = `Para que seu atendimento seja tranquilo e a agenda funcione bem para todas, seguem algumas orientações:
+• Se precisar cancelar, trocar o horário ou alterar o procedimento, pedimos que avise com pelo menos 48 horas de antecedência. Esse prazo nos ajuda a reorganizar a agenda e, quando possível, oferecer o horário a outra cliente.
+• Em caso de cancelamento com menos de 48 horas de antecedência ou não comparecimento, o valor pago para reservar o horário não será devolvido. Como nem sempre conseguimos preencher o horário em cima da hora, esse valor ajuda a cobrir parte do impacto da reserva.
+• Alterações de procedimento também devem ser solicitadas com 48 horas de antecedência. Assim conseguimos avaliar o tempo necessário sem comprometer os atendimentos seguintes. Procedimentos que precisam de mais tempo dependem da disponibilidade da agenda.
+• Se a alteração for para um procedimento mais rápido e de menor valor, o valor do procedimento originalmente agendado poderá ser mantido, desde que você concorde. Se não houver acordo e você não quiser realizar o procedimento agendado, o horário será cancelado e o valor da reserva não será devolvido.
+• Para proporcionar um atendimento personalizado e confortável, pedimos que venha sem acompanhantes.
+• Temos tolerância de até 10 minutos de atraso. Atrasos maiores podem reduzir o tempo do seu procedimento e afetar os atendimentos seguintes. Para evitar prejuízo às próximas clientes, o atendimento poderá ser cancelado e o valor da reserva não será devolvido.
+• Pedimos que chegue no máximo 5 minutos antes do horário marcado, para que possamos preparar o espaço e manter a organização dos atendimentos.
+• Nos procedimentos com esmaltação em gel — incluindo Alongamento Soft Gel e Banho de Gel — explicaremos durante o atendimento os cuidados que ajudam a prolongar o resultado.
+Agradecemos a compreensão e o carinho com o nosso trabalho. Estamos preparando tudo para receber você! 🥰💅🏻`;
+/** Texto da versão anterior: se a Carol nunca mudou, passa a usar o novo. */
+const ORIENTACOES_V1 = `• Se acontecer algum imprevisto, pedimos que avise com pelo menos 24 horas de antecedência.
 • Em caso de cancelamento com menos de 24 horas de antecedência ou não comparecimento, o valor do agendamento não será reembolsado.
 • Para proporcionar uma experiência personalizada, pedimos que venha sem acompanhantes.
 • Temos tolerância de até 10 minutos de atraso. Atrasos superiores podem afetar o tempo do procedimento e levar ao cancelamento do atendimento, para não prejudicar as próximas clientes. Nesses casos, o valor do agendamento não será reembolsado.
@@ -54,7 +65,8 @@ export const CFG_PADRAO = {
   endereco: "",
   orientacoes: ORIENTACOES_PADRAO,
   pixChave: "+5547920014431", pixNome: "Caroline Ronchi Cardoso", pixCidade: "Itajai",
-  diasVisiveis: 15
+  diasVisiveis: 15,
+  encaixe: "estrito" // horários oferecidos às clientes: estrito | sobra | livre
 };
 /** Garante campos novos em configurações salvas por versões antigas. */
 export function normalizaCfg(c) {
@@ -63,6 +75,8 @@ export function normalizaCfg(c) {
   if (!Array.isArray(cfg.pacotes)) cfg.pacotes = CFG_PADRAO.pacotes;
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
+  if (!ENCAIXES[cfg.encaixe]) cfg.encaixe = "estrito";
+  if (!cfg.orientacoes || String(cfg.orientacoes).trim() === ORIENTACOES_V1.trim()) cfg.orientacoes = ORIENTACOES_PADRAO;
   return cfg;
 }
 export const categorias = cfg => { const l = [...new Set(cfg.servicos.map(s => s.cat || "Outros"))]; return l.sort((a, b) => (FILTROS.indexOf(a) + 99) % 99 - (FILTROS.indexOf(b) + 99) % 99); };
@@ -170,10 +184,33 @@ export function blocosDoDia(cfg, dia, dd = {}, ocupDia = {}, agora = new Date())
     return { t, st: ativo ? o.st : "livre", ini: ativo ? (o.ini || t) : null, oc: ativo ? o : null, expediente: g.has(t), passado: passouDia || (ehHoje && toM(t) < nm) };
   });
 }
-/** Horários de início possíveis para um atendimento com a duração dada. */
-export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date()) {
-  const livres = new Set(blocosDoDia(cfg, dia, dd, ocupDia, agora).filter(b => b.st === "livre" && b.expediente && !b.passado).map(b => b.t));
-  return [...livres].sort((x, y) => toM(x) - toM(y)).filter(t => blocosDe(t, dur).every(b => livres.has(b)));
+/** Modos de encaixe dos horários oferecidos às clientes. */
+export const ENCAIXES = {
+  estrito: { nome: "Estrito (recomendado)", txt: "Só horários colados no começo ou no fim de um espaço livre. Não sobra pedaço de tempo sem uso." },
+  sobra: { nome: "Com sobra", txt: "Pode deixar tempo livre antes ou depois, desde que caiba pelo menos o procedimento mais curto." },
+  livre: { nome: "Qualquer horário", txt: "Qualquer início onde o atendimento caiba (pode sobrar pedaço que ninguém consegue usar)." }
+};
+/** Menor tempo reservado por um procedimento principal (não adicional), em minutos. */
+export function menorProc(cfg) {
+  const l = (cfg.servicos || []).filter(s => !s.adicional && +s.max > 0).map(s => Math.max(G, Math.ceil(+s.max / G) * G));
+  return l.length ? Math.min(...l) : G;
+}
+/**
+ * Horários de início possíveis para um atendimento com a duração dada.
+ * modo: "livre" (qualquer início onde caiba) | "estrito" (colado numa ponta do espaço livre) | "sobra" (o que sobrar antes/depois é 0 ou cabe o procedimento mais curto)
+ */
+export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date(), modo = "livre") {
+  const d = Math.max(G, Math.ceil(dur / G) * G), out = new Set(), sobra = menorProc(cfg);
+  janelasLivres(cfg, dia, dd, ocupDia, agora).forEach(j => {
+    const a = toM(j.de), b = toM(j.ate);
+    for (let t = a; t + d <= b; t += G) {
+      const antes = t - a, depois = b - (t + d);
+      if (modo === "estrito" && antes && depois) continue;
+      if (modo === "sobra" && ((antes && antes < sobra) || (depois && depois < sobra))) continue;
+      out.add(t);
+    }
+  });
+  return [...out].sort((x, y) => x - y).map(fromM);
 }
 /** Períodos livres seguidos do dia: [{de, ate}] */
 export function janelasLivres(cfg, dia, dd, ocupDia, agora = new Date()) {

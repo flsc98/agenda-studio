@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#c8235f">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=5.3">
+<link rel="stylesheet" href="estilo.css?v=5.5">
 <style>
 .bag{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--plum);color:var(--bg);padding:10px max(4vw,14px) calc(10px + env(safe-area-inset-bottom))}
 .bag .in{max-width:720px;margin:0 auto;display:flex;gap:12px;align-items:center}
@@ -36,13 +36,23 @@
 setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carregando/.test(p.textContent)) p.innerHTML = 'Não carregou. Toque aqui para <a href="?v=' + Date.now() + '">tentar de novo</a>. Se continuar, feche e abra o navegador.'; }, 10000);</script>
 <script type="module">
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { db, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo } from "./comum.js?v=5.2";
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo } from "./comum.js?v=5.5";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
 let ui = { filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null };
+// "agendar de novo" vindo da área da cliente: index.html?servs=Mão|Pé
+const qsv = new URLSearchParams(location.search).get("servs");
+if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(Boolean))].slice(0, 12); ls.set("sacolinha", ui.servs); }
+// nome e WhatsApp já conhecidos pela área da cliente
+const meus = ls.get("minha-area-dados", null);
+if (meus) { ui.nome = meus.nome || ""; ui.fone = meus.fone || ""; }
+// cliente conectada com o Google (pela área): o agendamento fica ligado à conta dela
+let conta = null;
+if (auth) onAuthStateChanged(auth, u => { conta = u && (u.providerData || []).some(p => p.providerId === "google.com") ? u : null; });
 let feita = ls.get("minha-reserva", null);
 if (feita && (feita.dia < hoje() || !feita.rid)) feita = null;
 let estado = feita?.pago ? "pago" : "pendente", ouvindo = null;
@@ -83,7 +93,7 @@ function valores(dia) {
   const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0;
   return { itens, soma, acr, total: soma + acr };
 }
-const inicios = k => iniciosLivres(cfg, k, dias[k], ocup[k], R().max);
+const inicios = k => iniciosLivres(cfg, k, dias[k], ocup[k], R().max, new Date(), cfg.encaixe || "estrito");
 const proxDias = () => Array.from({ length: cfg.diasVisiveis || 15 }, (_, i) => somaDias(hoje(), i));
 const passos = n => `<div class="steps" aria-label="Etapa ${n} de 4">${[1, 2, 3, 4].map(i => `<span class="${i <= n ? "on" : ""}"></span>`).join("")}</div>`;
 const quando = r => `${DL[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}`;
@@ -102,7 +112,7 @@ function barra() {
 
 /* ---------- telas ---------- */
 function render() {
-  const topo = `<h1>${esc(cfg.nome)}</h1><p class="st">Agende seu horário${ui.pac ? " com seu pacote" : ` · sinal de ${reais(cfg.sinal)} para confirmar`}</p>`;
+  const topo = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><h1>${esc(cfg.nome)}</h1><a class="btn mini" href="cliente.html" style="margin-top:8px;flex:none">👤 Minha área</a></div><p class="st">Agende seu horário${ui.pac ? " com seu pacote" : ` · sinal de ${reais(cfg.sinal)} para confirmar`}</p>`;
   if (ui.compra) { app.innerHTML = topo + vCompra(); barra(); return; }
   if (ui.passo === 4 && feita) { app.innerHTML = topo + vPagamento(); barra(); return; }
   let h = topo;
@@ -161,7 +171,8 @@ function vCatalogo() {
 function vHorario() {
   const ks = proxDias().filter(k => inicios(k).length), r = R();
   if (!ui.dia || !ks.includes(ui.dia)) ui.dia = ks[0] || null;
-  let h = passos(2) + `<h2>Escolha o dia e o horário</h2><p class="st">${esc(ui.servs.join(" + "))} · reservamos ${tempo(r.max)}</p>`;
+  if (ui.hora && !(ui.dia && inicios(ui.dia).includes(ui.hora))) ui.hora = null; // horário deixou de valer (alguém marcou antes)
+  let h = passos(2) + `<h2>Escolha o dia e o horário</h2><p class="st">${esc(ui.servs.join(" + "))} · reservamos ${tempo(r.max)}</p>${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}`;
   if (!ks.length) h += `<div class="empty">Não há horário livre com esse tempo nos próximos dias.${cfg.whatsapp ? `<br><a href="https://wa.me/${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Fale com o studio no WhatsApp</a>` : ""}</div>`;
   else {
     const esp = diaEspecial(ui.dia, dias[ui.dia]);
@@ -271,7 +282,7 @@ async function comprarPacote(ev) {
   ui.nome = nome; ui.fone = fone; ui.erro = ""; ui.enviando = true; render();
   try {
     const cod = codigo();
-    await setDoc(doc(db, "pacotes", cod), { nome, fone, cid: idCliente(fone, nome), tipo: pk.nome, itens: pk.itens, saldo: pk.itens, valor: pk.preco, validadeDias: pk.validade, status: "aguardando", pago: false, criado: serverTimestamp() });
+    await setDoc(doc(db, "pacotes", cod), { nome, fone, cid: idCliente(fone, nome), tipo: pk.nome, itens: pk.itens, saldo: pk.itens, valor: pk.preco, validadeDias: pk.validade, status: "aguardando", pago: false, criado: serverTimestamp(), ...(conta ? { uid: conta.uid } : {}) });
     codigos.push(cod); ls.set("meus-pacotes", codigos);
     ui.compra = { cod, tipo: pk.nome, valor: pk.preco, validade: pk.validade, nome };
     onSnapshot(doc(db, "pacotes", cod), s => { if (s.exists()) { pacotes[cod] = { cod, ...s.data() }; render(); } }, () => {});
@@ -284,6 +295,9 @@ async function reservar() {
   ui.nome = document.getElementById("nome").value.trim(); ui.fone = document.getElementById("fone").value.trim();
   if (soDigitos(ui.fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
   ui.erro = ""; ui.enviando = true; render();
+  // relê a agenda do dia: outra cliente pode ter marcado enquanto esta escolhia (e o encaixe muda)
+  try { const os = await getDocs(query(collection(db, "ocupados"), where("dia", "==", ui.dia))); ocup[ui.dia] = {}; os.forEach(d => { const o = d.data(); ocup[ui.dia][o.hora] = o; }); } catch (e) { console.warn(e); }
+  if (!inicios(ui.dia).includes(ui.hora)) { ui.enviando = false; ui.erro = "Esse horário não está mais disponível. Escolha outro, por favor."; ui.hora = null; ui.passo = 2; render(); return scrollTo(0, 0); }
   const r = R(), v = valores(ui.dia), pac = ui.pac, ip = itensPac();
   try {
     const b = writeBatch(db), rref = doc(collection(db, "reservas"));
@@ -291,6 +305,7 @@ async function reservar() {
     const dados = { dia: ui.dia, hora: ui.hora, nome: ui.nome, fone: ui.fone, cid: idCliente(ui.fone, ui.nome), servs: ui.servs, serv: ui.servs.join(" + "),
       dur: r.max, total: v.soma, acrescimo: v.acr, status: "pendente", criado: serverTimestamp() };
     if (pac) Object.assign(dados, { pacote: pac, itensPac: ip, pago: true });
+    if (conta) dados.uid = conta.uid;
     b.set(rref, dados);
     await b.commit();
     feita = { rid: rref.id, dia: ui.dia, hora: ui.hora, dur: r.max, servs: ui.servs, nome: ui.nome, total: v.total, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
@@ -323,14 +338,14 @@ document.addEventListener("click", async ev => {
   if (d.serv) { const n = d.serv; ui.servs = ui.servs.includes(n) ? ui.servs.filter(x => x !== n) : [...ui.servs, n]; ui.hora = null; if (!ui.pac) ls.set("sacolinha", ui.servs); return render(); }
   if (d.dia) { ui.dia = d.dia; ui.hora = null; return render(); }
   if (d.filtro) { ui.filtro = d.filtro; render(); return document.querySelector(".filtro")?.scrollIntoView({ block: "start", behavior: "smooth" }); }
-  if (d.hora) { ui.hora = d.hora; return render(); }
+  if (d.hora) { ui.hora = d.hora; ui.erro = ""; return render(); }
   if (d.comprar) { ui.compra = { idx: +d.comprar }; ui.erro = ""; render(); return scrollTo(0, 0); }
   if (d.verpac) { const p = pacotes[d.verpac]; const pk = cfg.pacotes.find(x => x.nome === p.tipo); ui.compra = { cod: d.verpac, tipo: p.tipo, valor: p.valor, validade: p.validadeDias || pk?.validade, nome: p.nome }; render(); return scrollTo(0, 0); }
   if (d.usarpac) { ui.compra = null; ui.pac = d.usarpac; ui.servs = []; ui.passo = 1; ui.nome = pacotes[d.usarpac]?.nome || ui.nome; ui.fone = pacotes[d.usarpac]?.fone || ui.fone; render(); return scrollTo(0, 0); }
   const a = d.act;
   if (a === "ir1") { ui.passo = 1; render(); scrollTo(0, 0); }
   if (a === "ir2" && podeSeguir()) { ui.passo = 2; ui.erro = ""; render(); scrollTo(0, 0); }
-  if (a === "ir3") { ui.passo = 3; render(); scrollTo(0, 0); }
+  if (a === "ir3") { ui.passo = 3; ui.erro = ""; render(); scrollTo(0, 0); }
   if (a === "verpix") { acompanhar(); ui.passo = 4; render(); }
   if (a === "sairpac") { ui.pac = null; ui.servs = ls.get("sacolinha", []); render(); }
   if (a === "fimcompra") { ui.compra = null; ui.erro = ""; render(); }

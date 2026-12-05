@@ -119,6 +119,25 @@ As orientações também aparecem na página da cliente quando o horário é con
 
 A aba **Faturamento** mostra o mês com: total, realizado, ainda agendado, pacotes vendidos, ticket médio, valor por procedimento, faltas, sinais retidos e acréscimos de domingo e feriado. As setas trocam o mês.
 
+## Agendamento e área da cliente (versão 5.7)
+
+**Link do agendamento (sem login):** a mensagem de agendamento confirmado leva o link "🔎 Confira seu agendamento". Ele abre uma página só com aquele atendimento: data, horário, procedimentos, valores, endereço, "Salvar na agenda", "Cancelar ou trocar" (mostra a regra das 48 horas e abre o WhatsApp do studio com a mensagem pronta) e as orientações.
+
+**Minha área (com login Google):** no fim da página do agendamento há o convite "Ir para minha área", explicando que é preciso entrar com a conta Google e tudo o que a cliente encontra lá: próximos horários, histórico, valores de retorno, saldo e validade do pacote, "Agendar de novo" e dados de cadastro. Ao entrar pelo link, a conta Google dela fica ligada à área; depois ela abre direto pelo botão "👤 Minha área" do site, em qualquer aparelho.
+- Quem compra pacote recebe na mensagem do pacote o link "Minha área", que funciona do mesmo jeito.
+- Se a cliente agendar pelo site já conectada com o Google, a área aparece sozinha depois que a Carol aprovar.
+- Na ficha da cliente (aba Clientes) aparece se ela já entrou com o Google, e um botão para enviar o acesso pelo WhatsApp.
+- A área não abre só com link: precisa do login. O link do agendamento mostra apenas aquele atendimento (só o primeiro nome, sem telefone).
+
+O app da Carol monta e atualiza tudo sozinho (precisa estar aberto; leva alguns segundos depois de aprovar, cancelar ou marcar falta).
+
+**Para ativar (uma vez só, no Firebase):**
+1. **Firestore Database → Regras**: apague tudo, cole o conteúdo novo do arquivo `firestore.rules` e clique em **Publicar**.
+2. **Authentication → Método de login (Sign-in method) → Adicionar novo provedor → Google**: ative, escolha o e-mail de suporte e clique em **Salvar**.
+3. **Authentication → Configurações → Domínios autorizados**: confira se `flsc98.github.io` está na lista (se não estiver, adicione).
+
+Observação: no celular da Carol, não entre com o Google na página da cliente. O login é o mesmo para todas as páginas do site, e isso tiraria a Carol do app da agenda (era só entrar de novo com e-mail e senha).
+
 ## Clientes e histórico
 
 - Na aba **Clientes**: busca por nome ou telefone, cadastro (nome, WhatsApp, aniversário e observações), quantidade de atendimentos, quanto já gastou, faltas, próximo horário e o histórico completo.
