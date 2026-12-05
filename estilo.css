@@ -1,6 +1,6 @@
-/* Studio Caroline Cardoso — marfim, terracota rosé e marrom (kit de marca de 05/12/2026) */
-:root{color-scheme:light dark;--bg:light-dark(#fbf4ef,#1e1513);--card:light-dark(#fffcf9,#2a1e1b);--ink:light-dark(#3b2421,#f6ece6);--mut:light-dark(#7e5f57,#bfa79f);--line:light-dark(#ebddd4,#43322d);--plum:light-dark(#4d2926,#e8c7b9);--acc:#a65e51;--gold:#c9967a;--accs:light-dark(#f5e3da,#4a2c25);--ok:light-dark(#1f7a55,#7fd8ae);--okbg:light-dark(#e3f5ec,#173a2a);--warn:light-dark(#8a5a00,#ffd27a);--warnbg:light-dark(#fff3d6,#3d2e0a);--titulo:'Cormorant Garamond',Georgia,serif}
-@supports not (color:light-dark(#000,#fff)){:root{--bg:#fbf4ef;--card:#fffcf9;--ink:#3b2421;--mut:#7e5f57;--line:#ebddd4;--plum:#4d2926;--accs:#f5e3da;--ok:#1f7a55;--okbg:#e3f5ec;--warn:#8a5a00;--warnbg:#fff3d6}}
+/* Studio Caroline Cardoso — kit de marca 2 (05/12/2026): rosa framboesa, vinho e marfim, com imagem de fundo */
+:root{color-scheme:light dark;--bg:light-dark(#fbf4ef,#2e1219);--card:light-dark(#fffcf8,#3d1a24);--ink:light-dark(#4a3030,#f6ece6);--mut:light-dark(#7a5a58,#c9adb0);--line:light-dark(#f0dcd6,#57303a);--plum:light-dark(#5b252b,#f2d6d0);--acc:#c53f58;--acc2:#a82e49;--gold:#b87361;--accs:light-dark(#f9e1e4,#5a2433);--ok:light-dark(#1f7a55,#7fd8ae);--okbg:light-dark(#e3f5ec,#173a2a);--warn:light-dark(#8a5a00,#ffd27a);--warnbg:light-dark(#fff3d6,#3d2e0a);--titulo:'Cormorant Garamond',Georgia,serif}
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#fbf4ef;--card:#fffcf8;--ink:#4a3030;--mut:#7a5a58;--line:#f0dcd6;--plum:#5b252b;--accs:#f9e1e4;--ok:#1f7a55;--okbg:#e3f5ec;--warn:#8a5a00;--warnbg:#fff3d6}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Montserrat,system-ui,sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -54,7 +54,7 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;padding:10px 12p
 .svc{display:flex;gap:8px;align-items:center;margin-bottom:6px}.svc span{flex:1}
 .x{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:none;flex:none}
 .pills{display:flex;gap:6px;flex-wrap:wrap}.pills button{min-height:42px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:600}.pills button[aria-pressed=true]{background:var(--plum);color:var(--bg);border-color:var(--plum)}
-.veil{position:fixed;inset:0;background:rgb(30 21 19/.45);display:none;align-items:flex-end;justify-content:center;z-index:9}
+.veil{position:fixed;inset:0;background:rgb(46 18 25/.5);display:none;align-items:flex-end;justify-content:center;z-index:9}
 .veil.on{display:flex}
 .sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 18px 28px;animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
@@ -95,3 +95,9 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;padding:10px 12p
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .logo{display:block;width:min(240px,62vw);height:auto;margin:6px 0 4px}
 .capa{display:block;width:100%;height:auto;aspect-ratio:8/3;object-fit:cover;border-radius:18px;margin:4px 0 10px;box-shadow:0 8px 24px rgb(77 41 38/.12)}
+/* imagem de fundo: fica parada atrás da página (funciona também no iPhone) */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--bg) url(img/fundo-celular.jpg) center/cover no-repeat}
+@media (min-aspect-ratio:1/1) and (min-width:700px){body::before{background-image:url(img/fundo-computador.jpg)}}
+@media (prefers-color-scheme:dark){body::before{background-image:url(img/fundo-escuro.jpg)}}
+.btn.p:active,.btn.p:hover{background:var(--acc2);border-color:var(--acc2)}
+.logo.centro{margin:2px auto 10px;width:min(320px,78vw)}

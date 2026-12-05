@@ -9,7 +9,7 @@
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#fbf4ef",
-  "theme_color": "#b86f61",
+  "theme_color": "#fbe9e4",
   "icons": [
     {
       "src": "../icones/cliente-192.png",

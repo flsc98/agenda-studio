@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agendar horário</title>
-<meta name="theme-color" content="#b86f61">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbe9e4"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#2e1219">
 <meta property="og:title" content="Studio Caroline Cardoso · Nail Designer">
 <meta property="og:description" content="Agende seu horário online. Seu momento de cuidado, com carinho.">
 <meta property="og:image" content="https://flsc98.github.io/agenda-studio/img/compartilhar.jpg">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.7">
+<link rel="stylesheet" href="../estilo.css?v=5.8">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/cliente-32.png">
 <link rel="apple-touch-icon" href="../icones/cliente-apple.png">
@@ -32,7 +32,7 @@
 .cnt{font-size:clamp(34px,9vw,48px);font-weight:700;color:var(--acc);line-height:1;font-variant-numeric:tabular-nums}
 .ok-box{background:var(--okbg);border-color:transparent}
 .ori{white-space:pre-wrap;font-size:15px}
-.filtro{position:sticky;top:0;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:10px 0;margin:6px 0 0;background:var(--bg)}
+.filtro{position:sticky;top:0;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:10px 0;margin:6px 0 0;background:var(--bg);background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .filtro button{flex:none;min-height:42px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:600;white-space:nowrap}
 .filtro button[aria-pressed=true]{background:var(--plum);color:var(--bg);border-color:var(--plum)}
 .banner{background:var(--plum);color:var(--bg);border-radius:16px;padding:14px 16px;margin-bottom:12px}
@@ -123,7 +123,7 @@ function barra() {
 
 /* ---------- telas ---------- */
 function render() {
-  const topo = `<h1 class="sr">${esc(cfg.nome)}</h1><img class="capa" src="../img/capa.jpg" alt="" width="1600" height="600"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p class="st" style="margin:0">Agende seu horário${ui.pac ? " com seu pacote" : ` · sinal de ${reais(cfg.sinal)} para confirmar`}</p><a class="btn mini" href="cliente.html" style="flex:none">👤 Minha área</a></div>`;
+  const topo = `<h1 class="sr">${esc(cfg.nome)}</h1><picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo centro" src="../img/logo.png" alt="" width="900" height="266"></picture><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p class="st" style="margin:0">Agende seu horário${ui.pac ? " com seu pacote" : ` · sinal de ${reais(cfg.sinal)} para confirmar`}</p><a class="btn mini" href="cliente.html" style="flex:none">👤 Minha área</a></div>`;
   if (ui.compra) { app.innerHTML = topo + vCompra(); barra(); return; }
   if (ui.passo === 4 && feita) { app.innerHTML = topo + vPagamento(); barra(); return; }
   let h = topo;

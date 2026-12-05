@@ -1,7 +1,7 @@
 /* Service worker do app (clientes e Carol).
    Sempre busca a versão mais nova na internet; o que ficou guardado só é usado sem internet.
    Firebase, fontes e outros sites não passam por aqui. */
-const CACHE = "agenda-studio-v3";
+const CACHE = "agenda-studio-v4";
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -13,9 +13,9 @@ self.addEventListener("activate", (e) => {
 });
 
 const SEM_INTERNET = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sem internet</title><body style="font:17px/1.5 system-ui,sans-serif;background:#fbf4ef;color:#3b2421;display:grid;place-items:center;min-height:90vh;margin:0;padding:20px;text-align:center">
-<div><h2 style="color:#4d2926">Sem internet</h2><p>A agenda precisa de internet para mostrar os horários.</p>
-<button onclick="location.reload()" style="font:inherit;font-weight:600;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:#a65e51;color:#fff">Tentar de novo</button></div>`;
+<title>Sem internet</title><body style="font:17px/1.5 system-ui,sans-serif;background:#fbf4ef;color:#4a3030;display:grid;place-items:center;min-height:90vh;margin:0;padding:20px;text-align:center">
+<div><h2 style="color:#5b252b">Sem internet</h2><p>A agenda precisa de internet para mostrar os horários.</p>
+<button onclick="location.reload()" style="font:inherit;font-weight:600;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:#c53f58;color:#fff">Tentar de novo</button></div>`;
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
