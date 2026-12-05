@@ -235,7 +235,13 @@ document.addEventListener("click", async ev => {
     catch (e) {
       console.warn(e); ui.irArea = false;
       if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") { try { sessionStorage.setItem("ir-area", "1"); return await signInWithRedirect(auth, prov); } catch (e2) { console.warn(e2); } }
-      if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") ui.erro = "Não foi possível entrar com o Google agora. Tente de novo.";
+      if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") ui.erro = ({
+        "auth/operation-not-allowed": "O login com Google ainda não foi ativado no studio.",
+        "auth/unauthorized-domain": "Este endereço do site ainda não foi autorizado para login com Google.",
+        "auth/network-request-failed": "Sem conexão com a internet. Confira e tente de novo.",
+        "auth/web-storage-unsupported": "Este navegador está bloqueando o login. Abra no Safari ou no Chrome."
+      })[e.code] || "Não foi possível entrar com o Google agora. Tente de novo.";
+      if (ui.erro) ui.erro += " (código: " + (e.code || e.message) + ")";
     }
     ui.entrando = false; render();
   }
