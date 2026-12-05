@@ -21,7 +21,7 @@
 <script>/* se o app não abrir em 10 s, mostra o que fazer (normalmente é arquivo antigo guardado no navegador) */
 setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carregando/.test(p.textContent)) p.innerHTML = 'Não carregou. Toque aqui para <a href="?v=' + Date.now() + '">tentar de novo</a>. Se continuar, feche e abra o navegador.'; }, 10000);</script>
 <script type="module">
-import { doc, setDoc, updateDoc, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
@@ -857,7 +857,39 @@ function vAjustes() {
   <label for="end">Endereço do studio (vai na mensagem de agendamento e no lembrete)</label><input id="end" value="${esc(c.endereco || "")}" placeholder="Rua, número, bairro"></div>
   <div class="box"><h3>Orientações para as clientes</h3><p class="st">Aparecem depois do horário confirmado e na mensagem de agendamento.</p><textarea id="ori" style="min-height:220px">${esc(c.orientacoes || "")}</textarea></div>
   <div class="row"><button class="btn p w">Salvar ajustes</button></div></form>
+  <div class="box"><h3>Cópia de segurança</h3><p class="st">Baixa um arquivo com tudo do app (agendamentos, clientes, pacotes, horários e ajustes). Guarde no computador ou no OneDrive. Bom fazer uma vez por semana. É mais fácil pelo computador.</p>
+  <p class="st">${(() => { let u = ""; try { u = localStorage.getItem("backup-ultimo") || ""; } catch (e) {} return u ? "Última cópia baixada neste aparelho: " + esc(u) : "Nenhuma cópia baixada neste aparelho ainda."; })()}</p>
+  <div class="row"><button type="button" class="btn w" data-act="backup">⬇️ Baixar cópia de segurança</button></div></div>
   <div class="row"><button class="btn w" data-act="sair">Sair da conta</button></div>`;
+}
+
+/* ================= cópia de segurança ================= */
+const COLECOES_BACKUP = ["config", "dias", "ocupados", "reservas", "pacotes", "clientes", "areas", "agend", "contas"];
+/** Converte datas do Firestore em texto legível ({ "__data": "2026-12-05T19:30:00.000Z" }) para o arquivo. */
+function paraJson(v) {
+  if (v instanceof Timestamp) return { __data: v.toDate().toISOString() };
+  if (Array.isArray(v)) return v.map(paraJson);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, paraJson(x)]));
+  return v;
+}
+async function baixarBackup(btn) {
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = "Preparando…";
+  try {
+    const dados = { app: "agenda-studio", geradoEm: new Date().toISOString(), por: auth.currentUser?.email || "", colecoes: {} }, cont = [];
+    for (const c of COLECOES_BACKUP) {
+      const snap = await getDocs(collection(db, c)), o = {};
+      snap.forEach(x => { o[x.id] = paraJson(x.data()); });
+      dados.colecoes[c] = o; cont.push(`${c}: ${snap.size}`);
+    }
+    const agora = new Date(), nome = `backup-agenda-studio-${hoje()}_${pad(agora.getHours())}h${pad(agora.getMinutes())}.json`;
+    const blob = new Blob([JSON.stringify(dados, null, 1)], { type: "application/json" });
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    try { localStorage.setItem("backup-ultimo", `${dma(hoje())} às ${pad(agora.getHours())}:${pad(agora.getMinutes())}`); } catch (e) {}
+    aviso = `Cópia baixada (${nome}). ${dados.colecoes.reservas ? Object.keys(dados.colecoes.reservas).length : 0} agendamentos, ${Object.keys(dados.colecoes.clientes).length} clientes.`; erro = "";
+  } catch (e) { console.error(e); aviso = ""; erro = "Não deu para baixar a cópia: " + (e.code === "permission-denied" ? "sem permissão" : e.message); }
+  btn.disabled = false; btn.textContent = txt; render(); scrollTo(0, 0);
 }
 
 /* ================= painéis ================= */
@@ -992,6 +1024,7 @@ document.addEventListener("click", async ev => {
   }
   const a = d.act, dref = doc(db, "dias", dia);
   if (a === "close") fecharSheet();
+  if (a === "backup") return baixarBackup(b);
   if (a === "testapix") {
     if (!cfg.pixChave) return abrirSheet(`<h3>Testar Pix</h3><p>Preencha a chave Pix e toque em Salvar ajustes primeiro.</p><div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
     const code = pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor: 1, txid: "TESTE" });
