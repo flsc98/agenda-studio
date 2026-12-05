@@ -144,6 +144,17 @@ Observação: no celular da Carol, não entre com o Google na página da cliente
 - **Enviar:** escolha no calendário uma data (só "De") ou um período ("De" e "Até"), ou use os atalhos Hoje, Amanhã, Próximos 7 dias e Próximos 15 dias.
 - **Excluir cliente:** na ficha da cliente (aba Clientes). Só dá para excluir quem não tem horário marcado, pacote ativo ou estorno pendente. A exclusão apaga para sempre o cadastro, o histórico (os valores saem do Faturamento), os pacotes antigos e a área da cliente.
 
+## Cancelar um agendamento
+
+Ao tocar em **Cancelar** num horário confirmado, o app mostra um **lembrete da regra**: quanto tempo falta e se, pelas orientações, o valor da reserva é devolvido (mais de 48 horas) ou não (menos de 48 horas). A Carol escolhe **Devolver o sinal** ou **Não devolver**.
+- Devolver: aparece a caixa **"Estorno a fazer"** com o botão **"Estorno feito ✓"**. Se deixar para depois, a caixa fica no topo do app até confirmar.
+- Não devolver: o sinal entra no Faturamento em "Sinais retidos".
+- Em seguida, o botão **"Avisar no WhatsApp"** já traz a mensagem de cancelamento pronta.
+
+## Lembretes em outras agendas
+
+Além do Google Agenda, há o botão **"Outra agenda"**. Ele baixa um arquivo de agenda (.ics), que o celular abre no Calendário do iPhone, no Outlook, no Samsung e em outros, já com o alarme.
+
 ## Admin de suporte (acesso para ajudar a Carol)
 
 Além da Carol, o e-mail **flsc98@gmail.com** também pode entrar no app da agenda (`/admin.html`) e ver ou mexer em tudo. No topo do app aparece qual conta está conectada.

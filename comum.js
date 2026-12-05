@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.5";
+import { firebaseConfig } from "./firebase-config.js?v=5.6";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -15,7 +15,34 @@ export const G = 30;
 const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação tradicional", ADIC = "Adicionais";
 /** Filtros da página da cliente, na ordem em que aparecem (as categorias + Pacotes). */
 export const FILTROS = [ALONG, GEL, TRAD, "Pacotes", ADIC];
-export const ORIENTACOES_PADRAO = `Para que seu atendimento seja tranquilo e a agenda funcione bem para todas, seguem algumas orientações:
+export const ORIENTACOES_PADRAO = `📌 *Orientações importantes*
+Para que seu atendimento seja tranquilo e a agenda funcione bem para todas:
+
+🔁 *Cancelamento e troca de horário*
+Se precisar cancelar, trocar o horário ou alterar o procedimento, pedimos que avise com pelo menos *48 horas de antecedência*. Esse prazo nos ajuda a reorganizar a agenda e, quando possível, oferecer o horário a outra cliente.
+
+💸 *Valor da reserva*
+Em caso de cancelamento com menos de 48 horas de antecedência ou não comparecimento, o valor pago para reservar o horário *não será devolvido*. Como nem sempre conseguimos preencher o horário em cima da hora, esse valor ajuda a cobrir parte do impacto da reserva.
+
+✍🏻 *Troca de procedimento*
+Alterações de procedimento também devem ser solicitadas com 48 horas de antecedência. Assim conseguimos avaliar o tempo necessário sem comprometer os atendimentos seguintes. Procedimentos que precisam de mais tempo dependem da disponibilidade da agenda.
+Se a alteração for para um procedimento mais rápido e de menor valor, o valor do procedimento originalmente agendado poderá ser mantido, desde que você concorde. Se não houver acordo e você não quiser realizar o procedimento agendado, o horário será cancelado e o valor da reserva não será devolvido.
+
+👤 *Sem acompanhantes*
+Para proporcionar um atendimento personalizado e confortável, pedimos que venha sem acompanhantes.
+
+⏱️ *Atrasos*
+Temos tolerância de até *10 minutos* de atraso. Atrasos maiores podem reduzir o tempo do seu procedimento e afetar os atendimentos seguintes. Para evitar prejuízo às próximas clientes, o atendimento poderá ser cancelado e o valor da reserva não será devolvido.
+
+🚪 *Chegada*
+Pedimos que chegue no máximo *5 minutos antes* do horário marcado, para que possamos preparar o espaço e manter a organização dos atendimentos.
+
+💅🏻 *Esmaltação em gel*
+Nos procedimentos com esmaltação em gel — incluindo Alongamento Soft Gel e Banho de Gel — explicaremos durante o atendimento os cuidados que ajudam a prolongar o resultado.
+
+Agradecemos a compreensão e o carinho com o nosso trabalho. Estamos preparando tudo para receber você! 🥰💅🏻`;
+/** Textos das versões anteriores: se a Carol nunca mudou, passa a usar o novo. */
+const ORIENTACOES_V2 = `Para que seu atendimento seja tranquilo e a agenda funcione bem para todas, seguem algumas orientações:
 • Se precisar cancelar, trocar o horário ou alterar o procedimento, pedimos que avise com pelo menos 48 horas de antecedência. Esse prazo nos ajuda a reorganizar a agenda e, quando possível, oferecer o horário a outra cliente.
 • Em caso de cancelamento com menos de 48 horas de antecedência ou não comparecimento, o valor pago para reservar o horário não será devolvido. Como nem sempre conseguimos preencher o horário em cima da hora, esse valor ajuda a cobrir parte do impacto da reserva.
 • Alterações de procedimento também devem ser solicitadas com 48 horas de antecedência. Assim conseguimos avaliar o tempo necessário sem comprometer os atendimentos seguintes. Procedimentos que precisam de mais tempo dependem da disponibilidade da agenda.
@@ -76,7 +103,7 @@ export function normalizaCfg(c) {
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
   if (!ENCAIXES[cfg.encaixe]) cfg.encaixe = "estrito";
-  if (!cfg.orientacoes || String(cfg.orientacoes).trim() === ORIENTACOES_V1.trim()) cfg.orientacoes = ORIENTACOES_PADRAO;
+  if (!cfg.orientacoes || [ORIENTACOES_V1, ORIENTACOES_V2].some(t => String(cfg.orientacoes).trim() === t.trim())) cfg.orientacoes = ORIENTACOES_PADRAO;
   return cfg;
 }
 export const categorias = cfg => { const l = [...new Set(cfg.servicos.map(s => s.cat || "Outros"))]; return l.sort((a, b) => (FILTROS.indexOf(a) + 99) % 99 - (FILTROS.indexOf(b) + 99) % 99); };
@@ -270,6 +297,25 @@ export function linkAgenda({ titulo, dia, ini, fim, detalhes = "", local = "" })
   return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(titulo) + "&dates=" + gcal(dia, ini) + "/" + gcal(dia, fim) +
     "&ctz=America/Sao_Paulo&details=" + encodeURIComponent(detalhes) + (local ? "&location=" + encodeURIComponent(local) : "");
 }
+/**
+ * Arquivo de agenda (.ics) como link: abre no iPhone (Calendário), Outlook, Samsung e outras agendas.
+ * Horário de Brasília (UTC−3, sem horário de verão). alarme = minutos antes para avisar.
+ */
+export function linkIcs({ titulo, dia, ini, fim, detalhes = "", local = "", alarme = 0 }) {
+  const utc = hm => { const [y, m, d] = dia.split("-").map(Number), [h, mi] = hm.split(":").map(Number), t = new Date(Date.UTC(y, m - 1, d, h + 3, mi));
+    return t.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z"; };
+  const tx = v => String(v).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  const dobra = l => { const c = Array.from(l), out = []; for (let i = 0; i < c.length; i += 60) out.push((i ? " " : "") + c.slice(i, i + 60).join("")); return out.join("\r\n"); };
+  const linhas = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Agenda do Studio//PT-BR", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "BEGIN:VEVENT",
+    "UID:" + utc(ini) + "-" + Math.random().toString(36).slice(2, 10) + "@agenda-studio", "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z",
+    "DTSTART:" + utc(ini), "DTEND:" + utc(fim), "SUMMARY:" + tx(titulo), "DESCRIPTION:" + tx(detalhes), ...(local ? ["LOCATION:" + tx(local)] : []),
+    "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + tx(titulo), "TRIGGER:-PT" + Math.max(0, +alarme || 0) + "M", "END:VALARM", "END:VEVENT", "END:VCALENDAR"];
+  return "data:text/calendar;charset=utf-8," + encodeURIComponent(linhas.map(dobra).join("\r\n"));
+}
+/** Texto com *negrito* do WhatsApp → HTML (para mostrar as orientações nas páginas). */
+export const negrito = t => esc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
+/** Link do WhatsApp (api.whatsapp.com: o wa.me estraga os emojis no WhatsApp do computador). */
+export const linkWa = (fone, texto) => "https://api.whatsapp.com/send?phone=" + foneWa(fone) + (texto ? "&text=" + encodeURIComponent(texto) : "");
 /** Código secreto para o link do pacote. */
 export const codigo = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
 

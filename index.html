@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#c8235f">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=5.5">
+<link rel="stylesheet" href="estilo.css?v=5.6">
 <style>
 .bag{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--plum);color:var(--bg);padding:10px max(4vw,14px) calc(10px + env(safe-area-inset-bottom))}
 .bag .in{max-width:720px;margin:0 auto;display:flex;gap:12px;align-items:center}
@@ -38,7 +38,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo } from "./comum.js?v=5.5";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito } from "./comum.js?v=5.6";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -173,7 +173,7 @@ function vHorario() {
   if (!ui.dia || !ks.includes(ui.dia)) ui.dia = ks[0] || null;
   if (ui.hora && !(ui.dia && inicios(ui.dia).includes(ui.hora))) ui.hora = null; // horário deixou de valer (alguém marcou antes)
   let h = passos(2) + `<h2>Escolha o dia e o horário</h2><p class="st">${esc(ui.servs.join(" + "))} · reservamos ${tempo(r.max)}</p>${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}`;
-  if (!ks.length) h += `<div class="empty">Não há horário livre com esse tempo nos próximos dias.${cfg.whatsapp ? `<br><a href="https://wa.me/${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Fale com o studio no WhatsApp</a>` : ""}</div>`;
+  if (!ks.length) h += `<div class="empty">Não há horário livre com esse tempo nos próximos dias.${cfg.whatsapp ? `<br><a href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Fale com o studio no WhatsApp</a>` : ""}</div>`;
   else {
     const esp = diaEspecial(ui.dia, dias[ui.dia]);
     h += `<div class="days" id="strip">${ks.map(k => { const d = parse(k), e = diaEspecial(k, dias[k]); return `<button class="day" data-dia="${k}" aria-current="${k === ui.dia}"><small>${k === hoje() ? "Hoje" : DS[d.getDay()]}</small><b>${d.getDate()}</b><i>${e ? "+" + reais(cfg.acrescimo).replace("R$ ", "") : inicios(k).length + " hor."}</i></button>`; }).join("")}</div>
@@ -209,8 +209,9 @@ function blocoPix(valor, txid) {
 }
 const confirmadoBox = r => `<div class="box ok-box"><h3>Agendamento confirmado!</h3><p>A Carol aprovou seu horário. Até lá!</p></div>
   <div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)}${cfg.endereco ? `<br>${esc(cfg.endereco)}` : ""}
-  <div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda({ titulo: "Unhas — " + cfg.nome, dia: r.dia, ini: r.hora, fim: fromM(Math.min(toM(r.hora) + (r.dur || 60), 1439)), detalhes: r.servs.join(" + "), local: cfg.endereco }))}">Salvar na minha agenda</a></div></div>
-  ${cfg.orientacoes ? `<div class="box"><h3>Orientações para o seu atendimento</h3><div class="ori">${esc(cfg.orientacoes)}</div></div>` : ""}`;
+  ${(() => { const ev = { titulo: "Unhas — " + cfg.nome, dia: r.dia, ini: r.hora, fim: fromM(Math.min(toM(r.hora) + (r.dur || 60), 1439)), detalhes: r.servs.join(" + "), local: cfg.endereco, alarme: 120 };
+    return `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda(ev))}">Google Agenda</a><a class="btn w" href="${esc(linkIcs(ev))}" download="horario-unhas-${r.dia}.ics">Outra agenda (iPhone…)</a></div>`; })()}</div>
+  ${cfg.orientacoes ? `<div class="box"><h3>Orientações para o seu atendimento</h3><div class="ori">${negrito(cfg.orientacoes)}</div></div>` : ""}`;
 
 /* ---------- acompanhamento do agendamento ---------- */
 function acompanhar() {
@@ -227,11 +228,11 @@ const restaMs = () => feita.criadoMs + prazoMin(cfg) * 60e3 - Date.now();
 const mmss = m => { const s = Math.max(0, Math.floor(m / 1000)); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); };
 function vPagamento() {
   const r = feita, resumoBox = `<div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)} · ${r.pac ? "pelo pacote" : "total " + reais(r.total)}</div>`;
-  const wa = cfg.whatsapp ? `https://wa.me/${foneWa(cfg.whatsapp)}?text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.`)}` : "";
+  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.`)}` : "";
   const nova = `<div class="row"><button class="btn w" data-act="nova">Fazer outro agendamento</button></div>`;
   if (estado === "confirmado") return confirmadoBox(r) + nova;
   if (estado === "recusado") return `<div class="box"><h3>Agendamento não aprovado</h3><p>O studio não conseguiu confirmar este horário.${r.pac ? " O saldo do seu pacote continua o mesmo." : " Se você pagou o sinal, ele será devolvido no seu Pix."}</p></div>${resumoBox}
-    ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://wa.me/${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}<div class="row"><button class="btn p w" data-act="nova">Escolher outro horário</button></div>`;
+    ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}<div class="row"><button class="btn p w" data-act="nova">Escolher outro horário</button></div>`;
   if (estado === "expirado") return `<div class="box"><h3>O prazo acabou</h3><p>Os ${prazoMin(cfg)} minutos para pagar o sinal passaram e o horário foi liberado. Se você já pagou, fale com o studio.</p></div>${resumoBox}
     ${wa ? `<div class="row"><a class="btn w" href="${esc(wa)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}<div class="row"><button class="btn p w" data-act="nova">Escolher outro horário</button></div>`;
   if (estado === "pago") return passos(4) + (r.pac
@@ -255,7 +256,7 @@ function vCompra() {
   const c = ui.compra;
   if (c.cod) {
     const p = pacotes[c.cod] || { status: "aguardando", tipo: c.tipo, valor: c.valor };
-    const wa = cfg.whatsapp ? `https://wa.me/${foneWa(cfg.whatsapp)}?text=${encodeURIComponent(`Olá! Comprei o ${p.tipo} pelo site (${reais(p.valor)}).\nNome: ${p.nome || c.nome}\nSegue o comprovante do Pix.`)}` : "";
+    const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Comprei o ${p.tipo} pelo site (${reais(p.valor)}).\nNome: ${p.nome || c.nome}\nSegue o comprovante do Pix.`)}` : "";
     const voltar = `<div class="row"><button class="btn w" data-act="fimcompra">Voltar</button></div>`;
     if (p.status === "ativo") return `<div class="box ok-box"><h3>Pacote ativo!</h3><p>${esc(p.tipo)}<br>Saldo: ${esc(saldoTxt(p))}<br>Válido até ${dm(chaveData(ms(p.validade)))}</p></div>
       <div class="row"><button class="btn p w" data-usarpac="${c.cod}">Agendar agora</button></div>${voltar}`;

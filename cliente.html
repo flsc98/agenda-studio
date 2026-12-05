@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=5.5">
+<link rel="stylesheet" href="estilo.css?v=5.6">
 <style>
 .topo{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .conta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin:6px 0 14px}
@@ -44,7 +44,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--plum);min-height:44px
 <script type="module">
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave } from "./comum.js?v=5.5";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito } from "./comum.js?v=5.6";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
@@ -107,7 +107,7 @@ async function acharArea() {
 /* ---------- pedaços de tela ---------- */
 const G_ICON = `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>`;
 const btnGoogle = (txt = "Entrar com Google") => `<button class="btn w google" data-act="entrar" ${ui.entrando ? "disabled" : ""}>${G_ICON}${ui.entrando ? "Entrando…" : txt}</button>`;
-const wa = txt => cfg.whatsapp ? `https://wa.me/${foneWa(cfg.whatsapp)}?text=${encodeURIComponent(txt)}` : "";
+const wa = txt => cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(txt)}` : "";
 const agendarLink = servs => "index.html" + (servs && servs.length ? "?servs=" + encodeURIComponent(servs.join("|")) : "");
 const quando = a => `${DL[parse(a.dia).getDay()]}, ${dm(a.dia)}`;
 const horasAte = a => { const [y, m, d] = a.dia.split("-").map(Number), t = toM(a.hora); return (new Date(y, m - 1, d, Math.floor(t / 60), t % 60) - Date.now()) / 36e5; };
@@ -133,7 +133,9 @@ function cartao(a, i, nome) {
   return `<div class="at ${a.status === "confirmado" && !passou ? "conf" : ""}"><div class="q">${quando(a)} · ${esc(a.hora)}–${esc(a.fim)}</div>
   <div>${esc(a.servs.join(" + "))}</div>
   <div class="st">${st}${a.pacote ? " · pelo pacote" : ""}${a.status === "confirmado" && !a.pacote ? ` · total ${reais(a.total)}${a.sinal ? ` · a pagar no dia <b>${reais(a.falta)}</b>` : ""}` : ""}</div>
-  ${ativo ? `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda({ titulo: "Unhas — " + cfg.nome, dia: a.dia, ini: a.hora, fim: a.fim, detalhes: a.servs.join(" + "), local: cfg.endereco }))}">Salvar na agenda</a><button class="btn w" data-mudar="${i}" aria-expanded="${aberto}">Cancelar ou trocar</button></div>` : ""}
+  ${ativo ? (() => { const ev = { titulo: "Unhas — " + cfg.nome, dia: a.dia, ini: a.hora, fim: a.fim, detalhes: a.servs.join(" + "), local: cfg.endereco, alarme: 120 };
+    return `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda(ev))}">📅 Google Agenda</a><a class="btn w" href="${esc(linkIcs(ev))}" download="horario-unhas-${a.dia}.ics">📅 Outra agenda</a></div>
+    <div class="row" style="margin-top:6px"><button class="btn w" data-mudar="${i}" aria-expanded="${aberto}">Cancelar ou trocar</button></div>`; })() : ""}
   ${ativo && aberto ? `<div class="aviso48 ${hrs >= 48 ? "ok" : "no"}">${hrs >= 48 ? "Faltam mais de 48 horas: dá para cancelar, trocar o horário ou o procedimento sem perder o valor pago para reservar." : "Faltam menos de 48 horas. Pelas regras do studio, em cancelamento ou não comparecimento o valor pago para reservar não é devolvido. Mesmo assim, avise o studio."}</div>
     ${cfg.whatsapp ? `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(wa(txt + " Gostaria de trocar o horário."))}">Trocar horário</a><a class="btn w" target="_blank" rel="noopener" href="${esc(wa(txt + " Gostaria de trocar o procedimento para: "))}">Trocar procedimento</a></div>
     <div class="row"><a class="btn d w" target="_blank" rel="noopener" href="${esc(wa(txt + " Preciso cancelar."))}">Cancelar horário</a></div>` : `<p class="st">Fale com o studio para pedir a mudança.</p>`}` : ""}</div>`;
@@ -151,10 +153,10 @@ function topo(titulo) { return `<div class="topo"><div><h1>${titulo}</h1><p clas
 function vAgendamento() {
   if (agd === undefined) { app.innerHTML = topo("Seu agendamento") + `<p class="st">Carregando…</p>`; return; }
   if (!agd) { app.innerHTML = topo("Seu agendamento") + `<div class="box"><h3>Agendamento não encontrado</h3><p>Confira se o link foi copiado inteiro, ou fale com o studio.</p></div>
-    ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://wa.me/${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}`; return; }
+    ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}`; return; }
   let h = topo(`Oi, ${esc(agd.nome)}!`) + cartao(agd, 0, agd.nome);
   if (cfg.endereco) h += `<p class="st">📍 ${esc(cfg.endereco)}</p>`;
-  if (cfg.orientacoes && agd.dia >= hoje()) h += `<div class="box"><details><summary>Orientações para o seu atendimento</summary><div class="ori">${esc(cfg.orientacoes)}</div></details></div>`;
+  if (cfg.orientacoes && agd.dia >= hoje()) h += `<div class="box"><details><summary>Orientações para o seu atendimento</summary><div class="ori">${negrito(cfg.orientacoes)}</div></details></div>`;
   // Minha área
   h += conta && cod ? `<div class="box convite"><h3>Minha área</h3><p class="st" style="margin-top:0">Conectada: ${esc(conta.email || "conta Google")}</p><div class="row"><button class="btn p w" data-act="area">Ir para minha área</button></div></div>`
     : convite("Ir para minha área", "Entrar com Google");
@@ -202,11 +204,11 @@ function vArea() {
       + (pas.length > lst.length ? `<div class="row"><button class="btn w" data-act="todos">Ver todos (${pas.length})</button></div>` : "");
   }
 
-  h += `<h2 class="sec">Meus dados</h2><div class="box"><div class="svc"><span>Nome</span><b>${esc(area.nome)}</b></div><div class="svc"><span>WhatsApp</span><b>${esc(area.fone || "—")}</b></div>${area.aniver ? `<div class="svc"><span>Aniversário</span><b>${esc(area.aniver)}</b></div>` : ""}
+  h += `<h2 class="sec">Meus dados</h2><div class="box"><div class="svc"><span>Nome</span><b>${esc(area.nome)}</b></div><div class="svc"><span>WhatsApp</span><b>${esc(area.fone || "—")}</b></div>${area.desde ? `<div class="svc"><span>Cliente desde</span><b>${dm(area.desde)}/${area.desde.slice(0, 4)}</b></div>` : ""}
     <p class="note" style="margin-bottom:0">Algo errado? ${cfg.whatsapp ? `<a href="${esc(wa(`Oi! Aqui é ${area.nome}. Quero atualizar meus dados:`))}" target="_blank" rel="noopener">Avise o studio</a>.` : "Avise o studio."}</p></div>`;
-  if (cfg.orientacoes) h += `<div class="box"><details><summary>Orientações do studio</summary><div class="ori">${esc(cfg.orientacoes)}</div></details></div>`;
+  if (cfg.orientacoes) h += `<div class="box"><details><summary>Orientações do studio</summary><div class="ori">${negrito(cfg.orientacoes)}</div></details></div>`;
   if (cfg.endereco) h += `<p class="st">📍 ${esc(cfg.endereco)}</p>`;
-  h += `<div class="row"><a class="btn p w" href="index.html">Agendar novo horário</a></div>${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://wa.me/${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">WhatsApp do studio</a></div>` : ""}`;
+  h += `<div class="row"><a class="btn p w" href="index.html">Agendar novo horário</a></div>${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">WhatsApp do studio</a></div>` : ""}`;
   h += `<p class="note">Dica: adicione esta página à tela inicial do celular para abrir sua área com um toque.</p>`;
   app.innerHTML = h;
 }
