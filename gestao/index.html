@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agenda do Studio</title>
-<meta name="theme-color" content="#4a1d3a">
+<meta name="theme-color" content="#4d2926">
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.6">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../estilo.css?v=5.7">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/admin-32.png">
 <link rel="apple-touch-icon" href="../icones/admin-apple.png">
@@ -33,6 +33,7 @@ let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), e
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
 if (ui.sel < hoje()) ui.sel = hoje();
 const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify(ui)); } catch (e) {} };
+const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="336"></picture>`;
 const linkCliente = () => new URL("../agendar/", location.href).href;
 let pararOuvir = [], sheetAberta = false, pendRender = false;
 
@@ -469,7 +470,7 @@ function render() {
   if (!user) return vLogin();
   const y = scrollY, sx = document.getElementById("strip")?.scrollLeft, np = reservas.filter(emAberto).length + estornos().length + compras().length;
   document.title = (np ? `(${np}) ` : "") + "Agenda do Studio";
-  app.innerHTML = `<div class="wrap"><h1>${esc(cfg.nome)}</h1><div class="st">Agenda · ${esc(user.email)}</div>
+  app.innerHTML = `<div class="wrap"><h1 class="sr">${esc(cfg.nome)}</h1>${LOGO}<div class="st">Agenda · ${esc(user.email)}</div>
   ${erro ? `<p class="err">${esc(erro)}</p>` : ""}${aviso ? `<p class="note" style="font-weight:600;color:var(--ok)">${esc(aviso)}</p>` : ""}
   <div class="tabs" role="tablist">${[["agenda", "Agenda"], ["pedidos", "Pedidos" + (np ? `<span class="badge">${np}</span>` : "")], ["clientes", "Clientes"], ["caixa", "Faturamento"], ["enviar", "Enviar"], ["ajustes", "Ajustes"]].map(([id, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.tab === id}">${l}</button>`).join("")}</div>
   ${vCronoBarra()}${vAvisos()}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, enviar: vEnviar, ajustes: vAjustes }[ui.tab]()}</div>
@@ -482,7 +483,7 @@ function render() {
 document.addEventListener("focusout", () => setTimeout(() => { if (pendRender && !sheetAberta && !document.activeElement?.matches?.("input,textarea,select")) { pendRender = false; render(); } }, 50));
 
 function vLogin() {
-  app.innerHTML = `<div class="wrap" style="max-width:440px"><h1>Agenda do Studio</h1><p class="st">Entre com o seu e-mail e senha de administrador.</p>
+  app.innerHTML = `<div class="wrap" style="max-width:440px">${LOGO}<h1>Gerenciamento</h1><p class="st">Entre com o seu e-mail e senha de administrador.</p>
   <form id="login" class="box"><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" required>
   <label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" required>
   ${erro ? `<p class="err">${esc(erro)}</p>` : ""}${aviso ? `<p class="note">${esc(aviso)}</p>` : ""}

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Meu agendamento</title>
-<meta name="theme-color" content="#c8235f">
+<meta name="theme-color" content="#b86f61">
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.6">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../estilo.css?v=5.7">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/cliente-32.png">
 <link rel="apple-touch-icon" href="../icones/cliente-apple.png">
@@ -153,7 +153,8 @@ function render() {
   if (!ui.verArea) return vAgendamento();
   vArea();
 }
-function topo(titulo) { return `<div class="topo"><div><h1>${titulo}</h1><p class="st">${esc(cfg.nome)}</p></div><a class="btn mini" href="index.html" style="margin-top:8px">Agendar</a></div>`; }
+const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="336"></picture>`;
+function topo(titulo) { return `${LOGO}<div class="topo"><div><h1>${titulo}</h1></div><a class="btn mini" href="index.html" style="margin-top:8px">Agendar</a></div>`; }
 
 /** Página do link da mensagem: só este agendamento. */
 function vAgendamento() {

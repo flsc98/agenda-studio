@@ -1,16 +1,16 @@
-/* Agenda do studio — blush, berinjela e um esmalte vermelho-rosado */
-:root{color-scheme:light dark;--bg:light-dark(#fbf1f4,#1a0e15);--card:light-dark(#fff,#26151f);--ink:light-dark(#2a1220,#f7e9ef);--mut:light-dark(#7a5d6b,#b8a0ab);--line:light-dark(#ecd6df,#3a2431);--plum:light-dark(#4a1d3a,#f0c6d8);--acc:#c8235f;--accs:light-dark(#fde3ec,#4a1a30);--ok:light-dark(#1f7a55,#7fd8ae);--okbg:light-dark(#e3f5ec,#173a2a);--warn:light-dark(#8a5a00,#ffd27a);--warnbg:light-dark(#fff3d6,#3d2e0a)}
-@supports not (color:light-dark(#000,#fff)){:root{--bg:#fbf1f4;--card:#fff;--ink:#2a1220;--mut:#7a5d6b;--line:#ecd6df;--plum:#4a1d3a;--accs:#fde3ec;--ok:#1f7a55;--okbg:#e3f5ec;--warn:#8a5a00;--warnbg:#fff3d6}}
+/* Studio Caroline Cardoso — marfim, terracota rosé e marrom (kit de marca de 05/12/2026) */
+:root{color-scheme:light dark;--bg:light-dark(#fbf4ef,#1e1513);--card:light-dark(#fffcf9,#2a1e1b);--ink:light-dark(#3b2421,#f6ece6);--mut:light-dark(#7e5f57,#bfa79f);--line:light-dark(#ebddd4,#43322d);--plum:light-dark(#4d2926,#e8c7b9);--acc:#a65e51;--gold:#c9967a;--accs:light-dark(#f5e3da,#4a2c25);--ok:light-dark(#1f7a55,#7fd8ae);--okbg:light-dark(#e3f5ec,#173a2a);--warn:light-dark(#8a5a00,#ffd27a);--warnbg:light-dark(#fff3d6,#3d2e0a);--titulo:'Cormorant Garamond',Georgia,serif}
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#fbf4ef;--card:#fffcf9;--ink:#3b2421;--mut:#7e5f57;--line:#ebddd4;--plum:#4d2926;--accs:#f5e3da;--ok:#1f7a55;--okbg:#e3f5ec;--warn:#8a5a00;--warnbg:#fff3d6}}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Montserrat,system-ui,sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .wrap{max-width:720px;margin:0 auto;padding:16px max(4vw,14px) 96px}
-h1{font-size:clamp(26px,6vw,36px);line-height:1.05;margin:4px 0 2px;color:var(--plum);text-wrap:balance}
-h2{margin:0;font-size:22px;color:var(--plum)}
+h1{font-family:var(--titulo);font-weight:700;font-size:clamp(30px,7vw,42px);line-height:1.05;margin:4px 0 2px;color:var(--plum);text-wrap:balance}
+h2{margin:0;font-family:var(--titulo);font-weight:700;font-size:26px;color:var(--plum)}
 .st{font-size:13px;color:var(--mut)}
 .tabs{display:flex;gap:6px;margin:16px 0 14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:5px;overflow-x:auto}
 .tabs button{flex:1 0 auto;min-height:44px;border:0;border-radius:10px;background:none;font-weight:600;color:var(--mut);padding:0 10px;position:relative}
@@ -49,16 +49,16 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;padding:10px 12p
 .wk{display:flex;gap:6px;flex-wrap:wrap}.wk label{margin:0;display:flex;align-items:center;justify-content:center;min-width:48px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-weight:600;position:relative}
 .wk input{position:absolute;opacity:0;width:1px;height:1px;min-height:0}.wk label:has(input:checked){background:var(--plum);color:var(--bg);border-color:var(--plum)}
 .box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:14px}
-.box h3{margin:0 0 4px;font-size:18px;color:var(--plum)}
+.box h3{margin:0 0 4px;font-family:var(--titulo);font-weight:700;font-size:22px;color:var(--plum)}
 .prev{white-space:pre-wrap;background:light-dark(#e7f7dd,#1f2e1a);border-radius:14px 14px 14px 4px;padding:12px 14px;font-size:15px;margin-top:12px}
 .svc{display:flex;gap:8px;align-items:center;margin-bottom:6px}.svc span{flex:1}
 .x{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:none;flex:none}
 .pills{display:flex;gap:6px;flex-wrap:wrap}.pills button{min-height:42px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:600}.pills button[aria-pressed=true]{background:var(--plum);color:var(--bg);border-color:var(--plum)}
-.veil{position:fixed;inset:0;background:rgb(20 6 14/.45);display:none;align-items:flex-end;justify-content:center;z-index:9}
+.veil{position:fixed;inset:0;background:rgb(30 21 19/.45);display:none;align-items:flex-end;justify-content:center;z-index:9}
 .veil.on{display:flex}
 .sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 18px 28px;animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
-.sheet h3{margin:0;font-size:24px;color:var(--plum)}
+.sheet h3{margin:0;font-family:var(--titulo);font-weight:700;font-size:28px;color:var(--plum)}
 .note{font-size:13px;color:var(--mut);margin-top:10px}
 .err{color:var(--acc);font-weight:600;margin-top:10px}
 .pix{word-break:break-all;font-size:13px;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:10px;margin-top:8px}
@@ -91,3 +91,7 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;padding:10px 12p
 .crbar .row{grid-column:1/-1}
 .crnome{border:0;background:none;padding:0;text-align:left;display:grid}
 .crt.crmini{font-size:26px;margin:0}
+/* marca: logo (troca sozinho no modo escuro), capa e títulos escondidos para leitores de tela */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.logo{display:block;width:min(240px,62vw);height:auto;margin:6px 0 4px}
+.capa{display:block;width:100%;height:auto;aspect-ratio:8/3;object-fit:cover;border-radius:18px;margin:4px 0 10px;box-shadow:0 8px 24px rgb(77 41 38/.12)}
