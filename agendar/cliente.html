@@ -8,12 +8,13 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.8">
+<link rel="stylesheet" href="../estilo.css?v=5.9">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/cliente-32.png">
 <link rel="apple-touch-icon" href="../icones/cliente-apple.png">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Agendamento">
+<script src="../tema.js?v=1"></script>
 <script src="../app.js?v=2" defer></script>
 <style>
 .topo{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
@@ -54,7 +55,7 @@ details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 <script type="module">
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito } from "../comum.js?v=5.6";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito } from "../comum.js?v=5.7";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
