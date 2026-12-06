@@ -924,7 +924,7 @@ function vCaixa() {
     return `<div class="box"><h3>Recebido no dia do atendimento</h3><p class="st" style="margin-top:0">O que a cliente pagou depois do sinal, pela forma registrada no botão Cobrar.</p>
     ${li("💠 Pix", "pix")}${li("💵 Dinheiro", "dinheiro")}${li("💳 Cartão", "cartao")}${taxas > 0 ? `<div class="svc"><span class="st">Taxas do cartão pagas pelas clientes</span><span class="st">${reais(taxas)}</span></div>` : ""}
     ${sem.length ? `<div class="svc"><span>Sem pagamento registrado <span class="st">· ${sem.length}x</span></span><b>${reais(sem.reduce((t, r) => t + valores(r).falta, 0))}</b></div>` : ""}</div>`; })()}
-  <div class="box"><h3>Outros números</h3><div class="svc"><span>Faltas</span><b>${faltas.length}</b></div><div class="svc"><span>Sinais retidos (faltas e cancelamentos)</span><b>${reais(retidos)}</b></div>
+  <div class="box"><h3>Outros números</h3><div class="svc"><span>Faltas</span><b>${faltas.length}</b></div><div class="svc"><span>Sinais retidos (faltas e cancelamentos)</span><b>${reais(retidos)}</b></div>${retidos ? `<details style="margin:-2px 0 8px"><summary class="st">Ver quais (toque para abrir e corrigir)</summary>${[...faltas.filter(r => r.sinalPago && !r.pacote), ...doMes.filter(r => r.status === "cancelado" && r.sinalRetido)].map(r => `<button class="btn mini w" style="margin-top:6px" data-res="${r.id}">${dm(r.dia)} ${r.hora} · ${esc(r.nome)} · ${r.status === "faltou" ? "faltou" : "cancelado"}</button>`).join("")}</details>` : ""}
   <div class="svc"><span>Domingos e feriados (acréscimos)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acr, 0))}</b></div><div class="svc"><span>Estornos feitos</span><b>${estFeitos}</b></div>${devMes ? `<div class="svc"><span>Valores devolvidos às clientes <span class="st">(já descontados do realizado)</span></span><b>− ${reais(devMes)}</b></div>` : ""}</div>
   <div class="box"><h3>Atendimentos de antes do app</h3><p class="st" style="margin-top:0">Lance atendimentos já feitos (com a data e o valor recebido). Entram no Faturamento do mês, no histórico da cliente, no "cliente desde" e no valor de retorno.</p>
   ${(() => { const hm = doMes.filter(r => r.historico && r.status === "confirmado").sort((a, b) => a.dia.localeCompare(b.dia));
@@ -1268,6 +1268,10 @@ function abrirReserva(id) {
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
   ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : "Falta receber"}</b></span><b>${reais(v.falta)}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
   ${r.status === "confirmado" && !r.historico && (v.falta > 0 || r.pgto || devsDe(r).length) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : "💰 Cobrar " + reais(v.falta)}</button></div>` : ""}
+  ${!r.historico && ["cancelado", "recusado", "faltou"].includes(r.status) ? `<div class="box" style="margin-top:4px">
+    ${r.sinalRetido ? `<p class="st" style="margin-top:0">O sinal de ${reais(cfg.sinal)} ficou retido e entra no Faturamento.</p><div class="row" style="margin-top:0"><button class="btn mini w" data-libsinal="${r.id}">Devolver o sinal (sai do Faturamento)</button></div>` : ""}
+    <div class="row"${r.sinalRetido ? "" : ` style="margin-top:0"`}><button class="btn mini d w" data-apagres="${r.id}">🗑️ Apagar este agendamento (teste)</button></div>
+    <p class="note">Apagar some com o agendamento do histórico da cliente, do Faturamento (inclusive sinal retido) e das Estatísticas.</p></div>` : ""}
   ${r.historico ? `<p class="st">Registrado à mão (atendimento de antes do app).</p><div class="row" style="margin-top:-6px"><button class="btn mini d w" data-apaghist="${r.id}">Apagar este registro</button></div>` : ""}
   ${ativa(r) || r.dia >= somaDias(hoje(), -60) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-valor="${r.id}">${v.fixo ? "Alterar valor combinado" : "Alterar valor (personalizado)"}</button></div>` : ""}
   ${podeCrono(r) ? vCrono(r) : ""}
@@ -1312,6 +1316,13 @@ document.addEventListener("click", async ev => {
     if (!confirm(`Excluir esta devolução de ${reais(+devsDe(x)[i]?.valor || 0)}?`)) return;
     return agir(() => updateDoc(doc(db, "reservas", id), { devolucoes: l.length ? l : deleteField() }), "Devolução excluída.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
   if (d.valor) return abrirValor(r(d.valor));
+  if (d.libsinal) { const id = d.libsinal; if (!confirm(`Devolver o sinal de ${reais(cfg.sinal)}? Ele sai do Faturamento e entra em "Estorno a fazer".`)) return;
+    return agir(() => updateDoc(doc(db, "reservas", id), { sinalRetido: deleteField(), estorno: "pendente" }), "Sinal marcado para devolver.").then(() => { if (!erro) abrirReserva(id); }); }
+  if (d.apagres) { const x = r(d.apagres); if (!x || !confirm(`Apagar o agendamento de ${x.nome} (${dm(x.dia)} às ${x.hora})?\n\nUse para testes. Ele some do histórico, do Faturamento e das Estatísticas. Não dá para desfazer.`)) return;
+    return agir(async () => { const b = writeBatch(db); b.delete(doc(db, "reservas", x.id)); if (x.ag) b.delete(doc(db, "agend", x.ag));
+      // blocos da agenda que ainda apontem para este horário (normalmente já foram liberados no cancelamento)
+      blocosDe(x.hora, x.dur || G).forEach(t => { const o = ocupDoc[idHorario(x.dia, t)]; if (o && o.ini === x.hora && !reservas.some(y => y.id !== x.id && ativa(y) && y.dia === x.dia && y.hora === x.hora)) b.delete(doc(db, "ocupados", idHorario(x.dia, t))); });
+      await b.commit(); }, "Agendamento apagado.").then(() => { if (!erro) fecharSheet(); }); }
   if (d.apaghist) { if (!confirm("Apagar este atendimento registrado à mão? O valor sai do Faturamento.")) return; const id = d.apaghist; return agir(async () => { const b = writeBatch(db); b.delete(doc(db, "reservas", id)); await b.commit(); }, "Registro apagado."); }
   if (d.valtab) return agir(() => updateDoc(doc(db, "reservas", d.valtab), { valorFixo: deleteField(), valorItens: deleteField() }), "Valor da tabela restaurado.").then(() => { if (!erro) abrirReserva(d.valtab); });
   if (d.canc) { const rc = r(d.canc); if (rc.status === "confirmado") { fecharSheet(); return abrirCancelar(rc); } return cancelar(rc); }
