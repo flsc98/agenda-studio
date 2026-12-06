@@ -111,3 +111,36 @@ html[data-tema=escuro] body::before{background-image:url(img/fundo-escuro.jpg)}
 .tema-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .btn.p:active,.btn.p:hover{background:var(--acc2);border-color:var(--acc2)}
 .logo.centro{margin:2px auto 10px;width:min(320px,78vw)}
+/* 5.39: alinhamento de caixas e botões (iPhone e telas estreitas) */
+/* data e hora: o iPhone desenha esses campos centralizados, mais baixos e às vezes mais largos que a caixa */
+input[type=date],input[type=time],input[type=datetime-local],input[type=month]{-webkit-appearance:none;appearance:none;display:block;text-align:left;line-height:1.5;max-width:100%}
+input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
+input::-webkit-datetime-edit{padding:0}
+/* listas de escolha com a mesma altura e seta em todos os celulares */
+select{-webkit-appearance:none;appearance:none;padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a07a78' stroke-width='2'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:12px 8px;text-overflow:ellipsis}
+/* caixinhas de marcar: tamanho fixo, sem o preenchimento das caixas de texto */
+input[type=checkbox],input[type=radio]{width:22px;height:22px;min-height:22px;padding:0;margin:0;flex:none;accent-color:var(--acc)}
+.wk input{width:1px;height:1px;min-height:0}
+.per .pp input,.cop input{width:20px;height:20px;min-height:20px}
+label:has(>input[type=checkbox]),label:has(>input[type=radio]){display:flex;align-items:center;gap:10px}
+.chk.enc{align-items:flex-start}
+/* botões: texto longo quebra dentro do botão, centralizado; lado a lado só quando cabem */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:center;line-height:1.25;padding:8px 16px;overflow-wrap:anywhere}
+.btn.mini{padding:6px 12px}
+.row{align-items:stretch}
+.row>.btn.w{flex:1 1 150px}
+.row>.btn:not(.w){flex:0 0 auto}
+/* linhas "nome ........ valor": valor não quebra; botão pequeno não espreme o texto */
+.svc{flex-wrap:wrap}
+.svc>b{white-space:nowrap;margin-left:auto}
+.svc>.btn,.svc>input{flex:none}
+.svc>span{min-width:min(100%,140px)}
+/* duas colunas: em tela muito estreita vira uma */
+@media (max-width:360px){.g2{grid-template-columns:minmax(0,1fr)}}
+.g2>div>label:first-child{margin-top:12px}
+/* textos que não podem vazar da caixa */
+.box,.ped,.sheet,.prev{overflow-wrap:anywhere}
+textarea{min-height:120px;resize:vertical;line-height:1.45}
+/* logo do topo não fica embaixo do botão ☀️/🌙 */
+.logo.centro{width:min(300px,64vw)}
+.tema-faixa+#app .wrap,.tema-faixa~#app .wrap{padding-top:22px}
