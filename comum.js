@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.10";
+import { firebaseConfig } from "./firebase-config.js?v=5.13";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -78,7 +78,7 @@ export const CFG_PADRAO = {
     { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true },
     { cat: ADIC, nome: "Remoção de alongamento feito por outra profissional", preco: 30, min: 30, max: 30, adicional: true },
     { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true },
-    { cat: ADIC, nome: "Remoção de esmaltação em gel feita por outra profissional", preco: 20, min: 30, max: 30, adicional: true }
+    { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true, semCat: [GEL] }
   ],
   // pacotes: pagos à vista; o saldo vale por "validade" dias a partir da aprovação do pagamento
   pacotes: [
@@ -99,6 +99,9 @@ export const CFG_PADRAO = {
   taxasCartao: { debito: null, credito: { 1: 4.2, 2: 6.09, 3: 7.01, 4: 7.91, 5: 8.8, 6: 9.67, 7: 12.59, 8: 13.42, 9: 14.25, 10: 15.06, 11: 15.87, 12: 16.66 } }
 };
 /** Garante campos novos em configurações salvas por versões antigas. */
+const REM_GEL_V1 = "Remoção de esmaltação em gel feita por outra profissional", REM_GEL = "Remoção de esmaltação em gel";
+/** Nome antigo de procedimento → nome atual (para reservas feitas antes da troca). */
+export const nomeAtual = n => n === REM_GEL_V1 ? REM_GEL : n;
 export function normalizaCfg(c) {
   const cfg = { ...CFG_PADRAO, ...c };
   if (!Array.isArray(cfg.servicos) || cfg.servicos.some(x => typeof x === "string" || !("cat" in x))) cfg.servicos = CFG_PADRAO.servicos;
@@ -106,6 +109,9 @@ export function normalizaCfg(c) {
   if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
+  // 06/12/2026: "Remoção de esmaltação em gel feita por outra profissional" virou "Remoção de esmaltação em gel"
+  // (cobrada sempre, menos quando a cliente continua na esmaltação em gel: aí nem aparece)
+  cfg.servicos = cfg.servicos.map(x => x.nome === REM_GEL_V1 ? { ...x, nome: REM_GEL, semCat: x.semCat || [GEL] } : x);
   if (!ENCAIXES[cfg.encaixe]) cfg.encaixe = "estrito";
   if (!cfg.orientacoes || [ORIENTACOES_V1, ORIENTACOES_V2].some(t => String(cfg.orientacoes).trim() === t.trim())) cfg.orientacoes = ORIENTACOES_PADRAO;
   return cfg;
@@ -147,7 +153,38 @@ export function resumo(cfg, nomes = []) {
   r.max = Math.max(G, Math.ceil(r.max / G) * G);
   return r;
 }
-export const blocosDe = (hora, dur) => Array.from({ length: Math.max(1, Math.ceil(dur / G)) }, (_, i) => fromM(toM(hora) + i * G));
+/* ---------- adicionais por procedimento ----------
+ * A cliente (ou a Carol) escolhe em qual procedimento vai cada adicional (ex.: cromado na mão e no pé).
+ * adics = { "Acabamento cromado": ["Esmaltação em gel", "Pé"] }. A lista final de servs repete o adicional
+ * uma vez para cada procedimento, então preço e tempo já somam certo em resumo() e precos(). */
+const ehAdic = (cfg, n) => !!(cfg.servicos || []).find(s => s.nome === n)?.adicional;
+/** Adicionais que podem ir num procedimento (semCat = categorias onde aquele adicional não é oferecido). */
+export const adicsPara = (cfg, nome) => { const p = (cfg.servicos || []).find(s => s.nome === nome), cat = p?.cat || "Outros";
+  return (cfg.servicos || []).filter(a => a.adicional && !(a.semCat || []).includes(cat)); };
+/** Procedimentos onde o adicional n vai (sem escolha: o primeiro procedimento principal). */
+export function alvosAdic(cfg, nomes = [], adics = {}, n) {
+  const princ = nomes.filter(x => !ehAdic(cfg, x)), l = (adics?.[n] || []).filter(p => princ.includes(p));
+  return l.length ? [...new Set(l)] : princ.slice(0, 1);
+}
+/** nomes escolhidos (sem repetição) → { servs: lista final, adics: onde vai cada adicional }. */
+export function servsComAdics(cfg, nomes = [], adics = {}) {
+  const u = [...new Set(nomes)], servs = u.filter(n => !ehAdic(cfg, n)), ad = {};
+  const nPrinc = servs.length; // com um procedimento só, não precisa dizer onde vai
+  u.filter(n => ehAdic(cfg, n)).forEach(n => { const a = alvosAdic(cfg, u, adics, n); if (a.length && nPrinc > 1) ad[n] = a; (a.length ? a : [null]).forEach(() => servs.push(n)); });
+  return { servs, adics: ad };
+}
+/** Nome de cada item da lista final (o adicional ganha "· procedimento"). */
+export function rotulosItens(servs = [], adics) {
+  const k = {};
+  return servs.map(n => { const l = adics?.[n]; if (!l || !l.length) return n; const i = k[n] = (k[n] ?? -1) + 1; return l[i] ? `${n} · ${l[i]}` : n; });
+}
+/** Texto dos procedimentos: "Esmaltação em gel + Pé + Acabamento cromado (Esmaltação em gel e Pé)". */
+export function servTexto(servs = [], adics) {
+  return [...new Set(servs)].map(n => adics?.[n]?.length ? `${n} (${adics[n].join(" e ")})` : n).join(" + ");
+}
+/** Blocos de 30 min da agenda ocupados por um atendimento. Com horário quebrado (16:15) ocupa os blocos que ele toca (16:00, 16:30…). */
+export const blocosDe = (hora, dur) => { const ini = Math.floor(toM(hora) / G) * G, fim = Math.max(ini + G, Math.ceil((toM(hora) + (+dur || G)) / G) * G);
+  return Array.from({ length: (fim - ini) / G }, (_, i) => fromM(ini + i * G)); };
 
 /* ---------- agenda ---------- */
 /** Minutos para pagar o sinal. */
@@ -302,7 +339,7 @@ export const acrescimoDia = (cfg, k, dd) => diaEspecial(k, dd) ? +cfg.acrescimo 
 export function precos(cfg, servs, dia, historico = [], ignorarId = null, pac = {}) {
   const usados = { ...pac };
   const itens = servs.map(nome => {
-    const s = cfg.servicos.find(x => x.nome === nome) || { nome, preco: 0, desconhecido: true };
+    const s = cfg.servicos.find(x => x.nome === nomeAtual(nome)) || { nome, preco: 0, desconhecido: true };
     if (usados[nome] > 0) { usados[nome]--; return { nome, preco: 0, pacote: true }; }
     if (s.precoRet != null && s.precoRet !== "" && s.diasRet) {
       const ant = historico.filter(r => r.id !== ignorarId && r.status === "confirmado" && r.dia < dia && (r.servs || []).includes(nome) && difDias(r.dia, dia) <= s.diasRet)

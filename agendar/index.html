@@ -50,12 +50,12 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito } from "../comum.js?v=5.10";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara } from "../comum.js?v=5.13";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
-let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null };
+let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null };
 // "agendar de novo" vindo da área da cliente: index.html?servs=Mão|Pé
 const qsv = new URLSearchParams(location.search).get("servs");
 if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(Boolean))].slice(0, 12); ls.set("sacolinha", ui.servs); }
@@ -96,12 +96,16 @@ const pacAtivo = p => p && p.status === "ativo" && ms(p.validade) > Date.now();
 const saldoTxt = p => Object.entries(p.saldo || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
 
 /* ---------- cálculo da sacolinha ---------- */
-const R = () => resumo(cfg, ui.servs);
+/** Sacolinha final: cada adicional repetido para cada procedimento onde vai. */
+const FIN = () => servsComAdics(cfg, ui.servs, ui.adics);
+const salvaSacola = () => { if (!ui.pac) { ls.set("sacolinha", ui.servs); ls.set("sacolinha-adics", ui.adics); } };
+const R = () => resumo(cfg, FIN().servs);
 /** itens da sacolinha pagos pelo pacote (no modo pacote) */
-const itensPac = () => { if (!ui.pac) return {}; const p = pacotes[ui.pac], o = {}; ui.servs.forEach(n => { if ((p?.saldo?.[n] || 0) > (o[n] || 0)) o[n] = (o[n] || 0) + 1; }); return o; };
+const itensPac = () => { if (!ui.pac) return {}; const p = pacotes[ui.pac], o = {}; FIN().servs.forEach(n => { if ((p?.saldo?.[n] || 0) > (o[n] || 0)) o[n] = (o[n] || 0) + 1; }); return o; };
 function valores(dia) {
   const pc = itensPac(); let soma = 0;
-  const itens = ui.servs.map(n => { const s = cfg.servicos.find(x => x.nome === n); if (pc[n] > 0) { pc[n]--; return { ...s, pago: 0, pacote: true }; } soma += +s.preco; return { ...s, pago: +s.preco }; });
+  const fin = FIN(), rot = rotulosItens(fin.servs, fin.adics);
+  const itens = fin.servs.map((n, k) => { const s = cfg.servicos.find(x => x.nome === n); if (pc[n] > 0) { pc[n]--; return { ...s, nome: rot[k], pago: 0, pacote: true }; } soma += +s.preco; return { ...s, nome: rot[k], pago: +s.preco }; });
   const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0;
   return { itens, soma, acr, total: soma + acr };
 }
@@ -195,7 +199,25 @@ function cartaoItem(s, limite) {
   const naoPode = !on && limite != null && limite <= 0;
   return `<div class="item ${on ? "on" : ""}"><div><div style="font-weight:600">${esc(s.nome)}</div>
   <div class="st">${+s.max ? faixa(s) + " · " : ""}<span class="pr">${ui.pac && limite != null ? "no pacote" : reais(s.preco)}</span>${ret && !(ui.pac && limite != null) ? ` · retorno em até ${s.diasRet} dias: ${reais(s.precoRet)}` : ""}</div></div>
-  <button class="btn ${on ? "" : "p"}" data-serv="${esc(s.nome)}" aria-pressed="${on}" ${naoPode ? "disabled" : ""}>${on ? "Remover" : "Adicionar"}</button></div>`;
+  <button class="btn ${on ? "" : "p"}" data-serv="${esc(s.nome)}" aria-pressed="${on}" ${naoPode ? "disabled" : ""}>${on ? "Remover" : "Adicionar"}</button>${on ? vAdicsDe(s) : ""}</div>`;
+}
+const ehAd = n => !!cfg.servicos.find(x => x.nome === n)?.adicional;
+const principais = () => ui.servs.filter(n => !ehAd(n));
+const temAd = (a, p) => ui.servs.includes(a) && (ui.adics[a] || []).includes(p);
+/** Deixa a sacolinha coerente: cada adicional ligado a pelo menos um procedimento escolhido. */
+function arrumaAdics() {
+  const pr = principais();
+  ui.servs.filter(ehAd).forEach(a => { let l = (ui.adics[a] || []).filter(p => pr.includes(p)); if (!l.length && pr.length) l = [pr[0]];
+    if (l.length) ui.adics[a] = l; else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } });
+}
+/** Dentro do procedimento escolhido: adicionais dele e o botão "+ Escolher adicional". */
+function vAdicsDe(s) {
+  if (s.adicional) return "";
+  const ads = adicsPara(cfg, s.nome); if (!ads.length) return "";
+  const meus = ads.filter(a => temAd(a.nome, s.nome)), aberto = ui.abrirAd === s.nome;
+  return `<div style="grid-column:1/-1">${meus.length ? `<div class="st" style="margin-bottom:4px">✚ ${meus.map(a => `${esc(a.nome)} (${reais(a.preco)})`).join(" · ")}</div>` : ""}
+  ${aberto ? `<div class="pills" style="margin:6px 0">${ads.map(a => `<button type="button" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${temAd(a.nome, s.nome)}">${esc(a.nome)} · ${reais(a.preco)}</button>`).join("")}</div>` : ""}
+  <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">${aberto ? "Pronto" : meus.length ? "✚ Mudar adicionais" : "✚ Escolher adicional"}</button></div>`;
 }
 function vMeusPacotes() {
   const l = Object.values(pacotes).filter(p => p.status !== "recusado");
@@ -209,29 +231,29 @@ function vMeusPacotes() {
 }
 const chaveData = t => { const d = new Date(t); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
 function vCatalogo() {
+  arrumaAdics();
   let h = passos(1);
   if (feita) h += `<div class="box"><h3>Você tem um agendamento</h3><p>${quando(feita)}</p><div class="row"><button class="btn p w" data-act="verpix">Ver meu agendamento</button></div></div>`;
   if (ui.pac) {
     const p = pacotes[ui.pac];
     h += `<div class="banner"><b>Agendando com o ${esc(p?.tipo || "pacote")}</b><br>Saldo: ${esc(saldoTxt(p || {}))}<div class="row"><button class="btn w" data-act="sairpac">Sair do modo pacote</button></div></div>
-    <h2>Escolha os itens do pacote</h2><p class="st">Se quiser, inclua adicionais (pagos no dia).</p>`;
+    <h2>Escolha os itens do pacote</h2><p class="st">Se quiser, toque em "Escolher adicional" no procedimento (adicionais são pagos no dia).</p>`;
     const pc = itensPac();
     cfg.servicos.filter(s => (p?.saldo?.[s.nome] || 0) > 0).forEach(s => { h += cartaoItem(s, (p.saldo[s.nome] || 0) - (pc[s.nome] || 0)); });
-    h += `<h3 class="cat">Adicionais e remoções</h3>` + cfg.servicos.filter(s => s.adicional).map(s => cartaoItem(s)).join("");
     return h;
   }
   h += vMeusPacotes() + `<h2>Monte sua sacolinha</h2><p class="st">Adicione um ou mais procedimentos.</p>`;
-  const cats = categorias(cfg), opcoes = ["Todos", ...FILTROS.filter(f => f === "Pacotes" ? cfg.pacotes.length : cats.includes(f)), ...cats.filter(c => !FILTROS.includes(c))];
+  const cats = categorias(cfg).filter(c => cfg.servicos.some(s => (s.cat || "Outros") === c && !s.adicional)), opcoes = ["Todos", ...FILTROS.filter(f => f === "Pacotes" ? cfg.pacotes.length : cats.includes(f)), ...cats.filter(c => !FILTROS.includes(c))];
   if (!opcoes.includes(ui.filtro)) ui.filtro = "Todos";
   h += `<div class="filtro" role="group" aria-label="Filtrar por tipo de procedimento">${opcoes.map(f => `<button data-filtro="${esc(f)}" aria-pressed="${ui.filtro === f}">${esc(f)}</button>`).join("")}</div>`;
   const ver = c => ui.filtro === "Todos" || ui.filtro === c;
   cats.filter(ver).forEach(c => {
-    const l = cfg.servicos.filter(s => (s.cat || "Outros") === c);
-    h += `<h3 class="cat">${esc(c)}</h3>${l.some(s => s.adicional) ? `<p class="st" style="margin-top:-4px">Só junto com outro procedimento.</p>` : ""}` + l.map(s => cartaoItem(s)).join("");
+    const l = cfg.servicos.filter(s => (s.cat || "Outros") === c && !s.adicional); // adicionais aparecem dentro de cada procedimento escolhido
+    h += `<h3 class="cat">${esc(c)}</h3>` + l.map(s => cartaoItem(s)).join("");
   });
   if (cfg.pacotes.length && ver("Pacotes")) h += `<h3 class="cat">Pacotes</h3><p class="st" style="margin-top:-4px">Pagamento total antecipado. Você agenda cada atendimento quando quiser, dentro da validade.</p>` +
     cfg.pacotes.map((p, i) => `<div class="item"><div><div style="font-weight:600">${esc(p.nome)}</div><div class="st"><span class="pr">${reais(p.preco)}</span> · validade de ${p.validade} dias</div></div><button class="btn p" data-comprar="${i}">Comprar</button></div>`).join("");
-  h += `<p class="note">Valores de retorno: aplicados na confirmação quando você repete o mesmo procedimento dentro do prazo. Domingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.</p>`;
+  h += `<p class="note">Adicionais e remoções: escolha dentro do procedimento, depois de adicioná-lo. Valores de retorno: aplicados na confirmação quando você repete o mesmo procedimento dentro do prazo. Domingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.</p>`;
   if (ui.servs.length && !podeSeguir()) h += `<p class="err">Adicionais e remoções precisam de um procedimento principal.</p>`;
   return h + avisoAlong();
 }
@@ -239,7 +261,8 @@ function vHorario() {
   const ks = proxDias().filter(k => inicios(k).length), r = R();
   if (!ui.dia || !ks.includes(ui.dia)) ui.dia = ks[0] || null;
   if (ui.hora && !(ui.dia && inicios(ui.dia).includes(ui.hora))) ui.hora = null; // horário deixou de valer (alguém marcou antes)
-  let h = passos(2) + `<h2>Escolha o dia e o horário</h2><p class="st">${esc(ui.servs.join(" + "))} · reservamos ${tempo(r.max)}</p>${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}`;
+  let h = passos(2) + `<h2>Escolha o dia e o horário</h2><p class="st">${esc(servTexto(FIN().servs, FIN().adics))} · reservamos ${tempo(r.max)}</p>
+  <div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent;padding:10px 14px">⏳ <b>Os horários são limitados</b> e podem ser reservados por outra cliente a qualquer momento. O horário só fica garantido para você depois que você confirmar a reserva.</div>${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}`;
   if (!ks.length) h += `<div class="empty">Não há horário livre com esse tempo nos próximos dias.${cfg.whatsapp ? `<br><a href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Fale com o studio no WhatsApp</a>` : ""}</div>`;
   else {
     const esp = diaEspecial(ui.dia, dias[ui.dia]);
@@ -277,8 +300,8 @@ function blocoPix(valor, txid) {
   <div class="row"><button class="btn w" data-act="copiar">Copiar código Pix</button></div><p class="note" id="cn">No app do banco: Pix → Pix copia e cola.</p>`;
 }
 const confirmadoBox = r => `<div class="box ok-box"><h3>Agendamento confirmado!</h3><p>A Carol aprovou seu horário. Até lá!</p></div>
-  <div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)}${cfg.endereco ? `<br>${esc(cfg.endereco)}` : ""}
-  ${(() => { const ev = { titulo: "Unhas — " + cfg.nome, dia: r.dia, ini: r.hora, fim: fromM(Math.min(toM(r.hora) + (r.dur || 60), 1439)), detalhes: r.servs.join(" + "), local: cfg.endereco, alarme: 120 };
+  <div class="box"><b>${esc(r.serv || r.servs.join(" + "))}</b><br>${quando(r)}${cfg.endereco ? `<br>${esc(cfg.endereco)}` : ""}
+  ${(() => { const ev = { titulo: "Unhas — " + cfg.nome, dia: r.dia, ini: r.hora, fim: fromM(Math.min(toM(r.hora) + (r.dur || 60), 1439)), detalhes: r.serv || r.servs.join(" + "), local: cfg.endereco, alarme: 120 };
     return `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda(ev))}">Google Agenda</a><a class="btn w" href="${esc(linkIcs(ev))}" download="horario-unhas-${r.dia}.ics">Outra agenda (iPhone…)</a></div>`; })()}</div>
   ${cfg.orientacoes ? `<div class="box"><h3>Orientações para o seu atendimento</h3><div class="ori">${negrito(cfg.orientacoes)}</div></div>` : ""}`;
 
@@ -296,8 +319,8 @@ function acompanhar() {
 const restaMs = () => feita.criadoMs + prazoMin(cfg) * 60e3 - Date.now();
 const mmss = m => { const s = Math.max(0, Math.floor(m / 1000)); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); };
 function vPagamento() {
-  const r = feita, motivoFotos = r.pac ? "" : [temAlong(r.servs) && "alongamento", r.fotoD && "manchas ou fungos"].filter(Boolean).join(" e "), resumoBox = `<div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)} · ${r.pac ? "pelo pacote" : "total " + reais(r.total)}</div>`;
-  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.${motivoFotos ? `\nTambém vou enviar as fotos das minhas unhas para a análise (${motivoFotos}).` : ""}`)}` : "";
+  const r = feita, motivoFotos = r.pac ? "" : [temAlong(r.servs) && "alongamento", r.fotoD && "manchas ou fungos"].filter(Boolean).join(" e "), resumoBox = `<div class="box"><b>${esc(r.serv || r.servs.join(" + "))}</b><br>${quando(r)} · ${r.pac ? "pelo pacote" : "total " + reais(r.total)}</div>`;
+  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.serv || r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.${motivoFotos ? `\nTambém vou enviar as fotos das minhas unhas para a análise (${motivoFotos}).` : ""}`)}` : "";
   const fotos = !r.pac && (r.fotoD || temAlong(r.servs)) ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>📸 Fotos das unhas (${motivoFotos})</b><br>${r.fotoD
     ? `Como você marcou manchas, fungos ou outro problema na unha, envie no WhatsApp do studio, junto com o comprovante do sinal, <b>fotos das suas unhas</b> (de perto, com boa luz, de cima e de lado). A Carol avalia antes de aprovar o horário. Se não for possível fazer o atendimento, o valor do sinal será estornado.`
     : `Se é sua primeira vez fazendo alongamento no studio, ${FOTOS_TXT}`} No WhatsApp, toque no 📎 ou na câmera para anexar as fotos.</div>` : "";
@@ -376,7 +399,7 @@ async function reservar() {
   try {
     const b = writeBatch(db), rref = doc(collection(db, "reservas"));
     blocosDe(ui.hora, r.max).forEach(t => b.set(doc(db, "ocupados", idHorario(ui.dia, t)), pac ? { dia: ui.dia, hora: t, ini: ui.hora, st: "pago", pac, criado: serverTimestamp() } : { dia: ui.dia, hora: t, ini: ui.hora, st: "pendente", criado: serverTimestamp() }));
-    const dados = { dia: ui.dia, hora: ui.hora, nome: ui.nome, fone: ui.fone, cid: idCliente(ui.fone, ui.nome), servs: ui.servs, serv: ui.servs.join(" + "),
+    const dados = { dia: ui.dia, hora: ui.hora, nome: ui.nome, fone: ui.fone, cid: idCliente(ui.fone, ui.nome), servs: FIN().servs, serv: servTexto(FIN().servs, FIN().adics), ...(Object.keys(FIN().adics).length ? { adics: FIN().adics } : {}),
       dur: r.max, total: v.soma, acrescimo: v.acr, status: "pendente", criado: serverTimestamp() };
     if (pac) Object.assign(dados, { pacote: pac, itensPac: ip, pago: true });
     if (conta) dados.uid = conta.uid;
@@ -384,12 +407,12 @@ async function reservar() {
     b.set(rref, dados);
     try { await b.commit(); }
     catch (e) { // regras antigas (sem o campo ficha): reserva mesmo assim, para não perder o horário
-      if (!fx || e.code !== "permission-denied") throw e;
-      console.warn("ficha não aceita pelas regras; reservando sem ela", e); delete dados.ficha;
+      if ((!fx && !dados.adics) || e.code !== "permission-denied") throw e;
+      console.warn("ficha/adicionais não aceitos pelas regras; reservando sem eles", e); delete dados.ficha; delete dados.adics;
       const b2 = writeBatch(db); blocosDe(ui.hora, r.max).forEach(t => b2.set(doc(db, "ocupados", idHorario(ui.dia, t)), { dia: ui.dia, hora: t, ini: ui.hora, st: "pendente", criado: serverTimestamp() })); b2.set(rref, dados); await b2.commit();
     }
-    feita = { fotoD: !pac && tipoMarcado("d"), rid: rref.id, dia: ui.dia, hora: ui.hora, dur: r.max, servs: ui.servs, nome: ui.nome, total: v.total, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
-    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.servs = []; ui.pac = null; ls.set("sacolinha", []); estado = feita.pago ? "pago" : "pendente"; acompanhar();
+    feita = { fotoD: !pac && tipoMarcado("d"), rid: rref.id, dia: ui.dia, hora: ui.hora, dur: r.max, servs: dados.servs, serv: dados.serv, nome: ui.nome, total: v.total, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
+    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.servs = []; ui.adics = {}; ui.pac = null; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
     ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);
   } catch (e) {
     console.error(e);
@@ -415,19 +438,25 @@ async function jaPaguei() {
 document.addEventListener("click", async ev => {
   const b = ev.target.closest("button"); if (!b) return;
   const d = b.dataset;
-  if (d.serv) { const n = d.serv; ui.servs = ui.servs.includes(n) ? ui.servs.filter(x => x !== n) : [...ui.servs, n]; ui.hora = null; if (!ui.pac) ls.set("sacolinha", ui.servs); return render(); }
+  if (d.serv) { const n = d.serv; ui.servs = ui.servs.includes(n) ? ui.servs.filter(x => x !== n) : [...ui.servs, n];
+    if (!ui.servs.includes(n)) { delete ui.adics[n]; Object.keys(ui.adics).forEach(a => { ui.adics[a] = (ui.adics[a] || []).filter(p => p !== n); if (!ui.adics[a].length) { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } }); if (ui.abrirAd === n) ui.abrirAd = null; }
+    ui.hora = null; salvaSacola(); return render(); }
+  if (d.abrirad) { ui.abrirAd = ui.abrirAd === d.abrirad ? null : d.abrirad; return render(); }
+  if (d.adalvo) { const a = d.adalvo, p = d.alvo, l = (ui.adics[a] || []).filter(x => principais().includes(x)), novo = l.includes(p) ? l.filter(x => x !== p) : [...l, p];
+    if (novo.length) { ui.adics[a] = novo; if (!ui.servs.includes(a)) ui.servs = [...ui.servs, a]; } else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); }
+    ui.hora = null; salvaSacola(); return render(); }
   if (d.dia) { ui.dia = d.dia; ui.hora = null; return render(); }
   if (d.filtro) { ui.filtro = d.filtro; render(); return document.querySelector(".filtro")?.scrollIntoView({ block: "start", behavior: "smooth" }); }
   if (d.hora) { ui.hora = d.hora; ui.erro = ""; return render(); }
   if (d.comprar) { ui.compra = { idx: +d.comprar }; ui.erro = ""; render(); return scrollTo(0, 0); }
   if (d.verpac) { const p = pacotes[d.verpac]; const pk = cfg.pacotes.find(x => x.nome === p.tipo); ui.compra = { cod: d.verpac, tipo: p.tipo, valor: p.valor, validade: p.validadeDias || pk?.validade, nome: p.nome }; render(); return scrollTo(0, 0); }
-  if (d.usarpac) { ui.compra = null; ui.pac = d.usarpac; ui.servs = []; ui.passo = 1; ui.nome = pacotes[d.usarpac]?.nome || ui.nome; ui.fone = pacotes[d.usarpac]?.fone || ui.fone; render(); return scrollTo(0, 0); }
+  if (d.usarpac) { ui.compra = null; ui.pac = d.usarpac; ui.servs = []; ui.adics = {}; ui.passo = 1; ui.nome = pacotes[d.usarpac]?.nome || ui.nome; ui.fone = pacotes[d.usarpac]?.fone || ui.fone; render(); return scrollTo(0, 0); }
   const a = d.act;
   if (a === "ir1") { ui.passo = 1; render(); scrollTo(0, 0); }
   if (a === "ir2" && podeSeguir()) { ui.passo = 2; ui.erro = ""; render(); scrollTo(0, 0); }
   if (a === "ir3") { ui.passo = 3; ui.erro = ""; render(); scrollTo(0, 0); }
   if (a === "verpix") { acompanhar(); ui.passo = 4; render(); }
-  if (a === "sairpac") { ui.pac = null; ui.servs = ls.get("sacolinha", []); render(); }
+  if (a === "sairpac") { ui.pac = null; ui.servs = ls.get("sacolinha", []); ui.adics = ls.get("sacolinha-adics", {}); render(); }
   if (a === "fimcompra") { ui.compra = null; ui.erro = ""; render(); }
   if (a === "paguei") jaPaguei();
   if (a === "pagueipac") { ui.enviando = true; render(); try { const c = ui.compra.cod; await updateDoc(doc(db, "pacotes", c), { pago: true, pagoEm: serverTimestamp() }); } catch (e) { console.error(e); ui.erro = "Não foi possível registrar. Envie o comprovante pelo WhatsApp."; } ui.enviando = false; render(); }
