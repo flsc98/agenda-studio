@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.13";
+import { firebaseConfig } from "./firebase-config.js?v=5.14";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -78,7 +78,7 @@ export const CFG_PADRAO = {
     { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true },
     { cat: ADIC, nome: "Remoção de alongamento feito por outra profissional", preco: 30, min: 30, max: 30, adicional: true },
     { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true },
-    { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true, semCat: [GEL] }
+    { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true }
   ],
   // pacotes: pagos à vista; o saldo vale por "validade" dias a partir da aprovação do pagamento
   pacotes: [
@@ -110,8 +110,8 @@ export function normalizaCfg(c) {
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
   // 06/12/2026: "Remoção de esmaltação em gel feita por outra profissional" virou "Remoção de esmaltação em gel"
-  // (cobrada sempre, menos quando a cliente continua na esmaltação em gel: aí nem aparece)
-  cfg.servicos = cfg.servicos.map(x => x.nome === REM_GEL_V1 ? { ...x, nome: REM_GEL, semCat: x.semCat || [GEL] } : x);
+  // (cobrada sempre; só não cobra quando vai fazer gel de novo E o último gel foi feito no studio)
+  cfg.servicos = cfg.servicos.map(x => x.nome === REM_GEL_V1 ? { ...x, nome: REM_GEL } : x);
   if (!ENCAIXES[cfg.encaixe]) cfg.encaixe = "estrito";
   if (!cfg.orientacoes || [ORIENTACOES_V1, ORIENTACOES_V2].some(t => String(cfg.orientacoes).trim() === t.trim())) cfg.orientacoes = ORIENTACOES_PADRAO;
   return cfg;
@@ -161,6 +161,11 @@ const ehAdic = (cfg, n) => !!(cfg.servicos || []).find(s => s.nome === n)?.adici
 /** Adicionais que podem ir num procedimento (semCat = categorias onde aquele adicional não é oferecido). */
 export const adicsPara = (cfg, nome) => { const p = (cfg.servicos || []).find(s => s.nome === nome), cat = p?.cat || "Outros";
   return (cfg.servicos || []).filter(a => a.adicional && !(a.semCat || []).includes(cat)); };
+/** Observação de um adicional dentro de um procedimento (aparece no botão). */
+export const notaAdic = (cfg, adNome, procNome) => {
+  const cat = (cfg.servicos || []).find(s => s.nome === procNome)?.cat;
+  return adNome === REM_GEL && cat === GEL ? "só se o último gel foi feito em outro lugar" : "";
+};
 /** Procedimentos onde o adicional n vai (sem escolha: o primeiro procedimento principal). */
 export function alvosAdic(cfg, nomes = [], adics = {}, n) {
   const princ = nomes.filter(x => !ehAdic(cfg, x)), l = (adics?.[n] || []).filter(p => princ.includes(p));

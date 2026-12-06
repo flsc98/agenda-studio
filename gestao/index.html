@@ -45,9 +45,9 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 <script type="module">
 import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
+import { notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.13";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.14";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
@@ -1275,7 +1275,7 @@ function lerServsAdmin(f) {
   if (w && w.dataset.k !== princ.join("|")) { w.dataset.k = princ.join("|");
     const blocos = princ.map(p => ({ p, ads: adicsPara(cfg, p) })).filter(x => x.ads.length);
     w.innerHTML = blocos.length ? `<div class="box" style="margin:12px 0 0;padding:10px 12px"><b>✚ Adicionais</b> <span class="st">(dentro de cada procedimento)</span>
-      ${blocos.map(({ p, ads }) => `<div style="margin-top:8px"><div class="st">${esc(p)}</div><div class="pills">${ads.map(a => `<button type="button" data-aalvo="${esc(a.nome)}" data-alvo="${esc(p)}" aria-pressed="${(limpo[a.nome] || []).includes(p)}">${esc(a.nome)} · ${reais(a.preco)}</button>`).join("")}</div></div>`).join("")}</div>` : ""; }
+      ${blocos.map(({ p, ads }) => `<div style="margin-top:8px"><div class="st">${esc(p)}</div><div class="pills">${ads.map(a => `<button type="button" data-aalvo="${esc(a.nome)}" data-alvo="${esc(p)}" aria-pressed="${(limpo[a.nome] || []).includes(p)}">${esc(a.nome)} · ${reais(a.preco)}${notaAdic(cfg, a.nome, p) ? ` <small>(${esc(notaAdic(cfg, a.nome, p))})</small>` : ""}</button>`).join("")}</div></div>`).join("")}</div>` : ""; }
   return servsComAdics(cfg, [...princ, ...Object.keys(limpo)], limpo);
 }
 function atualizarAgendar() {

@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara } from "../comum.js?v=5.13";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic } from "../comum.js?v=5.14";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -216,7 +216,8 @@ function vAdicsDe(s) {
   const ads = adicsPara(cfg, s.nome); if (!ads.length) return "";
   const meus = ads.filter(a => temAd(a.nome, s.nome)), aberto = ui.abrirAd === s.nome;
   return `<div style="grid-column:1/-1">${meus.length ? `<div class="st" style="margin-bottom:4px">✚ ${meus.map(a => `${esc(a.nome)} (${reais(a.preco)})`).join(" · ")}</div>` : ""}
-  ${aberto ? `<div class="pills" style="margin:6px 0">${ads.map(a => `<button type="button" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${temAd(a.nome, s.nome)}">${esc(a.nome)} · ${reais(a.preco)}</button>`).join("")}</div>` : ""}
+  ${aberto ? `<div class="pills" style="margin:6px 0">${ads.map(a => `<button type="button" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${temAd(a.nome, s.nome)}">${esc(a.nome)} · ${reais(a.preco)}${notaAdic(cfg, a.nome, s.nome) ? `<br><small style="font-weight:500">(${esc(notaAdic(cfg, a.nome, s.nome))})</small>` : ""}</button>`).join("")}</div>
+  ${ads.some(a => notaAdic(cfg, a.nome, s.nome)) ? `<p class="st" style="margin:0 0 6px">Remoção de gel: se a sua última esmaltação em gel foi feita aqui no studio e você vai fazer gel de novo, a remoção não é cobrada (não precisa marcar).</p>` : ""}` : ""}
   <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">${aberto ? "Pronto" : meus.length ? "✚ Mudar adicionais" : "✚ Escolher adicional"}</button></div>`;
 }
 function vMeusPacotes() {
