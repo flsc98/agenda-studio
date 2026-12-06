@@ -337,8 +337,22 @@ function eventoCarol(r) {
 }
 const linkAgendaCarol = r => linkAgenda(eventoCarol(r));
 const icsCarol = r => linkIcs({ ...eventoCarol(r), alarme: 60 });
+/** Grava na hora o link do agendamento (agend/{código}) que vai na mensagem, sem esperar a sincronização
+ * (no iPhone o app pode ser pausado antes, quando a Carol abre o WhatsApp). Devolve false se o Firebase recusar. */
+async function garantirAgend(r) {
+  if (!r?.id || excluidas.has(r.cid)) return true;
+  const ag = agCod(r);
+  if (agends[ag] && r.ag) return true;
+  try {
+    if (!agends[ag]) await setDoc(doc(db, "agend", ag), { ...montarAgend(r), atualizado: serverTimestamp() });
+    if (!r.ag) await updateDoc(doc(db, "reservas", r.id), { ag });
+    return true;
+  } catch (e) { console.warn("link do agendamento:", e); return false; }
+}
 function vComprovante(r) {
+  setTimeout(() => garantirAgend(r).then(ok => { const el = document.getElementById("agerr"); if (el && !ok) el.hidden = false; }), 0);
   return `<h3>Agendamento aprovado</h3><p class="st">${esc(r.nome)} · ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}</p>
+  <p class="err" id="agerr" hidden>O link do agendamento não foi criado (o Firebase recusou). Confira se as regras do Firebase estão publicadas (passo a passo no LEIAME) e abra esta tela de novo antes de enviar.</p>
   <div class="row"><a class="btn ok w" ${r.fone ? `href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoComprovante(r))}"` : ""} target="_blank" rel="noopener">Enviar mensagem de agendamento</a></div>
   <div class="row"><a class="btn p w" href="${esc(linkAgendaCarol(r))}" target="_blank" rel="noopener">📅 Pôr na minha agenda (Google)</a></div>
   <div class="row"><a class="btn w" href="${esc(icsCarol(r))}" download="atendimento-${esc(String(r.nome).trim().split(" ")[0].toLowerCase())}-${r.dia}.ics">📅 Pôr na minha agenda (iPhone, Outlook…)</a></div>
