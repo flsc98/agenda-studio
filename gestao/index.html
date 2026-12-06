@@ -47,7 +47,7 @@ import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, 
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.8";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.9";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
@@ -604,19 +604,29 @@ function vAvisos() {
   if (!ab.length && !es.length && !cp.length) return window.Notification && Notification.permission === "default" ? `<div class="row" style="margin-top:0;margin-bottom:12px"><button class="btn w" data-act="notif">Ativar aviso de novos pedidos</button></div>` : "";
   return ab.map(r => `<div class="ped" style="background:${r.pago ? "var(--okbg)" : "var(--warnbg)"};border-color:transparent">
     <b>${r.pacote ? "Agendamento pelo pacote" : r.pago ? "Cliente informou que pagou o sinal" : "Novo pedido · aguardando pagamento"}</b><br>
-    ${esc(r.nome)} · ${esc(r.serv)}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${reais(totalDe(r))}
+    ${esc(r.nome)} · ${esc(r.serv)}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${reais(totalDe(r))}${fichaChip(r)}
     <div class="st">${r.pacote ? `Usa saldo do pacote: ${esc(Object.entries(r.itensPac || {}).map(([k, n]) => n + "x " + k).join(", "))}.` : r.pago ? `Confira no banco se caiu o Pix de ${reais(cfg.sinal)}.` : `Prazo para pagar: <b class="cd" data-criado="${ms(r.criado)}">${mmss(restaMs(r.criado, cfg))}</b>`}</div>
     <div class="row"><button class="btn ok w" data-conf="${r.id}">Aprovar</button><button class="btn d w" data-canc="${r.id}">Recusar</button>${r.fone ? `<a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div></div>`).join("")
   + cartCompra + es.map(r => `<div class="ped" style="border:2px solid var(--acc)"><b>Estorno a fazer</b><br>Devolver ${reais(r.ehPac ? r.valor : cfg.sinal)} para <b>${esc(r.nome)}</b> (${esc(r.fone)}) · ${r.ehPac ? esc(r.tipo) : `pedido de ${dm(r.dia)} às ${r.hora}`}
     <div class="st">No app do banco: extrato → Pix recebido de ${esc(String(r.nome).split(" ")[0])} → “Devolver”.</div>
     <div class="row"><button class="btn w" data-estorno="${r.ehPac ? r.cod : r.id}" data-pac="${r.ehPac ? 1 : ""}">Estorno feito</button></div></div>`).join("");
 }
+/* ---------- ficha da cliente nova (respondida na página de agendamento; fica gravada na reserva) ---------- */
+const fichaAlerta = f => (f.avisos || []).length > 0;
+const fichaChip = r => r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "";
+function vFichaBox(r, titulo = "📝 Ficha da cliente nova") {
+  const f = r.ficha; if (!f) return "";
+  return `<div class="box" style="${fichaAlerta(f) ? "background:var(--warnbg);border-color:transparent" : ""}"><b>${titulo}</b> <span class="st">· respondida em ${dma(dataDe(r.criado))}</span>
+  <div style="margin-top:6px">${(f.marcadas || []).map(m => `• ${esc(m)}`).join("<br>") || "—"}</div>${f.obs ? `<div style="margin-top:6px"><span class="st">Ela escreveu:</span> ${esc(f.obs)}</div>` : ""}
+  ${(f.avisos || []).length ? `<div class="st" style="margin-top:8px">Avisos mostrados: ${(f.avisos).map(esc).join(" ")}</div><div style="margin-top:6px">${f.aceite ? `✅ Marcou: “${esc(f.aceite)}”` : "⚠️ Sem aceite registrado"}</div>` : ""}</div>`;
+}
+const ultimaFicha = cid => histDe(cid).filter(r => r.ficha).sort((a, b) => ms(b.criado) - ms(a.criado))[0];
 function cartaoPedido(r) {
   const meu = dona(r), venc = meu && !r.pago && restaMs(r.criado, cfg) <= 0;
   const perdeu = !meu && blocosDe(r.hora, r.dur).some(t => { const o = ocupDoc[idHorario(r.dia, t)]; return o && !vencido(o, cfg) && !(o.ini === r.hora && ms(o.criado) === ms(r.criado)); });
   const wa = `https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(`Oi, ${String(r.nome).split(" ")[0]}! Recebi seu pedido para ${DL[parse(r.dia).getDay()].toLowerCase()}, ${dm(r.dia)} às ${r.hora}.`)}`;
   return `<div class="ped"><b>${esc(r.nome)}</b> · ${esc(r.serv)}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${esc(r.fone)}
-  <div class="st">${linhaValores(r)}</div>
+  <div class="st">${linhaValores(r)}</div>${fichaChip(r)}
   <div class="st">${perdeu ? "Prazo vencido — outro atendimento pegou o horário" : !meu || venc ? `Não pagou em ${prazoMin(cfg)} min — o horário voltou a ficar livre` : r.pago ? "Cliente informou que pagou — confira no banco" : "Aguardando pagamento"}</div>
   <div class="row">${perdeu ? "" : `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>`}<button class="btn d w" data-canc="${r.id}">${perdeu || venc ? "Descartar" : "Recusar"}</button><a class="btn w" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a></div></div>`;
 }
@@ -718,6 +728,7 @@ function vFicha(cid) {
   <p style="margin:4px 0 0">${semVir(s)}</p>
   <div class="chips" style="margin:8px 0 14px">${f ? `<span class="chip">${f.ic} cliente ${f.nome.toLowerCase()}${f.media ? ` · a cada ~${f.media} dias` : ""}</span>` : ""}<span class="chip">${s.at.length} atendimento${s.at.length === 1 ? "" : "s"}</span><span class="chip">gastou ${reais(s.gasto)}</span>${s.faltas ? `<span class="chip">${s.faltas} falta${s.faltas > 1 ? "s" : ""}</span>` : ""}${s.desde ? `<span class="chip">cliente desde ${dma(s.desde)}</span>` : ""}${s.ultimo ? `<span class="chip">último ${dma(s.ultimo)}</span>` : ""}</div>
   ${retornos.length ? `<div class="box" style="background:var(--okbg);border-color:transparent"><b>Valor de retorno:</b><br>${retornos.map(esc).join("<br>")}</div>` : ""}
+  ${(() => { const rf = ultimaFicha(cid); return rf ? vFichaBox(rf, "📝 Ficha das unhas") : ""; })()}
   ${pc.map(p => `<div class="box"><b>${esc(p.tipo)}</b> · ${p.status === "ativo" ? (pacAtivo(p) ? `válido até ${dm(dataDe(p.validade))}` : "vencido") : "aguardando aprovação"}<br>Saldo: ${esc(saldoTxt(p))}
     <div class="row">${p.status === "ativo" ? `<button class="btn w" data-msgpac="${p.cod}">Reenviar link do pacote</button>` : ""}<button class="btn d w" data-apagpac="${p.cod}">Apagar pacote</button></div></div>`).join("")}
   ${precisaSaudade(s) ? `<div class="box" style="border-color:var(--acc)"><b>Está há ${diasEntre(s.ultimo, hoje())} dias sem vir.</b> ${saudadeEnviada(cid, s) ? `<span class="st">· mensagem enviada em ${dma(saudadeEnviada(cid, s))}</span>` : ""}
@@ -1197,7 +1208,7 @@ function abrirReserva(id) {
   const r = reservas.find(x => x.id === id); if (!r) return;
   const v = valores(r), passou = r.dia < hoje() || (r.dia === hoje() && toM(r.hora) < new Date().getHours() * 60 + new Date().getMinutes());
   abrirSheet(`<h3>${esc(r.nome)}</h3><p class="st">${DL[parse(r.dia).getDay()]}, ${dma(r.dia)} · ${r.hora}–${fimDe(r)} · ${statusLbl(r)}</p>
-  <div class="box"><b>${esc(r.serv)}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}</div>
+  <div class="box"><b>${esc(r.serv)}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}</div>${vFichaBox(r)}
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(i.nome)}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
   ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : "Falta receber"}</b></span><b>${reais(v.falta)}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>` : ""}</div>
