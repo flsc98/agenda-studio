@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.8";
+import { firebaseConfig } from "./firebase-config.js?v=5.9";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -334,6 +334,25 @@ export function linkIcs({ titulo, dia, ini, fim, detalhes = "", local = "", alar
     "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + tx(titulo), "TRIGGER:-PT" + Math.max(0, +alarme || 0) + "M", "END:VALARM", "END:VEVENT", "END:VCALENDAR"];
   return "data:text/calendar;charset=utf-8," + encodeURIComponent(linhas.map(dobra).join("\r\n"));
 }
+/* iPhone/iPad: o Safari ignora link "download" de arquivo de agenda (nada acontece). Lá o arquivo é aberto direto
+ * (o iPhone mostra "Adicionar ao Calendário"). No app instalado na tela de início o iPhone pode não abrir: mostra o que fazer. */
+const ehIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+if (typeof document !== "undefined") document.addEventListener("click", ev => {
+  const a = ev.target.closest?.('a[href^="data:text/calendar"]'); if (!a || !ehIOS()) return;
+  ev.preventDefault();
+  const txt = decodeURIComponent(a.getAttribute("href").split(",").slice(1).join(","));
+  const url = URL.createObjectURL(new Blob([txt], { type: "text/calendar;charset=utf-8" }));
+  const instalado = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  if (instalado) window.open(url, "_blank"); else location.href = url;
+  setTimeout(() => {
+    if (document.hidden || document.getElementById("ics-ajuda")) return;
+    const d = document.createElement("div"); d.id = "ics-ajuda"; d.setAttribute("role", "alert");
+    d.style.cssText = "position:fixed;left:12px;right:12px;bottom:16px;z-index:99;background:var(--card,#fff);color:var(--ink,#222);border:1px solid var(--line,#ddd);border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgb(0 0 0/.2);font-size:14px";
+    d.innerHTML = `<b>O calendário não abriu?</b><br>${instalado ? "No app instalado, o iPhone às vezes não abre a agenda. Abra esta página no <b>Safari</b> e toque de novo, ou use o botão <b>Google Agenda</b>." : "Use o botão <b>Google Agenda</b>, ou confira se o Safari pediu para \"Adicionar\" o evento."}<div style="text-align:right;margin-top:6px"><button type="button" style="border:0;background:none;color:inherit;font-weight:700;font-size:14px;padding:6px" onclick="this.closest('#ics-ajuda').remove()">Fechar</button></div>`;
+    document.body.appendChild(d); setTimeout(() => d.remove(), 15000);
+  }, 2500);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+});
 /** Texto com *negrito* do WhatsApp → HTML (para mostrar as orientações nas páginas). */
 export const negrito = t => esc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
 /** Link do WhatsApp (api.whatsapp.com: o wa.me estraga os emojis no WhatsApp do computador). */
