@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.15";
+import { firebaseConfig } from "./firebase-config.js?v=5.16";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -135,6 +135,9 @@ export const dma = k => dm(k) + "/" + k.slice(2, 4);
 export const reais = v => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
 export const soDigitos = s => String(s || "").replace(/\D/g, "");
 export const foneWa = s => { const d = soDigitos(s); return d.length === 10 || d.length === 11 ? "55" + d : d; };
+/** Telefone no formato (47) 92001-4431, aceitando +55, espaços, traços e o jeito que o WhatsApp copia; se não reconhecer, deixa como veio. */
+export const fmtFone = s => { const d = soDigitos(s).replace(/^55(?=\d{10,11}$)/, "").replace(/^0(?=\d{10,11}$)/, "");
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(s || "").trim(); };
 /** Identificador da cliente = telefone só com números (sem o 55). */
 export const idCliente = (fone, nome = "") => {
   const d = soDigitos(fone).replace(/^55(?=\d{10,11}$)/, "");

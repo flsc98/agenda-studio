@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora } from "../comum.js?v=5.15";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora } from "../comum.js?v=5.16";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -376,7 +376,7 @@ function vCompra() {
   <div class="row"><button type="button" class="btn w" data-act="fimcompra">Voltar</button><button class="btn p w" ${ui.enviando ? "disabled" : ""}>Comprar e pagar</button></div></form>`;
 }
 async function comprarPacote(ev) {
-  const nome = document.getElementById("pnome").value.trim(), fone = document.getElementById("pfone").value.trim(), pk = cfg.pacotes[ui.compra.idx];
+  const nome = document.getElementById("pnome").value.trim(), fone = fmtFone(document.getElementById("pfone").value.trim()), pk = cfg.pacotes[ui.compra.idx];
   if (soDigitos(fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
   ui.nome = nome; ui.fone = fone; ui.erro = ""; ui.enviando = true; render();
   try {
@@ -391,7 +391,7 @@ async function comprarPacote(ev) {
 
 /* ---------- reservar ---------- */
 async function reservar() {
-  ui.nome = document.getElementById("nome").value.trim(); ui.fone = document.getElementById("fone").value.trim();
+  ui.nome = document.getElementById("nome").value.trim(); ui.fone = fmtFone(document.getElementById("fone").value.trim());
   if (soDigitos(ui.fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
   if (!ui.pac) { lerFicha(); const ef = erroFicha(); if (ef) { ui.erro = ef; render(); return document.getElementById("ficha")?.scrollIntoView({ block: "start" }); } }
   ui.erro = ""; ui.enviando = true; render();
@@ -471,7 +471,8 @@ document.addEventListener("click", async ev => {
     catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById("pixc")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); n.textContent = "Código selecionado — toque em Copiar."; }
   }
 });
-app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) lerFicha(ev.target); });
+app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) lerFicha(ev.target);
+  if ((ev.target.id === "fone" || ev.target.id === "pfone") && ev.target.value) ev.target.value = fmtFone(ev.target.value); }); // WhatsApp no formato (47) 92001-4431
 app.addEventListener("input", ev => { if (ev.target.id === "fobs") lerFicha(); });
 app.addEventListener("submit", ev => { ev.preventDefault(); if (ev.target.id === "fp") comprarPacote(); else reservar(); });
 

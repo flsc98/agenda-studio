@@ -45,9 +45,9 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 <script type="module">
 import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { acrescimoHora, faixaHora, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
+import { fmtFone, acrescimoHora, faixaHora, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.15";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.16";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
@@ -77,7 +77,7 @@ function ouvir() {
     avisarNovos(); pronto("reservas"); render();
   }, falha));
   pararOuvir.push(onSnapshot(collection(db, "pacotes"), s => { pacs = []; s.forEach(d => pacs.push({ cod: d.id, ...d.data(op) })); avisarNovos(); pronto("pacotes"); render(); }, falha));
-  pararOuvir.push(onSnapshot(collection(db, "clientes"), s => { clientes = {}; s.forEach(d => clientes[d.id] = { id: d.id, ...d.data() }); pronto("clientes"); render(); }, falha));
+  pararOuvir.push(onSnapshot(collection(db, "clientes"), s => { clientes = {}; s.forEach(d => clientes[d.id] = { id: d.id, ...d.data() }); pronto("clientes"); padronizarFones(); render(); }, falha));
   // área da cliente: se as regras novas ainda não foram publicadas, só desliga a sincronização
   const semRegras = e => { console.warn("área da cliente:", e); semAreas = true; };
   pararOuvir.push(onSnapshot(collection(db, "areas"), s => { areas = {}; s.forEach(d => areas[d.id] = d.data()); pronto("areas"); }, semRegras));
@@ -141,14 +141,20 @@ const pendentes = () => reservas.filter(r => r.status === "pendente" && r.dia >=
 function listaClientes() {
   const m = { ...clientes };
   reservas.forEach(r => { if (!m[r.cid]) m[r.cid] = { id: r.cid, nome: r.nome, fone: r.fone, semCadastro: true }; });
+  Object.keys(m).forEach(k => { if (m[k].fone) m[k] = { ...m[k], fone: fmtFone(m[k].fone) }; });
   return Object.values(m).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
 }
 const statusLbl = r => r.status === "confirmado" && r.pacote ? (r.dia < hoje() ? "Atendida (pacote)" : "Agendada (pacote)") : statusLbl0(r);
 const statusLbl0 = r => r.status === "confirmado" ? (r.dia < hoje() ? "Atendida" : "Agendada") : r.status === "pendente" ? (r.pago ? "Pagou, conferir" : "Aguardando sinal") : r.status === "faltou" ? "Faltou" : r.status === "recusado" ? "Recusada" : "Cancelada";
 const clienteDoc = (cid, nome, fone) => clientes[cid] ? { atualizado: serverTimestamp(), ...(clientes[cid].area ? {} : { area: codArea(cid) }) } : { nome, fone, area: codArea(cid), criado: serverTimestamp(), atualizado: serverTimestamp() };
-/** Telefone no formato (47) 92001-4431, aceitando +55, espaços e traços; se não reconhecer, deixa como foi digitado. */
-const fmtFone = s => { const d = soDigitos(s).replace(/^55(?=\d{10,11}$)/, "");
-  return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(s || "").trim(); };
+/** Cadastros com telefone fora do padrão (copiado do WhatsApp): grava no formato (47) 92001-4431. Roda uma vez por sessão. */
+let fonesFeitos = false;
+function padronizarFones() {
+  if (fonesFeitos || !user) return; fonesFeitos = true;
+  const l = Object.values(clientes).filter(c => c.fone && fmtFone(c.fone) !== c.fone); if (!l.length) return;
+  const b = writeBatch(db); l.slice(0, 400).forEach(c => b.update(doc(db, "clientes", c.id), { fone: fmtFone(c.fone) }));
+  b.commit().catch(e => { console.warn("padronizar telefones:", e); fonesFeitos = false; });
+}
 /* ---------- área da cliente ----------
  * areas/{código}: resumo só daquela cliente. Só abre com login Google (contas/{uid} = { cod } liga a conta à área).
  * agend/{código}: um agendamento só, para o link da mensagem de confirmação (cliente.html?ag=código), sem login.
@@ -1618,6 +1624,7 @@ document.addEventListener("input", ev => {
   if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarAgendar(); }
 });
 document.addEventListener("change", ev => {
+  if (["afo", "nf", "cfo", "rhfo", "fone"].includes(ev.target.id) && ev.target.value) { const f = fmtFone(ev.target.value); if (f !== ev.target.value) { ev.target.value = f; if (ev.target.id === "fone") { ui.fone = f; salvaUI(); } } }
   if (ev.target.id === "msglk") { const t = ev.target.value.trim();
     setDoc(doc(db, "config", "studio"), { msgLink: t === MSG_LINK_PADRAO.trim() ? "" : t }, { merge: true }).then(() => { delete ui.lkRasc; }).catch(e => console.warn(e)); }
   if (ev.target.closest("#rhf")) atualizarHist();
