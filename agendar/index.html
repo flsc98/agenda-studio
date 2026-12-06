@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.9">
+<link rel="stylesheet" href="../estilo.css?v=5.10">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/cliente-32.png">
 <link rel="apple-touch-icon" href="../icones/cliente-apple.png">
@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito } from "../comum.js?v=5.7";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito } from "../comum.js?v=5.8";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };

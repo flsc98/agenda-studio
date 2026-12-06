@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.9">
+<link rel="stylesheet" href="../estilo.css?v=5.10">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/cliente-32.png">
 <link rel="apple-touch-icon" href="../icones/cliente-apple.png">
@@ -16,6 +16,7 @@
 <meta name="apple-mobile-web-app-title" content="Agendamento">
 <script src="../tema.js?v=1"></script>
 <script src="../app.js?v=2" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 .topo{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .conta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin:6px 0 14px}
@@ -47,6 +48,9 @@ details summary{list-style:none;gap:8px}
 details summary::-webkit-details-marker{display:none}
 details summary::after{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-3px) rotate(45deg);transition:transform .2s;flex:none;margin-left:4px}
 details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
+.pagar{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:10px}
+.pagar .qr{margin:8px auto}
+.cartoes{margin:4px 0 0;padding:0;list-style:none;font-size:14px}.cartoes li{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--line)}.cartoes li:last-child{border-bottom:0}
 </style>
 </head>
 <body>
@@ -55,7 +59,7 @@ details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 <script type="module">
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito } from "../comum.js?v=5.7";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao } from "../comum.js?v=5.8";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
@@ -73,7 +77,7 @@ const guarda = (t, c) => { if (c && !provas[t].includes(c)) { provas[t] = [c, ..
 guarda("ag", qAg); guarda("pac", qPac); ls.get("meus-pacotes", []).forEach(c => valido(c) && guarda("pac", c));
 
 let cfg = { ...CFG_PADRAO }, agd = qAg ? undefined : null, conta = null, cod = null, area = undefined, pacotes = {};
-let ui = { mudar: null, todos: false, erro: "", entrando: false, verArea: !qAg, pronto: false };
+let ui = { mudar: null, pix: null, todos: false, erro: "", entrando: false, verArea: !qAg, pronto: false };
 let pararArea = null, pararPac = [];
 
 /* ---------- dados ---------- */
@@ -143,7 +147,8 @@ function cartao(a, i, nome) {
   const ativo = !passou && (a.status === "confirmado" || a.status === "pendente");
   return `<div class="at ${a.status === "confirmado" && !passou ? "conf" : ""}"><div class="q">${quando(a)} · ${esc(a.hora)}–${esc(a.fim)}</div>
   <div>${esc(a.servs.join(" + "))}</div>
-  <div class="st">${st}${a.pacote ? " · pelo pacote" : ""}${a.status === "confirmado" && !a.pacote ? ` · total ${reais(a.total)}${a.sinal ? ` · a pagar no dia <b>${reais(a.falta)}</b>` : ""}` : ""}</div>
+  <div class="st">${st}${a.pacote ? " · pelo pacote" : ""}${a.status === "confirmado" && !a.pacote ? ` · total ${reais(a.total)}${a.pagoDia ? ` · <b style="color:var(--ok)">pago ✓</b>` : a.sinal ? ` · a pagar no dia <b>${reais(a.falta)}</b>` : ""}` : ""}</div>
+  ${vPagar(a, i)}
   ${ativo ? (() => { const ev = { titulo: "Unhas — " + cfg.nome, dia: a.dia, ini: a.hora, fim: a.fim, detalhes: a.servs.join(" + "), local: cfg.endereco, alarme: 120 };
     return `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda(ev))}">📅 Google Agenda</a><a class="btn w" href="${esc(linkIcs(ev))}" download="horario-unhas-${a.dia}.ics">📅 Outra agenda</a></div>
     <div class="row" style="margin-top:6px"><button class="btn w" data-mudar="${i}" aria-expanded="${aberto}">Cancelar ou trocar</button></div>`; })() : ""}
@@ -152,11 +157,24 @@ function cartao(a, i, nome) {
     <div class="row"><a class="btn d w" target="_blank" rel="noopener" href="${esc(wa(txt + " Preciso cancelar."))}">Cancelar horário</a></div>` : `<p class="st">Fale com o studio para pedir a mudança.</p>`}` : ""}</div>`;
 }
 
+/** Pagamento no dia do atendimento: Pix (QR + copia e cola) e valores no cartão (taxa repassada). */
+function vPagar(a, i) {
+  if (a.status !== "confirmado" || a.pacote || a.pagoDia || !(a.falta > 0) || a.dia !== hoje()) return "";
+  const aberto = ui.pix === i, ops = opcoesCartao(cfg, a.falta);
+  const code = cfg.pixChave ? pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor: a.falta, txid: "AT" + a.dia.replace(/-/g, "") + a.hora.replace(":", "") }) : "";
+  return `<div class="row"><button class="btn p w" data-pix="${i}" aria-expanded="${aberto}">💠 Pagar ${reais(a.falta)} com Pix</button></div>
+  ${aberto ? `<div class="pagar">${code ? `<div class="qr" data-qr="${esc(code)}"></div><label>Pix copia e cola</label><div class="pix" id="pixc${i}">${esc(code)}</div>
+    <div class="row"><button class="btn w" data-copiar="${i}">Copiar código Pix</button></div><p class="note" style="margin-bottom:0">No app do banco: Pix → Pix copia e cola → cole o código. Depois mostre o comprovante para o studio.</p>`
+    : `<p>Peça a chave Pix ao studio.</p>`}
+    ${ops.length ? `<details style="margin-top:6px"><summary>Prefere pagar no cartão?</summary><p class="st" style="margin-top:0">No cartão, a taxa da máquina é somada ao valor. Valores aproximados (o valor exato aparece na hora do pagamento):</p><ul class="cartoes">${ops.map(o => `<li><span>${esc(o.nome)}${o.parcelas > 1 ? ` <span class="st">(${o.parcelas}x de ${reais(o.parcela)})</span>` : ""}</span><b>${reais(o.total)}</b></li>`).join("")}</ul></details>` : ""}</div>` : ""}`;
+}
+
 /* ---------- telas ---------- */
 function render() {
   if (!configurado) { app.innerHTML = `<h1>Quase pronto</h1><p>Falta a configuração do Firebase.</p>`; return; }
-  if (!ui.verArea) return vAgendamento();
-  vArea();
+  if (!ui.verArea) vAgendamento(); else vArea();
+  // QR Code do Pix (quando o pagamento está aberto)
+  document.querySelectorAll("[data-qr]").forEach(q => { if (!q.children.length && window.QRCode) new QRCode(q, { text: q.dataset.qr, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M }); });
 }
 const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo centro" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="266"></picture>`;
 function topo(titulo) { return `${LOGO}<div class="topo"><div><h1>${titulo}</h1></div><a class="btn mini" href="index.html" style="margin-top:8px">Agendar</a></div>`; }
@@ -229,6 +247,11 @@ function vArea() {
 document.addEventListener("click", async ev => {
   const b = ev.target.closest("button"); if (!b) return;
   const d = b.dataset;
+  if (d.pix !== undefined) { ui.pix = ui.pix === +d.pix ? null : +d.pix; return render(); }
+  if (d.copiar !== undefined) { const el = document.getElementById("pixc" + d.copiar); if (!el) return;
+    try { await navigator.clipboard.writeText(el.textContent); b.textContent = "Copiado! Cole no app do banco"; }
+    catch (e) { const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); b.textContent = "Código selecionado: toque em Copiar"; }
+    return; }
   if (d.mudar !== undefined) { ui.mudar = ui.mudar === +d.mudar ? null : +d.mudar; return render(); }
   if (d.act === "todos") { ui.todos = true; return render(); }
   if (d.act === "area") { ui.verArea = true; ui.mudar = null; render(); return scrollTo(0, 0); }
