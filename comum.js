@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.6";
+import { firebaseConfig } from "./firebase-config.js?v=5.7";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -93,7 +93,8 @@ export const CFG_PADRAO = {
   orientacoes: ORIENTACOES_PADRAO,
   pixChave: "+5547920014431", pixNome: "Caroline Ronchi Cardoso", pixCidade: "Itajai",
   diasVisiveis: 15,
-  encaixe: "estrito" // horários oferecidos às clientes: estrito | sobra | livre
+  encaixe: "estrito", // horários oferecidos às clientes: estrito | sobra | livre
+  passarSemana: {}, passarMin: 30 // períodos que podem passar um pouco do fim ({"1": ["12:00"]} = fim dos períodos) e quanto
 };
 /** Garante campos novos em configurações salvas por versões antigas. */
 export function normalizaCfg(c) {
@@ -188,6 +189,12 @@ export function periodosDia(cfg, dia, dd = {}) {
   return (cfg.dias || []).includes(wd) ? perSemana(cfg, wd) : [];
 }
 /** Horário especial do dia (diferente da semana), ou null. */
+/** Fins de período (em minutos) que podem passar um pouco do horário nesta data.
+ *  Data com horário próprio: dias/{dia}.passar; senão, o da semana (config.passarSemana[dia da semana]). Guarda o horário de fim ("12:00"). */
+export function finsPassar(cfg, dia, dd = {}) {
+  const l = perEspecial(dd) ? dd.passar : (cfg.passarSemana || {})[parse(dia).getDay()];
+  return new Set((Array.isArray(l) ? l : []).map(toM));
+}
 export const perEspecial = dd => Array.isArray(dd?.periodos) && dd.periodos.length ? limpaPer(dd.periodos) : dd?.ini && dd?.fim ? [dd.ini + "-" + dd.fim] : null;
 /** "09:00–12:00 e 14:00–18:00" */
 export const textoPer = l => { const t = (l || []).map(p => p.replace("-", "–")); return t.length > 1 ? t.slice(0, -1).join(", ") + " e " + t[t.length - 1] : t[0] || "fechado"; };
@@ -226,14 +233,26 @@ export function menorProc(cfg) {
  * Horários de início possíveis para um atendimento com a duração dada.
  * modo: "livre" (qualquer início onde caiba) | "estrito" (colado numa ponta do espaço livre) | "sobra" (o que sobrar antes/depois é 0 ou cabe o procedimento mais curto)
  */
-export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date(), modo = "livre") {
+export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date(), modo = "livre", minDur = 0) {
   const d = Math.max(G, Math.ceil(dur / G) * G), out = new Set(), sobra = menorProc(cfg);
+  // "Pode passar um pouco do fim" (marcado em cada período): vale se o tempo MÍNIMO cabe no espaço livre que termina no fim
+  // desse período e o que passa (até o tempo máximo) não bate em nenhum horário ocupado e fica dentro do limite (passarMin).
+  const m = minDur > 0 ? Math.max(G, Math.ceil(minDur / G) * G) : d, passa = m < d ? Math.max(G, +cfg.passarMin || 30) : 0, fins = finsPassar(cfg, dia, dd || {});
+  const ocupado = t => { const o = ocupDia?.[fromM(t)]; return !!(o && !vencido(o, cfg, agora.getTime())); };
   janelasLivres(cfg, dia, dd, ocupDia, agora).forEach(j => {
     const a = toM(j.de), b = toM(j.ate);
     for (let t = a; t + d <= b; t += G) {
       const antes = t - a, depois = b - (t + d);
       if (modo === "estrito" && antes && depois) continue;
       if (modo === "sobra" && ((antes && antes < sobra) || (depois && depois < sobra))) continue;
+      out.add(t);
+    }
+    if (passa && fins.has(b)) for (let t = a; t + m <= b; t += G) {
+      const fim = t + d, antes = t - a;
+      if (fim <= b || fim - b > passa || fim > 24 * 60) continue;
+      let livre = true; for (let x = b; x < fim; x += G) if (ocupado(x)) { livre = false; break; }
+      if (!livre) continue;
+      if (modo === "sobra" && antes && antes < sobra) continue; // termina colado no fim: só olha o que sobra antes
       out.add(t);
     }
   });
