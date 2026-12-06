@@ -99,10 +99,12 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;padding:10px 12p
 body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--bg) url(img/fundo-celular.jpg) center/cover no-repeat}
 @media (min-aspect-ratio:1/1) and (min-width:700px){body::before{background-image:url(img/fundo-computador.jpg)}}
 @media (prefers-color-scheme:dark){html:not([data-tema=claro]) body::before{background-image:url(img/fundo-escuro.jpg)}}
+@media (prefers-color-scheme:dark) and (min-aspect-ratio:1/1) and (min-width:700px){html:not([data-tema=claro]) body::before{background-image:url(img/fundo-escuro-computador.jpg)}}
 /* tema escolhido no botão ☀️/🌙 (tema.js): sem escolha, segue o celular */
 html[data-tema=claro]{color-scheme:light}
 html[data-tema=escuro]{color-scheme:dark}
 html[data-tema=escuro] body::before{background-image:url(img/fundo-escuro.jpg)}
+@media (min-aspect-ratio:1/1) and (min-width:700px){html[data-tema=escuro] body::before{background-image:url(img/fundo-escuro-computador.jpg)}}
 @supports not (color:light-dark(#000,#fff)){html[data-tema=escuro]{--bg:#2e1219;--card:#3d1a24;--ink:#f6ece6;--mut:#c9adb0;--line:#57303a;--plum:#f2d6d0;--accs:#5a2433;--ok:#7fd8ae;--okbg:#173a2a;--warn:#ffd27a;--warnbg:#3d2e0a}}
 .tema-faixa{position:relative;max-width:720px;height:0;margin:0 auto;z-index:6}
 .tema-btn{position:absolute;top:10px;right:max(4vw,14px);width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px;line-height:1;display:grid;place-items:center;padding:0;cursor:pointer;box-shadow:0 2px 8px rgb(46 18 25/.15)}
