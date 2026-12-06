@@ -54,7 +54,7 @@ let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], 
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
 if (ui.sel < hoje()) ui.sel = hoje();
-const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify(ui)); } catch (e) {} };
+const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify({ ...ui, lkRasc: undefined })); } catch (e) {} };
 const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo centro" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="266"></picture>`;
 const linkCliente = () => new URL("../agendar/", location.href).href;
 let pararOuvir = [], sheetAberta = false, pendRender = false;
@@ -261,7 +261,7 @@ function abrirCancelar(r) {
     <label class="chk enc"><input type="radio" name="cest" value="sim" ${dentro ? "checked" : ""}><span><b>Devolver o sinal</b><br><span class="st">Vai para "Estorno a fazer" até você confirmar que devolveu.</span></span></label>
     <label class="chk enc"><input type="radio" name="cest" value="nao" ${dentro ? "" : "checked"}><span><b>Não devolver</b><br><span class="st">O sinal fica com o studio e entra no Faturamento.</span></span></label>`
     : r.pacote ? `<p class="st">O saldo do pacote volta: ${esc(Object.entries(r.itensPac || {}).map(([k, n]) => n + "x " + k).join(", ") || "—")}.</p>` : `<p class="st">Não há sinal pago registrado neste horário.</p>`}
-  <p class="note">Se você criou o lembrete deste horário na sua agenda, apague o evento da véspera.</p>
+  <p class="note">Se você pôs este atendimento na sua agenda, apague o evento de lá.</p>
   <div class="row"><button class="btn p w" data-cancok="${r.id}" style="background:var(--acc);border-color:var(--acc)">Confirmar cancelamento</button><button class="btn w" data-act="close">Voltar</button></div>`);
 }
 function textoCancelamento(r, est, recusa) {
@@ -326,26 +326,25 @@ function textoComprovante(r) {
 const textoLembrete = r => [`⏰ *Lembrete do seu horário*`, ``, `Oi, ${String(r.nome).trim().split(" ")[0]}! Passando para lembrar do seu atendimento *amanhã* no ${cfg.nome}:`, ``,
   `📅 *${DL[parse(r.dia).getDay()]}, ${dm(r.dia)}* às *${r.hora}*`, `💅🏻 ${r.serv}`, ...(cfg.endereco ? [`📍 ${cfg.endereco}`] : []), ``,
   `Temos tolerância de até 10 minutos de atraso. Pode confirmar sua presença? 🤍`].join("\n");
-/** Mesmo lembrete como arquivo de agenda (.ics): iPhone, Outlook, Samsung e outras. */
-function icsLembrete(r) {
-  const wa = r.fone ? `https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoLembrete(r))}` : "";
-  return linkIcs({ titulo: `Enviar lembrete: ${r.nome} amanhã ${r.hora}`, dia: somaDias(r.dia, -1), ini: "10:00", fim: "10:15",
-    detalhes: `${r.nome} · ${r.serv}\n${DL[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}\n\nToque para enviar o lembrete no WhatsApp:\n${wa}` });
+/** O atendimento na agenda da Carol: no horário dele, com cliente, procedimentos, valores e o WhatsApp da cliente. */
+function eventoCarol(r) {
+  const v = valores(r), wa = r.fone ? `https://api.whatsapp.com/send?phone=${foneWa(r.fone)}` : "";
+  return { titulo: `💅 ${String(r.nome).trim()} · ${r.serv}`, dia: r.dia, ini: r.hora, fim: fimDe(r),
+    detalhes: [`Cliente: ${r.nome}${r.fone ? " · " + r.fone : ""}`, `Procedimentos: ${r.serv}`,
+      r.pacote ? "Pelo pacote" : `${v.fixo ? "Valor combinado" : "Total"}: ${reais(v.tot)}${v.sinal ? ` · sinal pago ${reais(v.sinal)}` : ""} · a receber ${reais(v.falta)}`,
+      ...(r.obs ? [`Obs.: ${r.obs}`] : []), ...(wa ? [``, `WhatsApp da cliente: ${wa}`] : [])].join("\n"),
+    local: cfg.endereco || "" };
 }
-/** Evento no Google Agenda da Carol, na véspera às 10h, com o lembrete pronto para enviar. */
-function linkLembrete(r) {
-  const vespera = somaDias(r.dia, -1), wa = r.fone ? `https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoLembrete(r))}` : "";
-  return linkAgenda({ titulo: `Enviar lembrete: ${r.nome} amanhã ${r.hora}`, dia: vespera, ini: "10:00", fim: "10:15",
-    detalhes: `${r.nome} · ${r.serv}\n${DL[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}\n\nToque para enviar o lembrete no WhatsApp:\n${wa}` });
-}
+const linkAgendaCarol = r => linkAgenda(eventoCarol(r));
+const icsCarol = r => linkIcs({ ...eventoCarol(r), alarme: 60 });
 function vComprovante(r) {
   return `<h3>Agendamento aprovado</h3><p class="st">${esc(r.nome)} · ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}</p>
   <div class="row"><a class="btn ok w" ${r.fone ? `href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoComprovante(r))}"` : ""} target="_blank" rel="noopener">Enviar mensagem de agendamento</a></div>
-  <div class="row"><a class="btn p w" href="${esc(linkLembrete(r))}" target="_blank" rel="noopener" data-lemb="${r.id}">Lembrete no Google Agenda</a></div>
-  <div class="row"><a class="btn w" href="${esc(icsLembrete(r))}" download="lembrete-${esc(String(r.nome).trim().split(" ")[0].toLowerCase())}-${r.dia}.ics" data-lemb="${r.id}">Lembrete em outra agenda (iPhone, Outlook…)</a></div>
+  <div class="row"><a class="btn p w" href="${esc(linkAgendaCarol(r))}" target="_blank" rel="noopener">📅 Pôr na minha agenda (Google)</a></div>
+  <div class="row"><a class="btn w" href="${esc(icsCarol(r))}" download="atendimento-${esc(String(r.nome).trim().split(" ")[0].toLowerCase())}-${r.dia}.ics">📅 Pôr na minha agenda (iPhone, Outlook…)</a></div>
   ${r.pacote && pacs.some(x => x.cod === r.pacote) ? `<div class="row"><button class="btn w" data-msgpac="${r.pacote}">Mensagem do pacote (saldo e link)</button></div>` : ""}
   <details style="margin-top:12px"><summary class="st">Ver a mensagem</summary><div class="prev">${esc(textoComprovante(r))}</div><div class="row"><button class="btn w" data-copytxt="${r.id}">Copiar mensagem</button></div></details>
-  <p class="note">O lembrete entra na sua agenda na véspera, às 10h, com o link da mensagem pronta para a cliente. "Outra agenda" baixa um arquivo que o celular abre no Calendário (iPhone), Outlook, Samsung e outros.</p>
+  <p class="note">O atendimento entra na sua agenda no horário dele, com a cliente, os procedimentos e os valores. A opção "iPhone, Outlook…" abre no Calendário do celular, com aviso 1 hora antes. O lembrete para a cliente vai pelo WhatsApp (Agenda → Lembretes de amanhã).</p>
   <div class="row"><button class="btn w" data-act="close">Fechar</button></div>`;
 }
 const faltou = r => agir(() => updateDoc(doc(db, "reservas", r.id), { status: "faltou" }), "Marcado como falta.");
@@ -1019,9 +1018,25 @@ function textoLivres() {
   return ui.msg.replace("{studio}", cfg.nome) + "\n\n" + out.join("\n\n") + precosTxt + `\n\nPara confirmar é cobrado um sinal de ${reais(cfg.sinal)}.` + ret + `\nAgende direto por aqui: ${linkCliente()}`;
 }
 const waLivres = () => `https://api.whatsapp.com/send?phone=${foneWa(ui.fone)}&text=${encodeURIComponent(textoLivres())}`;
+/* ---------- mensagem que vai junto com o link de agendamento ---------- */
+const MSG_LINK_PADRAO = `Oi! 💅🏻 Agora você pode agendar seu horário no {studio} direto pelo link:
+{link}
+
+É só escolher o procedimento, o dia e o horário que preferir. Para confirmar, é cobrado um sinal de {sinal} pelo Pix.
+
+Qualquer dúvida, é só me chamar! 🤍`;
+const msgLinkAtual = () => ui.lkRasc ?? (String(cfg.msgLink || "").trim() || MSG_LINK_PADRAO);
+const textoLink = () => { const t = msgLinkAtual().replace(/\{studio\}/g, cfg.nome).replace(/\{sinal\}/g, reais(cfg.sinal));
+  return t.includes("{link}") ? t.replace(/\{link\}/g, linkCliente()) : t.trim() + "\n" + linkCliente(); };
+const waLink = () => `https://api.whatsapp.com/send?${ui.fone ? `phone=${foneWa(ui.fone)}&` : ""}text=${encodeURIComponent(textoLink())}`;
 function vEnviar() {
   const t = textoLivres();
-  return `<div class="box"><h3>Link de agendamento das clientes</h3><div class="pix" id="lnk">${esc(linkCliente())}</div><div class="row"><button class="btn w" data-copy="lnk">Copiar link</button></div></div>
+  return `<div class="box"><h3>Link de agendamento das clientes</h3><div class="pix" id="lnk">${esc(linkCliente())}</div><div class="row"><button class="btn w" data-copy="lnk">Copiar só o link</button></div>
+  <label for="msglk">Mensagem que vai junto com o link</label><textarea id="msglk" rows="7" style="width:100%">${esc(msgLinkAtual())}</textarea>
+  <p class="st" style="margin:4px 0 0">Palavras trocadas sozinhas: {link} {studio} {sinal}. O texto fica salvo para as próximas vezes.</p>
+  <div class="st" style="margin-top:8px">Prévia:</div><div class="prev" id="lkprev">${esc(textoLink())}</div>
+  <div class="row"><a class="btn p w" id="walk" href="${esc(waLink())}" target="_blank" rel="noopener">Enviar no WhatsApp</a><button class="btn w" data-copy="lkprev">Copiar mensagem</button></div>
+  ${msgLinkAtual() !== MSG_LINK_PADRAO ? `<div class="row"><button class="btn mini w" data-act="lkpadrao">Voltar ao texto padrão</button></div>` : ""}</div>
   <div class="box"><h3>Enviar horários livres</h3>${(() => { const { de, ate } = periodoEnvio();
     return `<p class="st" style="margin-top:0">Escolha uma data, ou o primeiro e o último dia do período.</p>
   <div class="g2"><div><label for="envde">De</label><input id="envde" type="date" min="${hoje()}" value="${de}"></div><div><label for="envate">Até (opcional)</label><input id="envate" type="date" min="${de}" max="${somaDias(de, 59)}" value="${ate === de ? "" : ate}"></div></div>
@@ -1234,7 +1249,7 @@ function abrirReserva(id) {
   ${ativa(r) || r.dia >= somaDias(hoje(), -60) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-valor="${r.id}">${v.fixo ? "Alterar valor combinado" : "Alterar valor (personalizado)"}</button></div>` : ""}
   ${podeCrono(r) ? vCrono(r) : ""}
   ${r.status === "pendente" ? `<p class="st">${r.pago ? "A cliente informou que pagou o sinal. Confira no banco." : "Ainda não informou o pagamento."}</p>` : ""}
-  <div class="row">${r.status === "pendente" ? `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>` : ""}${r.status === "confirmado" && !r.historico ? `<button class="btn w" data-comp="${r.id}">Mensagem e lembrete</button>` : ""}${r.status === "confirmado" && !r.sinalPago && !r.historico ? `<button class="btn w" data-sinal="${r.id}">Marcar sinal pago</button>` : ""}${r.status === "confirmado" && passou && !r.historico ? `<button class="btn w" data-falta="${r.id}">Faltou</button>` : ""}${ativa(r) && !r.historico ? `<button class="btn d w" data-canc="${r.id}">${r.status === "pendente" ? "Recusar" : "Cancelar"}</button>` : ""}${r.estorno === "pendente" ? `<button class="btn w" data-estorno="${r.id}">Estorno feito</button>` : ""}</div>
+  <div class="row">${r.status === "pendente" ? `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>` : ""}${r.status === "confirmado" && !r.historico ? `<button class="btn w" data-comp="${r.id}">Mensagem e agenda</button>` : ""}${r.status === "confirmado" && !r.sinalPago && !r.historico ? `<button class="btn w" data-sinal="${r.id}">Marcar sinal pago</button>` : ""}${r.status === "confirmado" && passou && !r.historico ? `<button class="btn w" data-falta="${r.id}">Faltou</button>` : ""}${ativa(r) && !r.historico ? `<button class="btn d w" data-canc="${r.id}">${r.status === "pendente" ? "Recusar" : "Cancelar"}</button>` : ""}${r.estorno === "pendente" ? `<button class="btn w" data-estorno="${r.id}">Estorno feito</button>` : ""}</div>
   <div class="row"><button class="btn w" data-vercli="${esc(r.cid)}">Ver cliente</button>${r.fone ? `<a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}<button class="btn w" data-act="close">Fechar</button></div>`);
 }
 
@@ -1294,7 +1309,7 @@ document.addEventListener("click", async ev => {
   if (d.rmper !== undefined) { b.closest(".per").remove(); return; }
   if (d.rmsv) { const l = lerServs(); l.splice(+d.rmsv, 1); document.getElementById("svced").innerHTML = l.map(linhaServ).join(""); return; }
   if (d.copy) {
-    const el = document.getElementById(d.copy), txt = d.copy === "prev" ? textoLivres() : el.textContent;
+    const el = document.getElementById(d.copy), txt = d.copy === "prev" ? textoLivres() : d.copy === "lkprev" ? textoLink() : el.textContent;
     try { await navigator.clipboard.writeText(txt); b.textContent = "Copiado!"; }
     catch (e) { const rg = document.createRange(); rg.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); b.textContent = "Selecionado — toque em Copiar"; }
     return;
@@ -1330,6 +1345,7 @@ document.addEventListener("click", async ev => {
     const t = bx.querySelector('[data-act="svtoggle"]'); t.textContent = ui.svAberto ? "Recolher ▲" : "Mostrar ▼"; t.setAttribute("aria-expanded", ui.svAberto); if (!ui.svAberto) bx.scrollIntoView({ block: "start" }); }
   if (a === "fechar") agir(() => setDoc(dref, { fechado: !dias[dia]?.fechado }, { merge: true }));
   if (a === "precos") { ui.precos = !ui.precos; salvaUI(); render(); }
+  if (a === "lkpadrao") { delete ui.lkRasc; return agir(() => setDoc(doc(db, "config", "studio"), { msgLink: "" }, { merge: true }), "Texto padrão restaurado."); }
   if (a === "addsv") { const l = lerServs(); l.push({ cat: "", nome: "", preco: 0, min: 60, max: 60 }); document.getElementById("svced").innerHTML = l.map(linhaServ).join(""); }
   if (a === "addpk") { const l = lerPacs(); l.push({ nome: "", preco: 0, validade: 30, itens: {} }); document.getElementById("pked").innerHTML = l.map(linhaPac).join(""); }
   if (a === "salvapk") { const l = lerPacs().filter(p => p.nome); const nomes = new Set(cfg.servicos.map(s => s.nome)), ruim = l.flatMap(p => Object.keys(p.itens)).filter(k => !nomes.has(k));
@@ -1407,6 +1423,8 @@ document.addEventListener("input", ev => {
   if (id === "msg" || id === "fone") { ui[id] = ev.target.value; salvaUI();
     const p = document.getElementById("prev"); if (p) p.textContent = textoLivres(); const w = document.getElementById("wa"); if (w) w.href = waLivres(); }
   if (ev.target.closest("#cef")) cronoPrevia();
+  if (id === "msglk") { ui.lkRasc = ev.target.value; const p = document.getElementById("lkprev"); if (p) p.textContent = textoLink(); const w = document.getElementById("walk"); if (w) w.href = waLink(); }
+  if (id === "fone") { const w = document.getElementById("walk"); if (w) w.href = waLink(); }
   if (ev.target.dataset.vi != null && ev.target.closest("#avit")) atualizarAgendar();
   if (ev.target.dataset.vi != null && ev.target.closest("#vlf")) { const li = lerItens(document.getElementById("vlf")); const t = document.getElementById("vlt"); if (t) t.textContent = li ? reais(li.soma) : "—"; }
   if (id === "rhv") ev.target.dataset.auto = "";
@@ -1415,6 +1433,8 @@ document.addEventListener("input", ev => {
   if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarAgendar(); }
 });
 document.addEventListener("change", ev => {
+  if (ev.target.id === "msglk") { const t = ev.target.value.trim();
+    setDoc(doc(db, "config", "studio"), { msgLink: t === MSG_LINK_PADRAO.trim() ? "" : t }, { merge: true }).then(() => { delete ui.lkRasc; }).catch(e => console.warn(e)); }
   if (ev.target.closest("#rhf")) atualizarHist();
   if (ev.target.id === "rpt") { document.getElementById("rpsaldo").innerHTML = camposSaldo(+ev.target.value); document.getElementById("rpv").value = cfg.pacotes[+ev.target.value]?.preco ?? 0; }
   if (ev.target.id === "rpt" || ev.target.id === "rpd") notaRegistrar();
