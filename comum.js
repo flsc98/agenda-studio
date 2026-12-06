@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.16";
+import { firebaseConfig } from "./firebase-config.js?v=5.17";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -70,7 +70,8 @@ export const CFG_PADRAO = {
   servicos: [
     { cat: ALONG, nome: "Alongamento Soft Gel", preco: 125, precoRet: 120, diasRet: 15, min: 180, max: 210 },
     { cat: GEL, nome: "Banho de gel", preco: 90, precoRet: 85, diasRet: 15, min: 120, max: 150 },
-    { cat: GEL, nome: "Esmaltação em gel com blindagem", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150 },
+    { cat: GEL, nome: "Esmaltação em gel com blindagem nas mãos", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150 },
+    { cat: GEL, nome: "Esmaltação em gel com blindagem nos pés", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150 },
     { cat: TRAD, nome: "Pé", preco: 50, precoRet: 45, diasRet: 7, min: 60, max: 90 },
     { cat: TRAD, nome: "Mão", preco: 40, precoRet: 35, diasRet: 7, min: 60, max: 90 },
     { cat: ADIC, nome: "Desenhos simples, traços ou francesinha", preco: 10, min: 0, max: 15, adicional: true },
@@ -101,7 +102,21 @@ export const CFG_PADRAO = {
 /** Garante campos novos em configurações salvas por versões antigas. */
 const REM_GEL_V1 = "Remoção de esmaltação em gel feita por outra profissional", REM_GEL = "Remoção de esmaltação em gel";
 /** Nome antigo de procedimento → nome atual (para reservas feitas antes da troca). */
-export const nomeAtual = n => n === REM_GEL_V1 ? REM_GEL : n;
+const GEL_MAO_V1 = "Esmaltação em gel com blindagem", GEL_MAO = "Esmaltação em gel com blindagem nas mãos", GEL_PES = "Esmaltação em gel com blindagem nos pés";
+const RENOMEADOS = { [REM_GEL_V1]: REM_GEL, [GEL_MAO_V1]: GEL_MAO, "Esmaltação em gel nos pés": GEL_PES };
+export const nomeAtual = n => RENOMEADOS[n] || n;
+/** Mudanças nos procedimentos salvos (06/12/2026): renomeia a remoção de gel e o gel das mãos e inclui o gel nos pés uma vez.
+ * Devolve a lista nova ou null se não precisa mudar. O app da Carol grava (config/studio.servicos + migr.gelPes). */
+export function migrarServicos(c) {
+  if (!Array.isArray(c?.servicos)) return null;
+  let l = c.servicos.map(x => RENOMEADOS[x.nome] ? { ...x, nome: RENOMEADOS[x.nome] } : x), mudou = l.some((x, i) => x.nome !== c.servicos[i].nome);
+  if (!c.migr?.gelPes && !l.some(x => x.nome === GEL_PES)) {
+    // mesmo procedimento das mãos (valor, tempo e retorno iguais), só que nos pés
+    const i = l.findIndex(x => x.nome === GEL_MAO), novo = i >= 0 ? { ...l[i], nome: GEL_PES } : { cat: GEL, nome: GEL_PES, preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150 };
+    l = i >= 0 ? [...l.slice(0, i + 1), novo, ...l.slice(i + 1)] : [...l, novo]; mudou = true;
+  }
+  return mudou || !c.migr?.gelPes ? l : null;
+}
 export function normalizaCfg(c) {
   const cfg = { ...CFG_PADRAO, ...c };
   if (!Array.isArray(cfg.servicos) || cfg.servicos.some(x => typeof x === "string" || !("cat" in x))) cfg.servicos = CFG_PADRAO.servicos;
@@ -111,7 +126,7 @@ export function normalizaCfg(c) {
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
   // 06/12/2026: "Remoção de esmaltação em gel feita por outra profissional" virou "Remoção de esmaltação em gel"
   // (cobrada sempre; só não cobra quando vai fazer gel de novo E o último gel foi feito no studio)
-  cfg.servicos = cfg.servicos.map(x => x.nome === REM_GEL_V1 ? { ...x, nome: REM_GEL } : x);
+  cfg.servicos = cfg.servicos.map(x => RENOMEADOS[x.nome] ? { ...x, nome: RENOMEADOS[x.nome] } : x);
   if (!Array.isArray(cfg.acrHoras)) cfg.acrHoras = [];
   if (!ENCAIXES[cfg.encaixe]) cfg.encaixe = "estrito";
   if (!cfg.orientacoes || [ORIENTACOES_V1, ORIENTACOES_V2].some(t => String(cfg.orientacoes).trim() === t.trim())) cfg.orientacoes = ORIENTACOES_PADRAO;
@@ -354,7 +369,7 @@ export function precos(cfg, servs, dia, historico = [], ignorarId = null, pac = 
     const s = cfg.servicos.find(x => x.nome === nomeAtual(nome)) || { nome, preco: 0, desconhecido: true };
     if (usados[nome] > 0) { usados[nome]--; return { nome, preco: 0, pacote: true }; }
     if (s.precoRet != null && s.precoRet !== "" && s.diasRet) {
-      const ant = historico.filter(r => r.id !== ignorarId && r.status === "confirmado" && r.dia < dia && (r.servs || []).includes(nome) && difDias(r.dia, dia) <= s.diasRet)
+      const ant = historico.filter(r => r.id !== ignorarId && r.status === "confirmado" && r.dia < dia && (r.servs || []).some(x => nomeAtual(x) === nomeAtual(nome)) && difDias(r.dia, dia) <= s.diasRet)
         .sort((a, b) => b.dia.localeCompare(a.dia))[0];
       if (ant) return { nome, preco: +s.precoRet, normal: +s.preco, retorno: ant.dia };
     }

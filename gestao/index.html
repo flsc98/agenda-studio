@@ -45,9 +45,9 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 <script type="module">
 import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { fmtFone, acrescimoHora, faixaHora, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
+import { migrarServicos, fmtFone, acrescimoHora, faixaHora, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.16";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.17";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
@@ -65,7 +65,10 @@ function ouvir() {
   const ini = somaDias(hoje(), -1), op = { serverTimestamps: "estimate" };
   const falha = e => { console.error(e); erro = e.code === "permission-denied" ? "Este e-mail não tem permissão para editar a agenda. Confira o e-mail nas regras do Firebase." : "Erro de conexão: " + e.message; render(); };
   pararOuvir.push(onSnapshot(doc(db, "config", "studio"), s => {
-    if (s.exists()) cfg = normalizaCfg(s.data()); else setDoc(doc(db, "config", "studio"), CFG_PADRAO).catch(falha);
+    if (s.exists()) { cfg = normalizaCfg(s.data());
+      // procedimentos novos/renomeados (gel nos pés etc.): grava uma vez na config, para as clientes verem também
+      const nl = migrarServicos(s.data()); if (nl) setDoc(doc(db, "config", "studio"), { servicos: nl, migr: { ...(s.data().migr || {}), gelPes: true } }, { merge: true }).catch(e => console.warn("procedimentos:", e)); }
+    else setDoc(doc(db, "config", "studio"), { ...CFG_PADRAO, migr: { gelPes: true } }).catch(falha);
     render();
   }, falha));
   pararOuvir.push(onSnapshot(query(collection(db, "dias"), where(documentId(), ">=", ini)), s => { dias = {}; s.forEach(d => dias[d.id] = d.data()); render(); }, falha));
