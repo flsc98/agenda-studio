@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.10">
+<link rel="stylesheet" href="../estilo.css?v=5.11">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/admin-32.png">
 <link rel="apple-touch-icon" href="../icones/admin-apple.png">
@@ -459,6 +459,25 @@ const pixDe = (r, valor) => cfg.pixChave ? pixCopiaCola({ chave: cfg.pixChave, n
 function textoPixCliente(r, valor, code) {
   return `Oi, ${String(r.nome || "").trim().split(" ")[0]}! 💅🏻\nO valor do seu atendimento ficou em *${reais(valor)}*.\n\nPara pagar com Pix, copie o código abaixo e cole no app do banco em Pix → Pix copia e cola:\n\n${code}${r.ag || r.dia >= hoje() ? `\n\nSe preferir, o QR Code e o botão de copiar estão aqui: ${linkAgend(r)}` : ""}`;
 }
+/** Devoluções registradas num atendimento (teste, cobrado a mais, devolver valor): reservas/{id}.devolucoes = [{valor, forma, motivo, em}]. */
+const devsDe = r => Array.isArray(r?.devolucoes) ? r.devolucoes : [];
+const devolvidoDe = r => Math.round(devsDe(r).reduce((t, d) => t + (+d.valor || 0), 0) * 100) / 100;
+const FORMA_DEV = { pix: "Pix", dinheiro: "Dinheiro", cartao: "Estorno no cartão" };
+function vDevolucoes(r) {
+  const l = devsDe(r); if (!l.length) return "";
+  return `<div class="box"><h3>↩️ Devolvido à cliente</h3>${l.map((d, i) => `<div class="svc"><span>${reais(+d.valor || 0)} · ${esc(FORMA_DEV[d.forma] || d.forma || "")}${d.motivo ? ` <span class="st">· ${esc(d.motivo)}</span>` : ""}<br><span class="st">${d.em ? `${dm(chave(new Date(d.em)))} às ${hhmm(d.em)}` : ""}</span></span><button class="btn mini" data-apagdev="${r.id}" data-i="${i}">Excluir</button></div>`).join("")}
+  <div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span><b>Total devolvido</b></span><b>− ${reais(devolvidoDe(r))}</b></div></div>`;
+}
+function abrirDevolver(r) {
+  const v = valores(r), pago = (r.pgto ? +r.pgto.valor || 0 : 0) + v.sinal, max = Math.max(0, Math.round((pago - devolvidoDe(r)) * 100) / 100);
+  abrirSheet(`<h3>↩️ Devolver um valor</h3><p class="st">${esc(r.nome)} · ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · ${esc(r.serv)}</p>
+  <p class="st">Para quando cobrou a mais ou precisa devolver parte do valor. A cliente pagou ${reais(pago)}${v.sinal ? ` (com o sinal de ${reais(v.sinal)})` : ""}${devolvidoDe(r) ? `, já devolvido ${reais(devolvidoDe(r))}` : ""}. O valor devolvido sai do Faturamento.</p>
+  <form id="devf" data-id="${r.id}" novalidate><label for="dvv">Valor devolvido (R$)</label><input id="dvv" type="number" min="0.01" max="${max}" step="0.01" inputmode="decimal" placeholder="ex.: 10,00">
+  <label for="dvf">Como devolveu</label><select id="dvf"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Estorno no cartão</option></select>
+  <label for="dvm">Motivo <span class="st">(opcional)</span></label><input id="dvm" maxlength="120" placeholder="ex.: cobrei a mais">
+  <p class="err" id="dverr"></p>
+  <div class="row"><button class="btn p w">Registrar devolução</button><button type="button" class="btn w" data-cobrar="${r.id}">Voltar</button></div></form>`);
+}
 function abrirCobrar(r) {
   if (!r) return;
   const v = valores(r), falta = v.falta, p = r.pgto, rid = r.id;
@@ -466,8 +485,11 @@ function abrirCobrar(r) {
   <div class="box"><div class="svc"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>${v.sinal ? `<div class="svc"><span>Sinal já pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;align-items:center"><span><b>A receber</b></span><span class="areceber">${reais(falta)}</span></div></div>`;
   if (p) return abrirSheet(h + `<div class="box pagobox"><b>✓ Pago</b> · ${esc(pgTxt(p))}<br><span class="st">Registrado em ${dm(chave(new Date(p.em)))} às ${hhmm(p.em)}</span></div>
-    <div class="row"><button class="btn w" data-desfpg="${rid}">Desfazer pagamento</button><button class="btn w" data-act="close">Fechar</button></div>`);
-  if (falta <= 0) return abrirSheet(h + `<p class="st">Nada a receber neste atendimento${r.pacote ? " (pacote)" : ""}.</p><div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
+    ${vDevolucoes(r)}
+    <div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>
+    <div class="row"><button class="btn d w" data-desfpg="${rid}">🗑️ Excluir pagamento</button><button class="btn w" data-act="close">Fechar</button></div>
+    <p class="note">Excluir pagamento: para teste ou registro errado (o atendimento volta a "falta receber"). Devolver um valor: quando cobrou a mais ou devolveu parte do dinheiro.</p>`);
+  if (falta <= 0) return abrirSheet(h + `<p class="st">Nada a receber neste atendimento${r.pacote ? " (pacote)" : ""}.</p>${vDevolucoes(r)}${v.sinal ? `<div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>` : ""}<div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
   const code = pixDe(r, falta), ops = opcoesCartao(cfg, falta);
   h += `<div class="box"><h3>Pix</h3>${code ? `<div class="qr" id="qrcob"></div><p class="st" style="text-align:center;margin-top:-4px">A cliente aponta a câmera do app do banco para o QR Code.</p>
     <div class="pix" id="pixcob">${esc(code)}</div><div class="row"><button class="btn w" data-copy="pixcob">Copiar código</button>${r.fone ? `<a class="btn w" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoPixCliente(r, falta, code))}">Enviar Pix no WhatsApp</a>` : ""}</div>`
@@ -880,7 +902,8 @@ function vCaixa() {
   const soma = l => l.reduce((t, r) => t + totalDe(r), 0);
   const faltas = doMes.filter(r => r.status === "faltou"), retidos = (faltas.filter(r => r.sinalPago && !r.pacote).length + doMes.filter(r => r.status === "cancelado" && r.sinalRetido).length) * +cfg.sinal;
   const pv = pacs.filter(p => p.ativadoEm && dataDe(p.ativadoEm).slice(0, 7) === m), vendPac = pv.reduce((t, p) => t + (+p.valor || 0), 0);
-  const realizado = soma(feitos) + vendPac + retidos, previsto = soma(futuros);
+  const devMes = reservas.filter(r => r.dia.slice(0, 7) === m).reduce((t, r) => t + devolvidoDe(r), 0);
+  const realizado = soma(feitos) + vendPac + retidos - devMes, previsto = soma(futuros);
   const porProc = {};
   conf.forEach(r => valores(r).pr.itens.forEach(i => { const o = porProc[i.nome] = porProc[i.nome] || { n: 0, v: 0 }; o.n++; o.v += i.preco; }));
   const lst = Object.entries(porProc).sort((a, b) => b[1].v - a[1].v), maxV = Math.max(1, ...lst.map(x => x[1].v));
@@ -902,7 +925,7 @@ function vCaixa() {
     ${li("💠 Pix", "pix")}${li("💵 Dinheiro", "dinheiro")}${li("💳 Cartão", "cartao")}${taxas > 0 ? `<div class="svc"><span class="st">Taxas do cartão pagas pelas clientes</span><span class="st">${reais(taxas)}</span></div>` : ""}
     ${sem.length ? `<div class="svc"><span>Sem pagamento registrado <span class="st">· ${sem.length}x</span></span><b>${reais(sem.reduce((t, r) => t + valores(r).falta, 0))}</b></div>` : ""}</div>`; })()}
   <div class="box"><h3>Outros números</h3><div class="svc"><span>Faltas</span><b>${faltas.length}</b></div><div class="svc"><span>Sinais retidos (faltas e cancelamentos)</span><b>${reais(retidos)}</b></div>
-  <div class="svc"><span>Domingos e feriados (acréscimos)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acr, 0))}</b></div><div class="svc"><span>Estornos feitos</span><b>${estFeitos}</b></div></div>
+  <div class="svc"><span>Domingos e feriados (acréscimos)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acr, 0))}</b></div><div class="svc"><span>Estornos feitos</span><b>${estFeitos}</b></div>${devMes ? `<div class="svc"><span>Valores devolvidos às clientes <span class="st">(já descontados do realizado)</span></span><b>− ${reais(devMes)}</b></div>` : ""}</div>
   <div class="box"><h3>Atendimentos de antes do app</h3><p class="st" style="margin-top:0">Lance atendimentos já feitos (com a data e o valor recebido). Entram no Faturamento do mês, no histórico da cliente, no "cliente desde" e no valor de retorno.</p>
   ${(() => { const hm = doMes.filter(r => r.historico && r.status === "confirmado").sort((a, b) => a.dia.localeCompare(b.dia));
     return hm.length ? hm.map(r => `<button class="slot livre" style="grid-template-columns:76px 1fr auto;min-height:52px" data-res="${r.id}"><span class="h" style="font-size:16px">${dma(r.dia)}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(r.serv)}</div></span><b>${reais(totalDe(r))}</b></button>`).join("") : ""; })()}
@@ -1243,8 +1266,8 @@ function abrirReserva(id) {
   <div class="box"><b>${esc(r.serv)}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}</div>${vFichaBox(r)}
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(i.nome)}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
-  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : "Falta receber"}</b></span><b>${reais(v.falta)}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>` : ""}</div>
-  ${r.status === "confirmado" && !r.historico && (v.falta > 0 || r.pgto) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : "💰 Cobrar " + reais(v.falta)}</button></div>` : ""}
+  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : "Falta receber"}</b></span><b>${reais(v.falta)}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
+  ${r.status === "confirmado" && !r.historico && (v.falta > 0 || r.pgto || devsDe(r).length) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : "💰 Cobrar " + reais(v.falta)}</button></div>` : ""}
   ${r.historico ? `<p class="st">Registrado à mão (atendimento de antes do app).</p><div class="row" style="margin-top:-6px"><button class="btn mini d w" data-apaghist="${r.id}">Apagar este registro</button></div>` : ""}
   ${ativa(r) || r.dia >= somaDias(hoje(), -60) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-valor="${r.id}">${v.fixo ? "Alterar valor combinado" : "Alterar valor (personalizado)"}</button></div>` : ""}
   ${podeCrono(r) ? vCrono(r) : ""}
@@ -1281,7 +1304,13 @@ document.addEventListener("click", async ev => {
   if (d.conf) return confirmar(r(d.conf));
   if (d.cobrar) return abrirCobrar(r(d.cobrar));
   if (d.receber) return receber(r(d.rid), d.receber);
-  if (d.desfpg) { if (!confirm("Desfazer o registro deste pagamento?")) return; const id = d.desfpg; return agir(() => updateDoc(doc(db, "reservas", id), { pgto: deleteField() }), "Pagamento desfeito.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
+  if (d.desfpg) { const id = d.desfpg, x = r(id), nd = devsDe(x).length;
+    if (!confirm(`Excluir o pagamento registrado (${x?.pgto ? pgTxt(x.pgto) : ""})?${nd ? `\n\nAs ${nd} devolução(ões) registradas também serão apagadas.` : ""}\n\nO atendimento volta a aparecer como "falta receber".`)) return;
+    return agir(() => updateDoc(doc(db, "reservas", id), { pgto: deleteField(), devolucoes: deleteField() }), "Pagamento excluído.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
+  if (d.devolver) return abrirDevolver(r(d.devolver));
+  if (d.apagdev) { const id = d.apagdev, x = r(id), i = +d.i, l = devsDe(x).filter((_, k) => k !== i);
+    if (!confirm(`Excluir esta devolução de ${reais(+devsDe(x)[i]?.valor || 0)}?`)) return;
+    return agir(() => updateDoc(doc(db, "reservas", id), { devolucoes: l.length ? l : deleteField() }), "Devolução excluída.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
   if (d.valor) return abrirValor(r(d.valor));
   if (d.apaghist) { if (!confirm("Apagar este atendimento registrado à mão? O valor sai do Faturamento.")) return; const id = d.apaghist; return agir(async () => { const b = writeBatch(db); b.delete(doc(db, "reservas", id)); await b.commit(); }, "Registro apagado."); }
   if (d.valtab) return agir(() => updateDoc(doc(db, "reservas", d.valtab), { valorFixo: deleteField(), valorItens: deleteField() }), "Valor da tabela restaurado.").then(() => { if (!erro) abrirReserva(d.valtab); });
@@ -1362,6 +1391,11 @@ document.addEventListener("submit", async ev => {
     catch (e) { erro = /invalid|wrong|not-found/.test(e.code) ? "E-mail ou senha incorretos." : "Não foi possível entrar: " + e.code; render(); }
   }
   if (f === "rhf") return registrarHist();
+  if (f === "devf") { const id = ev.target.dataset.id, x = reservas.find(y => y.id === id), n = numBR(val("dvv")), mx = +document.getElementById("dvv").max;
+    if (!n) { document.getElementById("dverr").textContent = "Digite o valor devolvido."; return; }
+    if (n > mx + 0.001) { document.getElementById("dverr").textContent = `O valor passa do que a cliente pagou (máximo ${reais(mx)}).`; return; }
+    const nova = { valor: n, forma: val("dvf"), motivo: val("dvm").slice(0, 120), em: Date.now() };
+    return agir(() => updateDoc(doc(db, "reservas", id), { devolucoes: [...devsDe(x), nova] }), `Devolução registrada: ${reais(n)}.`).then(() => { if (!erro) abrirCobrar(reservas.find(y => y.id === id)); }); }
   if (f === "vlf") { const id = ev.target.dataset.id, li = lerItens(ev.target);
     if (!li) return;
     return agir(() => updateDoc(doc(db, "reservas", id), { valorFixo: li.soma, valorItens: li.valorItens }), `Valor salvo: ${reais(li.soma)}.`).then(() => { if (!erro) abrirReserva(id); }); }
