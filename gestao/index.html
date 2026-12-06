@@ -8,12 +8,13 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.8">
+<link rel="stylesheet" href="../estilo.css?v=5.9">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/admin-32.png">
 <link rel="apple-touch-icon" href="../icones/admin-apple.png">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gerenciamento">
+<script src="../tema.js?v=1"></script>
 <script src="../app.js?v=2" defer></script>
 <style>
 .tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;padding:4px 8px;min-width:66px}
@@ -22,7 +23,15 @@
 .druim{color:#b3261e;color:light-dark(#b3261e,#ff8a80);font-weight:600}
 .legenda{font-size:13px;color:var(--mut);margin:-4px 0 12px;line-height:1.6}
 .barra{height:8px;border-radius:9px;background:var(--line)}.barra>div{height:8px;border-radius:9px;background:var(--acc)}
+.per .pp{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--mut);margin:-2px 0 4px}
+.per .pp input{width:18px;height:18px;margin:0}
 .per-est{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.sec>h3{margin:0}
+.sech{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:40px}
+.sech:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:6px}
+.sech .seta{width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-3px) rotate(45deg);transition:transform .2s;flex:none;margin-right:4px}
+.sech[aria-expanded=true] .seta{transform:translateY(2px) rotate(-135deg)}
+.sec:not(.fech)>.dobra{margin-top:8px}
 </style>
 </head>
 <body>
@@ -34,7 +43,7 @@ import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, 
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.6";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.7";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
@@ -482,9 +491,10 @@ function render() {
   app.innerHTML = `<div class="wrap"><h1 class="sr">${esc(cfg.nome)}</h1>${LOGO}<div class="st">Agenda · ${esc(user.email)}</div>
   ${erro ? `<p class="err">${esc(erro)}</p>` : ""}${aviso ? `<p class="note" style="font-weight:600;color:var(--ok)">${esc(aviso)}</p>` : ""}
   <div class="tabs" role="tablist">${[["agenda", "📅", "Agenda"], ["pedidos", "🔔", "Pedidos" + (np ? `<span class="badge">${np}</span>` : "")], ["clientes", "👩", "Clientes"], ["caixa", "💰", "Faturamento"], ["estat", "📊", "Estatísticas"], ["enviar", "📤", "Enviar"], ["ajustes", "⚙️", "Ajustes"]].map(([id, ic, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.tab === id}"><span class="ti" aria-hidden="true">${ic}</span><span>${l}</span></button>`).join("")}</div>
-  ${vCronoBarra()}${vAvisos()}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, estat: vEstat, enviar: vEnviar, ajustes: vAjustes }[ui.tab]()}</div>
+  ${vCronoBarra()}${vAvisos()}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, estat: vEstat, enviar: vEnviar, ajustes: () => `<div id="ajustes">${vAjustes()}</div>` }[ui.tab]()}</div>
   <div class="veil" id="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
   <datalist id="dlc">${listaClientes().map(c => `<option value="${esc(c.nome)}"></option>`).join("")}</datalist>`;
+  if (ui.tab === "ajustes") dobrarAjustes();
   const st = document.getElementById("strip");
   if (st) { if (sx != null) st.scrollLeft = sx; else st.querySelector("[aria-current=true]")?.scrollIntoView({ inline: "center", block: "nearest" }); }
   scrollTo(0, y);
@@ -817,17 +827,34 @@ function vCaixa() {
   <p class="note">Atendimentos do pacote entram por R$0 (o valor entra quando o pacote é vendido). Adicionais e acréscimos do dia entram no valor do atendimento.</p>`;
 }
 
+/** Ajustes: cada quadro (menos Procedimentos, que já tem botão próprio) vira uma seção que abre e fecha tocando no título.
+ *  Só esconde com CSS: os campos continuam no formulário e são salvos normalmente. Começam fechadas; o estado fica em ui.abertas. */
+function dobrarAjustes() {
+  const ab = ui.abertas || {};
+  document.querySelectorAll("#ajustes > .box, #ajustes > form > .box").forEach(bx => {
+    if (bx.id === "svbox") return;
+    const h = bx.querySelector(":scope > h3"); if (!h) return;
+    const key = h.textContent.trim(), aberta = !!ab[key], d = document.createElement("div");
+    d.className = "dobra"; while (h.nextSibling) d.appendChild(h.nextSibling); bx.appendChild(d);
+    h.innerHTML = `<button type="button" class="sech" data-dobra="${esc(key)}" aria-expanded="${aberta}">${h.innerHTML}<span class="seta" aria-hidden="true"></span></button>`;
+    bx.classList.add("sec"); bx.classList.toggle("fech", !aberta);
+  });
+}
+
 /* ---------- estatísticas ---------- */
 const PER_EST = [["30", "30 dias"], ["90", "3 meses"], ["365", "12 meses"], ["tudo", "Tudo"]];
 const barraEst = (rot, n, max, dir) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${rot}</span><b>${dir}</b></div><div class="barra"><div style="width:${(max ? n / max * 100 : 0).toFixed(1)}%"></div></div></div>`;
 const horaMin = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? pad(m % 60) : ""}`;
 function vEstat() {
-  const per = ui.estPer || "90", h = hoje(), ini = per === "tudo" ? "0000-00-00" : somaDias(h, -(+per) + 1);
-  const noPer = reservas.filter(r => r.dia >= ini && r.dia <= h), feitos = noPer.filter(r => r.status === "confirmado");
+  const h = hoje(), cal = !!(ui.estDe && ui.estDe <= h), per = cal ? "" : ui.estPer || "90";
+  const ini = cal ? ui.estDe : per === "tudo" ? "0000-00-00" : somaDias(h, -(+per) + 1);
+  const fim = cal ? (ui.estAte && ui.estAte >= ini ? (ui.estAte > h ? h : ui.estAte) : ini) : h;
+  const titPer = cal ? (fim === ini ? `${DL[parse(ini).getDay()]}, ${dma(ini)}` : `De ${dma(ini)} a ${dma(fim)}`) : per === "tudo" ? "Desde o início" : `De ${dma(ini)} a ${dma(fim)} (hoje)`;
+  const noPer = reservas.filter(r => r.dia >= ini && r.dia <= fim), feitos = noPer.filter(r => r.status === "confirmado");
   const faltas = noPer.filter(r => r.status === "faltou").length, canc = noPer.filter(r => r.status === "cancelado").length;
   const fat = feitos.reduce((t, r) => t + totalDe(r), 0), cids = [...new Set(feitos.map(r => r.cid))];
   const todas = listaClientes().map(c => ({ c, s: statsDe(c.id) })).filter(x => x.s.at.length).map(x => ({ ...x, f: freqDe(x.s) }));
-  const novas = todas.filter(x => x.s.desde && x.s.desde >= ini).length;
+  const novas = todas.filter(x => x.s.desde && x.s.desde >= ini && x.s.desde <= fim).length;
   const kpi = (t, v, sub) => `<div class="box" style="margin:0"><div class="st">${t}</div><div style="font-size:clamp(22px,6vw,30px);font-weight:700;color:var(--plum);white-space:nowrap">${v}</div>${sub ? `<div class="st">${sub}</div>` : ""}</div>`;
 
   // procedimentos mais vendidos
@@ -837,7 +864,7 @@ function vEstat() {
 
   // tempo médio (cronômetro): por combinação de procedimentos
   const tm = {};
-  reservas.filter(r => r.dia >= ini && r.dia <= h && r.status === "confirmado" && r.crono?.fim && cronoMs(r.crono) > 0).forEach(r => {
+  reservas.filter(r => r.dia >= ini && r.dia <= fim && r.status === "confirmado" && r.crono?.fim && cronoMs(r.crono) > 0).forEach(r => {
     const k = (r.servs?.length ? r.servs.slice().sort((a, b) => a.localeCompare(b, "pt-BR")) : [r.serv]).join(" + ");
     const o = tm[k] = tm[k] || { n: 0, t: 0, min: Infinity, max: 0, res: 0, ic: icProc((r.servs || [])[0]) }; const m = minDe(cronoMs(r.crono));
     o.n++; o.t += m; o.min = Math.min(o.min, m); o.max = Math.max(o.max, m); o.res += +r.dur || 0; });
@@ -861,6 +888,10 @@ function vEstat() {
 
   return `<div class="sum"><h2>Estatísticas</h2></div>
   <div class="per-est" role="group" aria-label="Período">${PER_EST.map(([k, l]) => `<button class="btn${per === k ? " p" : ""}" data-estper="${k}" aria-pressed="${per === k}">${l}</button>`).join("")}</div>
+  <div class="box" style="padding:10px 12px"><p class="st" style="margin:0 0 4px">📅 Ou escolha um dia, ou o primeiro e o último dia do período:</p>
+  <div class="g2"><div><label for="estde">De</label><input id="estde" type="date" max="${h}" value="${cal ? ini : ""}"></div><div><label for="estate">Até (opcional)</label><input id="estate" type="date" min="${cal ? ini : ""}" max="${h}" value="${cal && fim !== ini ? fim : ""}"></div></div>
+  ${cal ? `<div class="row" style="margin-top:6px"><button type="button" class="btn w" data-act="estlimpa">Limpar datas</button></div>` : ""}</div>
+  <p class="st" style="margin:-4px 0 12px"><b>${titPer}</b></p>
   <div class="g2" style="margin-bottom:14px">${kpi("Atendimentos feitos", feitos.length, `${cids.length} cliente${cids.length === 1 ? "" : "s"} atendida${cids.length === 1 ? "" : "s"}`)}${kpi("Faturamento dos atendimentos", reais(fat), "sem a venda de pacotes")}
   ${kpi("Ticket médio", reais(feitos.length ? fat / feitos.length : 0), "por atendimento")}${kpi("Clientes novas", novas, "primeiro atendimento no período")}
   ${kpi("Faltas", faltas, feitos.length + faltas ? `${Math.round(faltas / (feitos.length + faltas) * 100)}% dos horários` : "")}${kpi("Cancelamentos", canc, "")}</div>
@@ -920,12 +951,16 @@ function vEnviar() {
 }
 const opTempo = sel => [0, 15, ...Array.from({ length: 10 }, (_, i) => (i + 1) * 30)].map(m => `<option value="${m}" ${+sel === m ? "selected" : ""}>${m ? tempo(m) : "0"}</option>`).join("");
 /* ---------- editor de períodos ("09:00-12:00") ---------- */
-const linhaPer = (a = "", b = "") => `<div class="per"><input type="time" step="1800" data-pa value="${a}" aria-label="Início"><span>às</span><input type="time" step="1800" data-pb value="${b}" aria-label="Fim"><button type="button" class="x" data-rmper aria-label="Remover período">✕</button></div>`;
-const editorPer = (l, key) => `<div data-per="${key}"><div class="perl">${l.map(p => linhaPer(...lePer(p))).join("")}</div><button type="button" class="btn mini" data-addper="${key}">+ Período</button></div>`;
+const linhaPer = (a = "", b = "", passa = false) => `<div class="per"><input type="time" step="1800" data-pa value="${a}" aria-label="Início"><span>às</span><input type="time" step="1800" data-pb value="${b}" aria-label="Fim"><button type="button" class="x" data-rmper aria-label="Remover período">✕</button><label class="pp"><input type="checkbox" data-pp ${passa ? "checked" : ""}> Pode passar um pouco do fim</label></div>`;
+/** fins = horários de fim ("12:00") dos períodos que podem passar um pouco. */
+const editorPer = (l, key, fins = []) => `<div data-per="${key}"><div class="perl">${l.map(p => { const x = lePer(p); return linhaPer(x[0], x[1], fins.includes(x[1])); }).join("")}</div><button type="button" class="btn mini" data-addper="${key}">+ Período</button></div>`;
+/** Fins dos períodos marcados com "Pode passar um pouco do fim" (só os que continuam sendo fim depois de arrumar a lista). */
+const lerPassa = key => { const fins = new Set(limpaPer(lerPer(key)).map(p => lePer(p)[1]));
+  return [...new Set([...document.querySelectorAll(`[data-per="${key}"] .per`)].filter(r => r.querySelector("[data-pp]")?.checked).map(r => (r.querySelector("[data-pb]").value || "").padStart(5, "0")).filter(f => fins.has(f)))]; };
 const lerPer = key => [...document.querySelectorAll(`[data-per="${key}"] .per`)].map(r => r.querySelector("[data-pa]").value + "-" + r.querySelector("[data-pb]").value);
 const perInvalido = key => lerPer(key).some(p => { const x = lePer(p); return !x || toM(x[1]) <= toM(x[0]); });
 const linhaSemana = (c, i) => { const on = c.dias.includes(i);
-  return `<div class="sem${on ? "" : " off"}" data-wdrow="${i}"><label class="sw"><input type="checkbox" data-wd="${i}" ${on ? "checked" : ""}> ${DL[i]}</label>${editorPer(perSemana(c, i), "w" + i)}</div>`; };
+  return `<div class="sem${on ? "" : " off"}" data-wdrow="${i}"><label class="sw"><input type="checkbox" data-wd="${i}" ${on ? "checked" : ""}> ${DL[i]}</label>${editorPer(perSemana(c, i), "w" + i, (c.passarSemana || {})[i] || [])}</div>`; };
 /** Folha "Horário de uma data": calendário + períodos só daquela data. */
 function abrirHoraDia(dia) {
   if (!dia || dia < hoje()) dia = hoje();
@@ -935,7 +970,7 @@ function abrirHoraDia(dia) {
   <p class="st"><b>${DL[wd]}, ${dm(dia)}</b>${diaEspecial(dia, dd) && diaEspecial(dia, dd) !== "Domingo" ? " · " + esc(diaEspecial(dia, dd)) : ""}. Normal de ${DL[wd].toLowerCase()}: ${sem.length ? textoPer(sem) : "não atende"}.${mudou ? ` <b>Esta data já tem horário diferente.</b>` : ""}</p>
   <form id="hdf" data-dia="${dia}">
   <label class="chk"><input id="hfech" type="checkbox" ${dd.fechado ? "checked" : ""}> Não atender nesta data</label>
-  <div id="hdper"${dd.fechado ? " hidden" : ""}><label>Horários de atendimento nesta data</label>${editorPer(esp || (sem.length ? sem : perSemana(cfg, wd)), "dia")}</div>
+  <div id="hdper"${dd.fechado ? " hidden" : ""}><label>Horários de atendimento nesta data</label>${editorPer(esp || (sem.length ? sem : perSemana(cfg, wd)), "dia", esp ? dd.passar || [] : (cfg.passarSemana || {})[wd] || [])}</div>
   <p class="st" id="hderr" role="alert" style="color:var(--acc);font-weight:600"></p>
   <label class="chk"><input id="hfer" type="checkbox" ${dd.feriado ? "checked" : ""}> Feriado (cobra + ${reais(cfg.acrescimo)} por atendimento)</label>
   <div class="row"><button class="btn p w">Salvar</button>${mudou ? `<button type="button" class="btn w" data-hpadrao="${dia}">Voltar ao normal</button>` : ""}</div><div class="row"><button type="button" class="btn w" data-act="close">Fechar</button></div></form>`);
@@ -968,7 +1003,7 @@ function vAjustes() {
   <div class="box"><h3>Pacotes</h3><p class="st">Pagos à vista. Os itens precisam ter o mesmo nome do procedimento (ex.: Mão, Pé).</p>
   <div id="pked">${c.pacotes.map(linhaPac).join("")}</div>
   <div class="row"><button class="btn w" data-act="addpk">+ Pacote</button><button class="btn p w" data-act="salvapk">Salvar pacotes</button></div></div>
-  <form id="cfgf"><div class="box"><h3>Atendimento</h3>
+  <form id="cfgf" novalidate><div class="box"><h3>Atendimento</h3>
   <label for="nome">Nome do studio</label><input id="nome" value="${esc(c.nome)}">
   <label>Dias e horários de atendimento</label><p class="st" style="margin-top:0">Marque os dias em que atende. Cada dia pode ter um ou mais períodos (ex.: 09:00 às 12:00 e 14:00 às 18:00). Para mudar só uma data, use Agenda → Horário do dia.</p>
   ${[1, 2, 3, 4, 5, 6, 0].map(i => linhaSemana(c, i)).join("")}
@@ -977,6 +1012,8 @@ function vAjustes() {
   <div class="row" style="margin-top:6px"><button type="button" class="btn w" data-hdia="">📅 Escolher data e horário</button></div>
   <label>Horários oferecidos às clientes</label><p class="st" style="margin-top:0">Vale só na página de agendamento das clientes. Aqui na sua agenda você continua podendo marcar em qualquer horário livre.</p>
   ${Object.entries(ENCAIXES).map(([k, o]) => `<label class="chk enc"><input type="radio" name="encaixe" value="${k}" ${(c.encaixe || "estrito") === k ? "checked" : ""}><span><b>${o.nome}</b><br><span class="st">${o.txt}</span></span></label>`).join("")}
+  <label style="margin-top:10px">Períodos que podem passar um pouco do fim</label><p class="st" style="margin-top:0">Em cada período (aqui na semana ou numa data em Agenda → Horário do dia), marque "Pode passar um pouco do fim" para liberar às clientes o horário em que o tempo mínimo do procedimento cabe, mesmo que o tempo máximo passe do fim, desde que não tenha atendimento logo depois. Ex.: 09:00 às 12:00 marcado e alongamento de 3h a 3h30 → pode marcar às 09:00 (pode terminar até 12:30). Sem marcar, o tempo máximo precisa caber.</p>
+  <label for="passamin">Passar no máximo</label><select id="passamin">${[30, 60, 90].map(m => `<option value="${m}" ${(+c.passarMin || 30) === m ? "selected" : ""}>${m === 30 ? "30 minutos" : m === 60 ? "1 hora" : "1 hora e meia"}</option>`).join("")}</select>
   <div class="g2"><div><label for="acr">Acréscimo domingo/feriado (R$)</label><input id="acr" type="number" min="0" step="0.01" value="${c.acrescimo}"></div><div><label for="dv">Clientes veem quantos dias</label><input id="dv" type="number" min="1" max="60" value="${c.diasVisiveis || 15}"></div></div>
   <p class="note">Domingos e feriados nacionais já são reconhecidos. Feriados da cidade: marque em Agenda → Horário do dia.</p></div>
   <div class="box"><h3>Sinal e Pix</h3>
@@ -1118,7 +1155,8 @@ document.addEventListener("click", async ev => {
   const d = b.dataset, dia = ui.sel;
   if (d.cr) return cronoAcao(d.crid, d.cr);
   if (d.crzerar) { const rz = reservas.find(x => x.id === d.crzerar); if (rz && confirm("Apagar o cronômetro deste atendimento?")) { cronoGravar(rz, null); abrirReserva(rz.id); } return; }
-  if (d.estper) { ui.estPer = d.estper; salvaUI(); render(); return; }
+  if (d.estper) { ui.estPer = d.estper; ui.estDe = ""; ui.estAte = ""; salvaUI(); render(); return; }
+  if (d.act === "estlimpa") { ui.estDe = ""; ui.estAte = ""; salvaUI(); render(); return; }
   if (d.tab) { ui.tab = d.tab; aviso = ""; erro = ""; salvaUI(); render(); scrollTo(0, 0); return; }
   if (d.day) { ui.sel = d.day; salvaUI(); render(); return; }
   if (d.livre) return abrirAgendar({ dia, hora: d.livre });
@@ -1150,7 +1188,7 @@ document.addEventListener("click", async ev => {
   if (d.addper !== undefined) { const lst = document.querySelector(`[data-per="${d.addper}"] .perl`), ult = lerPer(d.addper).map(lePer).filter(Boolean).pop();
     const ini = ult ? Math.min(toM(ult[1]) + 60, 22 * 60) : 9 * 60; lst.insertAdjacentHTML("beforeend", linhaPer(fromM(ini), fromM(Math.min(ini + 180, 23 * 60 + 30)))); return; }
   if (d.hdia !== undefined) return abrirHoraDia(d.hdia || somaDias(hoje(), 1));
-  if (d.hpadrao) return agir(() => setDoc(doc(db, "dias", d.hpadrao), { periodos: deleteField(), ini: deleteField(), fim: deleteField(), fechado: false }, { merge: true }), "Horário normal restaurado.");
+  if (d.hpadrao) return agir(() => setDoc(doc(db, "dias", d.hpadrao), { periodos: deleteField(), passar: deleteField(), ini: deleteField(), fim: deleteField(), fechado: false }, { merge: true }), "Horário normal restaurado.");
   if (d.rmper !== undefined) { b.closest(".per").remove(); return; }
   if (d.rmsv) { const l = lerServs(); l.splice(+d.rmsv, 1); document.getElementById("svced").innerHTML = l.map(linhaServ).join(""); return; }
   if (d.copy) {
@@ -1159,6 +1197,8 @@ document.addEventListener("click", async ev => {
     catch (e) { const rg = document.createRange(); rg.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); b.textContent = "Selecionado — toque em Copiar"; }
     return;
   }
+  if (d.dobra != null) { ui.abertas = { ...(ui.abertas || {}), [d.dobra]: !ui.abertas?.[d.dobra] }; salvaUI();
+    const bx = b.closest(".box"); bx.classList.toggle("fech", !ui.abertas[d.dobra]); b.setAttribute("aria-expanded", !!ui.abertas[d.dobra]); return; }
   const a = d.act, dref = doc(db, "dias", dia);
   if (a === "close") fecharSheet();
   if (a === "backup") return baixarBackup(b);
@@ -1239,18 +1279,20 @@ document.addEventListener("submit", async ev => {
     if (document.getElementById("hfech").checked) return agir(() => setDoc(doc(db, "dias", dh), { fechado: true, feriado: fer }, { merge: true }), `${dm(dh)}: não atende.`);
     const l = limpaPer(lerPer("dia"));
     if (perInvalido("dia") || !l.length) { document.getElementById("hderr").textContent = "Confira os horários: o fim precisa ser depois do início. Para não atender, marque \"Não atender nesta data\"."; return; }
-    agir(() => setDoc(doc(db, "dias", dh), { periodos: l, ini: deleteField(), fim: deleteField(), fechado: false, feriado: fer }, { merge: true }), `Horário de ${dm(dh)} salvo: ${textoPer(l)}.`); }
+    agir(() => setDoc(doc(db, "dias", dh), { periodos: l, passar: lerPassa("dia"), ini: deleteField(), fim: deleteField(), fechado: false, feriado: fer }, { merge: true }), `Horário de ${dm(dh)} salvo: ${textoPer(l)}.`); }
   if (f === "cfgf") {
     const semPer = [...document.querySelectorAll("[data-wd]:checked")].filter(x => perInvalido("w" + x.dataset.wd) || !limpaPer(lerPer("w" + x.dataset.wd)).length).map(x => DL[+x.dataset.wd]);
     if (semPer.length) { erro = `Confira os horários de: ${semPer.join(", ")} (o fim precisa ser depois do início).`; return render(); }
     const v = val, num = (id, d) => { const n = Number(v(id).replace(",", ".")); return isNaN(n) || v(id) === "" ? d : n; };
     const novo = { nome: v("nome") || cfg.nome, dias: [...document.querySelectorAll("[data-wd]")].filter(x => x.checked).map(x => +x.dataset.wd),
       semana: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, limpaPer(lerPer("w" + i))])),
+      passarSemana: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, lerPassa("w" + i)])),
       diasVisiveis: Math.min(60, Math.max(1, Math.round(num("dv", 15)))), sinal: Math.max(0, num("sinal", 25)),
       holdMin: Math.min(1440, Math.max(5, Math.round(num("hold", 30)))), endereco: v("end"), acrescimo: Math.max(0, num("acr", 20)), orientacoes: document.getElementById("ori").value.trim(),
       msgSaudade: (t => t === MSG_SAUDADE_PADRAO.trim() ? "" : t)(document.getElementById("msgsd").value.trim()),
       pixChave: v("pk"), pixNome: v("pn"), pixCidade: v("pc"), whatsapp: v("wz"),
-      encaixe: document.querySelector("[name=encaixe]:checked")?.value || "estrito" };
+      encaixe: document.querySelector("[name=encaixe]:checked")?.value || "estrito",
+      passarMin: +val("passamin") || 30 };
     agir(() => setDoc(doc(db, "config", "studio"), novo, { merge: true }), "Ajustes salvos.");
   }
 });
@@ -1269,6 +1311,10 @@ document.addEventListener("change", ev => {
   if (ev.target.closest("#rhf")) atualizarHist();
   if (ev.target.id === "rpt") { document.getElementById("rpsaldo").innerHTML = camposSaldo(+ev.target.value); document.getElementById("rpv").value = cfg.pacotes[+ev.target.value]?.preco ?? 0; }
   if (ev.target.id === "rpt" || ev.target.id === "rpd") notaRegistrar();
+  if (ev.target.id === "estde" || ev.target.id === "estate") { // calendário das Estatísticas
+    if (ev.target.id === "estde") { ui.estDe = ev.target.value || ""; if (ui.estAte && ui.estAte < ui.estDe) ui.estAte = ""; } else { ui.estAte = ev.target.value; if (!ui.estDe && ui.estAte) ui.estDe = ui.estAte; }
+    salvaUI(); ev.target.blur(); return render();
+  }
   if (ev.target.id === "envde" || ev.target.id === "envate") { // calendário da aba Enviar
     if (ev.target.id === "envde") { ui.envDe = ev.target.value || hoje(); if (ui.envAte && ui.envAte < ui.envDe) ui.envAte = ""; } else ui.envAte = ev.target.value;
     salvaUI(); ev.target.blur(); return render();
