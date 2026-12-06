@@ -50,12 +50,12 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito } from "../comum.js?v=5.8";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito } from "../comum.js?v=5.9";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
-let ui = { filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null };
+let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null };
 // "agendar de novo" vindo da área da cliente: index.html?servs=Mão|Pé
 const qsv = new URLSearchParams(location.search).get("servs");
 if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(Boolean))].slice(0, 12); ls.set("sacolinha", ui.servs); }
@@ -117,6 +117,55 @@ const temAlong = (servs = ui.servs) => (servs || []).some(n => cfg.servicos.find
 const FOTOS_TXT = "envie no WhatsApp do studio, junto com o comprovante do sinal, <b>fotos das suas unhas</b> (de perto, com boa luz, de cima e de lado). A Carol analisa se é possível fazer o alongamento antes de aprovar o horário. Se não for possível, o valor do sinal será estornado.";
 const avisoAlong = () => temAlong() ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>💅 Primeira vez fazendo alongamento no studio?</b><br>
   Depois de reservar, ${FOTOS_TXT}</div>` : "";
+
+/* ---------- ficha da cliente nova (gravada na reserva, para respaldo) ---------- */
+const FICHA_OPC = [["manchas", "Manchas na unha", "d"], ["fungos", "Fungos (micose) ou suspeita de fungo", "d"], ["outro", "Outro problema na unha (descolamento, ferida, inflamação…)", "d"],
+  ["fraca", "Unha fraca, fina ou quebradiça", "f"], ["naodura", "Os últimos procedimentos não duraram muito na unha", "f"], ["nenhum", "Nenhuma dessas", ""]];
+const AVISO_DOENCA = "Unha com alguma enfermidade (manchas, fungos ou outro problema) não recebe o procedimento: nessa unha ele não será feito.";
+const AVISO_FRACA = "Em unha fraca, ou quando os últimos procedimentos não duraram, há risco de o novo procedimento não ter efeito duradouro.";
+const FOTOS_DOENCA = "Depois de reservar, você vai enviar fotos das suas unhas no WhatsApp para a Carol avaliar antes de aprovar o horário.";
+const ACEITE = "Li os avisos, concordo e quero agendar mesmo assim.";
+const tipoMarcado = t => ui.ficha.marc.some(k => FICHA_OPC.find(o => o[0] === k)?.[2] === t);
+function vFicha() {
+  const f = ui.ficha, ck = k => f.marc.includes(k) ? "checked" : "";
+  return `<div class="box" id="ficha"><h3>Para te atender bem</h3>
+  <p style="margin:0 0 4px"><b>É sua primeira vez no studio?</b></p>
+  <label class="chk enc"><input type="radio" name="fnova" value="sim" ${f.nova === "sim" ? "checked" : ""}><span>Sim, é a primeira vez</span></label>
+  <label class="chk enc"><input type="radio" name="fnova" value="nao" ${f.nova === "nao" ? "checked" : ""}><span>Não, já sou cliente</span></label>
+  <div id="fq" ${f.nova === "sim" ? "" : "hidden"}><p style="margin:12px 0 4px"><b>Sobre as suas unhas</b> <span class="st">(marque o que acontece com você)</span></p>
+  ${FICHA_OPC.map(([k, t]) => `<label class="chk enc"><input type="checkbox" name="fq" value="${k}" ${ck(k)}><span>${t}</span></label>`).join("")}
+  <label for="fobs">Quer contar mais alguma coisa? <span class="st">(opcional)</span></label><input id="fobs" maxlength="300" value="${esc(f.obs)}">
+  <div class="box" id="favd" style="background:var(--warnbg);color:var(--warn);border-color:transparent;margin-top:10px" ${tipoMarcado("d") ? "" : "hidden"}>⚠️ ${AVISO_DOENCA}<br><br>📸 ${FOTOS_DOENCA}</div>
+  <div class="box" id="favf" style="background:var(--warnbg);color:var(--warn);border-color:transparent;margin-top:10px" ${tipoMarcado("f") ? "" : "hidden"}>⚠️ ${AVISO_FRACA}</div>
+  <label class="chk enc" id="facw" ${tipoMarcado("d") || tipoMarcado("f") ? "" : "hidden"}><input type="checkbox" id="fac" ${f.aceite ? "checked" : ""}><span><b>${ACEITE}</b></span></label></div></div>`;
+}
+/** Lê a ficha da tela (sem redesenhar, para não apagar o que foi digitado) e mostra/esconde os avisos. */
+function lerFicha(alvo) {
+  const f = ui.ficha;
+  f.nova = document.querySelector("[name=fnova]:checked")?.value || "";
+  if (alvo?.name === "fq") { // "Nenhuma dessas" não combina com as outras
+    if (alvo.value === "nenhum" && alvo.checked) document.querySelectorAll("[name=fq]").forEach(x => { if (x.value !== "nenhum") x.checked = false; });
+    if (alvo.value !== "nenhum" && alvo.checked) { const n = document.querySelector('[name=fq][value="nenhum"]'); if (n) n.checked = false; }
+  }
+  f.marc = [...document.querySelectorAll("[name=fq]:checked")].map(x => x.value);
+  f.obs = document.getElementById("fobs")?.value.trim() || ""; f.aceite = !!document.getElementById("fac")?.checked;
+  const mostra = (id, sim) => { const el = document.getElementById(id); if (el) el.hidden = !sim; };
+  mostra("fq", f.nova === "sim"); mostra("favd", tipoMarcado("d")); mostra("favf", tipoMarcado("f")); mostra("facw", tipoMarcado("d") || tipoMarcado("f"));
+}
+/** Confere a ficha antes de reservar; devolve o texto do erro ou "". */
+function erroFicha() {
+  const f = ui.ficha;
+  if (!f.nova) return "Responda se é sua primeira vez no studio.";
+  if (f.nova === "sim" && !f.marc.length) return "Marque como estão suas unhas (ou \"Nenhuma dessas\").";
+  if ((tipoMarcado("d") || tipoMarcado("f")) && !f.aceite) return "Para agendar, leia os avisos e marque a caixa de concordância.";
+  return "";
+}
+/** O que fica gravado na reserva (respaldo): respostas, avisos mostrados e o aceite. */
+function dadosFicha() {
+  const f = ui.ficha; if (f.nova !== "sim") return null;
+  const avisos = [...(tipoMarcado("d") ? [AVISO_DOENCA] : []), ...(tipoMarcado("f") ? [AVISO_FRACA] : [])];
+  return { nova: true, marcadas: f.marc.map(k => FICHA_OPC.find(o => o[0] === k)?.[1] || k), obs: f.obs.slice(0, 300), avisos, aceite: avisos.length ? (f.aceite ? ACEITE : "") : "", versao: 1 };
+}
 
 /* ---------- barra da sacolinha ---------- */
 function barra() {
@@ -212,6 +261,7 @@ function vConfirmar() {
   ${avisoAlong()}
   <form id="f"><label for="nome">Seu nome</label><input id="nome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">
   <label for="fone">Seu WhatsApp</label><input id="fone" required inputmode="tel" autocomplete="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}">
+  ${p ? "" : vFicha()}
   <p class="note">${p ? "Este agendamento usa o saldo do seu pacote, sem sinal. O studio confirma em seguida." :
     `Ao confirmar, o horário fica guardado por <b>${prazoMin(cfg)} minutos</b> para você pagar o sinal de <b>${reais(cfg.sinal)}</b> por Pix (descontado do total). Se você repetir um procedimento dentro do prazo de retorno, o valor de retorno é aplicado na confirmação.`}</p>
   ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
@@ -246,9 +296,11 @@ function acompanhar() {
 const restaMs = () => feita.criadoMs + prazoMin(cfg) * 60e3 - Date.now();
 const mmss = m => { const s = Math.max(0, Math.floor(m / 1000)); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); };
 function vPagamento() {
-  const r = feita, resumoBox = `<div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)} · ${r.pac ? "pelo pacote" : "total " + reais(r.total)}</div>`;
-  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.${temAlong(r.servs) ? "\nTambém vou enviar as fotos das minhas unhas para a análise do alongamento." : ""}`)}` : "";
-  const fotos = temAlong(r.servs) && !r.pac ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>📸 Fotos das unhas (alongamento)</b><br>Se é sua primeira vez fazendo alongamento no studio, ${FOTOS_TXT} No WhatsApp, toque no 📎 ou na câmera para anexar as fotos.</div>` : "";
+  const r = feita, motivoFotos = r.pac ? "" : [temAlong(r.servs) && "alongamento", r.fotoD && "manchas ou fungos"].filter(Boolean).join(" e "), resumoBox = `<div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)} · ${r.pac ? "pelo pacote" : "total " + reais(r.total)}</div>`;
+  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.${motivoFotos ? `\nTambém vou enviar as fotos das minhas unhas para a análise (${motivoFotos}).` : ""}`)}` : "";
+  const fotos = !r.pac && (r.fotoD || temAlong(r.servs)) ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>📸 Fotos das unhas (${motivoFotos})</b><br>${r.fotoD
+    ? `Como você marcou manchas, fungos ou outro problema na unha, envie no WhatsApp do studio, junto com o comprovante do sinal, <b>fotos das suas unhas</b> (de perto, com boa luz, de cima e de lado). A Carol avalia antes de aprovar o horário. Se não for possível fazer o atendimento, o valor do sinal será estornado.`
+    : `Se é sua primeira vez fazendo alongamento no studio, ${FOTOS_TXT}`} No WhatsApp, toque no 📎 ou na câmera para anexar as fotos.</div>` : "";
   const nova = `<div class="row"><button class="btn w" data-act="nova">Fazer outro agendamento</button></div>`;
   if (estado === "confirmado") return confirmadoBox(r) + nova;
   if (estado === "recusado") return `<div class="box"><h3>Agendamento não aprovado</h3><p>O studio não conseguiu confirmar este horário.${r.pac ? " O saldo do seu pacote continua o mesmo." : " Se você pagou o sinal, ele será devolvido no seu Pix."}</p></div>${resumoBox}
@@ -315,6 +367,7 @@ async function comprarPacote(ev) {
 async function reservar() {
   ui.nome = document.getElementById("nome").value.trim(); ui.fone = document.getElementById("fone").value.trim();
   if (soDigitos(ui.fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
+  if (!ui.pac) { lerFicha(); const ef = erroFicha(); if (ef) { ui.erro = ef; render(); return document.getElementById("ficha")?.scrollIntoView({ block: "start" }); } }
   ui.erro = ""; ui.enviando = true; render();
   // relê a agenda do dia: outra cliente pode ter marcado enquanto esta escolhia (e o encaixe muda)
   try { const os = await getDocs(query(collection(db, "ocupados"), where("dia", "==", ui.dia))); ocup[ui.dia] = {}; os.forEach(d => { const o = d.data(); ocup[ui.dia][o.hora] = o; }); } catch (e) { console.warn(e); }
@@ -327,10 +380,16 @@ async function reservar() {
       dur: r.max, total: v.soma, acrescimo: v.acr, status: "pendente", criado: serverTimestamp() };
     if (pac) Object.assign(dados, { pacote: pac, itensPac: ip, pago: true });
     if (conta) dados.uid = conta.uid;
+    const fx = pac ? null : dadosFicha(); if (fx) dados.ficha = fx;
     b.set(rref, dados);
-    await b.commit();
-    feita = { rid: rref.id, dia: ui.dia, hora: ui.hora, dur: r.max, servs: ui.servs, nome: ui.nome, total: v.total, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
-    ls.set("minha-reserva", feita); ui.servs = []; ui.pac = null; ls.set("sacolinha", []); estado = feita.pago ? "pago" : "pendente"; acompanhar();
+    try { await b.commit(); }
+    catch (e) { // regras antigas (sem o campo ficha): reserva mesmo assim, para não perder o horário
+      if (!fx || e.code !== "permission-denied") throw e;
+      console.warn("ficha não aceita pelas regras; reservando sem ela", e); delete dados.ficha;
+      const b2 = writeBatch(db); blocosDe(ui.hora, r.max).forEach(t => b2.set(doc(db, "ocupados", idHorario(ui.dia, t)), { dia: ui.dia, hora: t, ini: ui.hora, st: "pendente", criado: serverTimestamp() })); b2.set(rref, dados); await b2.commit();
+    }
+    feita = { fotoD: !pac && tipoMarcado("d"), rid: rref.id, dia: ui.dia, hora: ui.hora, dur: r.max, servs: ui.servs, nome: ui.nome, total: v.total, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
+    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.servs = []; ui.pac = null; ls.set("sacolinha", []); estado = feita.pago ? "pago" : "pendente"; acompanhar();
     ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);
   } catch (e) {
     console.error(e);
@@ -380,6 +439,8 @@ document.addEventListener("click", async ev => {
     catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById("pixc")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); n.textContent = "Código selecionado — toque em Copiar."; }
   }
 });
+app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) lerFicha(ev.target); });
+app.addEventListener("input", ev => { if (ev.target.id === "fobs") lerFicha(); });
 app.addEventListener("submit", ev => { ev.preventDefault(); if (ev.target.id === "fp") comprarPacote(); else reservar(); });
 
 if (!configurado) app.innerHTML = `<h1>Quase pronto</h1><p>Falta colar a configuração do Firebase no arquivo <b>firebase-config.js</b>.</p>`;
