@@ -112,6 +112,12 @@ const quando = r => `${DL[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}`;
 const tempoTxt = r => r.min === r.max ? tempo(r.max) : tempo(r.min) + " a " + tempo(r.max);
 const podeSeguir = () => R().principais > 0;
 
+/* ---------- aviso do alongamento (cliente nova) ---------- */
+const temAlong = (servs = ui.servs) => (servs || []).some(n => cfg.servicos.find(s => s.nome === n)?.cat === "Alongamento");
+const FOTOS_TXT = "envie no WhatsApp do studio, junto com o comprovante do sinal, <b>fotos das suas unhas</b> (de perto, com boa luz, de cima e de lado). A Carol analisa se é possível fazer o alongamento antes de aprovar o horário.";
+const avisoAlong = () => temAlong() ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>💅 Primeira vez fazendo alongamento no studio?</b><br>
+  Depois de reservar, ${FOTOS_TXT}</div>` : "";
+
 /* ---------- barra da sacolinha ---------- */
 function barra() {
   const mostra = ui.servs.length && ui.passo <= 3 && !ui.compra;
@@ -178,7 +184,7 @@ function vCatalogo() {
     cfg.pacotes.map((p, i) => `<div class="item"><div><div style="font-weight:600">${esc(p.nome)}</div><div class="st"><span class="pr">${reais(p.preco)}</span> · validade de ${p.validade} dias</div></div><button class="btn p" data-comprar="${i}">Comprar</button></div>`).join("");
   h += `<p class="note">Valores de retorno: aplicados na confirmação quando você repete o mesmo procedimento dentro do prazo. Domingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.</p>`;
   if (ui.servs.length && !podeSeguir()) h += `<p class="err">Adicionais e remoções precisam de um procedimento principal.</p>`;
-  return h;
+  return h + avisoAlong();
 }
 function vHorario() {
   const ks = proxDias().filter(k => inicios(k).length), r = R();
@@ -203,6 +209,7 @@ function vConfirmar() {
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(ui.dia, dias[ui.dia]))}</span><b>+ ${reais(v.acr)}</b></div>` : ""}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${p ? "A pagar no dia" : "Total"}</b></span><b>${reais(v.total)}</b></div>
   <p style="margin:8px 0 0"><b>${DL[parse(ui.dia).getDay()]}, ${dm(ui.dia)} às ${ui.hora}</b></p></div>
+  ${avisoAlong()}
   <form id="f"><label for="nome">Seu nome</label><input id="nome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">
   <label for="fone">Seu WhatsApp</label><input id="fone" required inputmode="tel" autocomplete="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}">
   <p class="note">${p ? "Este agendamento usa o saldo do seu pacote, sem sinal. O studio confirma em seguida." :
@@ -240,7 +247,8 @@ const restaMs = () => feita.criadoMs + prazoMin(cfg) * 60e3 - Date.now();
 const mmss = m => { const s = Math.max(0, Math.floor(m / 1000)); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); };
 function vPagamento() {
   const r = feita, resumoBox = `<div class="box"><b>${esc(r.servs.join(" + "))}</b><br>${quando(r)} · ${r.pac ? "pelo pacote" : "total " + reais(r.total)}</div>`;
-  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.`)}` : "";
+  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz uma reserva pelo site e já paguei o sinal:\n${r.servs.join(" + ")}\n${quando(r)}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(cfg.sinal)}.${temAlong(r.servs) ? "\nTambém vou enviar as fotos das minhas unhas para a análise do alongamento." : ""}`)}` : "";
+  const fotos = temAlong(r.servs) && !r.pac ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>📸 Fotos das unhas (alongamento)</b><br>Se é sua primeira vez fazendo alongamento no studio, ${FOTOS_TXT} No WhatsApp, toque no 📎 ou na câmera para anexar as fotos.</div>` : "";
   const nova = `<div class="row"><button class="btn w" data-act="nova">Fazer outro agendamento</button></div>`;
   if (estado === "confirmado") return confirmadoBox(r) + nova;
   if (estado === "recusado") return `<div class="box"><h3>Agendamento não aprovado</h3><p>O studio não conseguiu confirmar este horário.${r.pac ? " O saldo do seu pacote continua o mesmo." : " Se você pagou o sinal, ele será devolvido no seu Pix."}</p></div>${resumoBox}
@@ -250,9 +258,9 @@ function vPagamento() {
   if (estado === "pago") return passos(4) + (r.pac
     ? `<div class="box ok-box"><h3>Pedido enviado</h3><p>O studio vai confirmar seu horário. Esta página mostra quando for aprovado.</p></div>${resumoBox}`
     : `<div class="box ok-box"><h3>Pagamento informado</h3><p>Agora é só enviar o comprovante. A Carol confere e aprova seu horário. Esta página mostra quando for aprovado.</p></div>${resumoBox}
-    ${wa ? `<div class="row"><a class="btn ok w" href="${esc(wa)}" target="_blank" rel="noopener">Enviar comprovante no WhatsApp</a></div>` : ""}`) + nova;
+    ${fotos}${wa ? `<div class="row"><a class="btn ok w" href="${esc(wa)}" target="_blank" rel="noopener">${fotos ? "Enviar comprovante e fotos no WhatsApp" : "Enviar comprovante no WhatsApp"}</a></div>` : ""}`) + nova;
   return passos(4) + `<div class="box"><h3>Pague o sinal em até</h3><div class="cnt" id="cnt">${mmss(restaMs())}</div><p class="st">Seu horário fica guardado enquanto o tempo corre.</p></div>${resumoBox}
-  <div class="box"><h3>Sinal · ${reais(cfg.sinal)}</h3>${blocoPix(cfg.sinal, "SINAL" + r.dia.replace(/-/g, "").slice(2) + r.hora.replace(":", ""))}</div>
+  ${fotos}<div class="box"><h3>Sinal · ${reais(cfg.sinal)}</h3>${blocoPix(cfg.sinal, "SINAL" + r.dia.replace(/-/g, "").slice(2) + r.hora.replace(":", ""))}</div>
   ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
   <div class="row"><button class="btn p w" data-act="paguei" ${ui.enviando ? "disabled" : ""}>${ui.enviando ? "Enviando…" : "Já paguei"}</button></div>
   <div class="row"><button class="btn d w" data-act="desistir">Desistir deste horário</button></div>`;
