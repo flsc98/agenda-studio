@@ -95,8 +95,8 @@ export const CFG_PADRAO = {
   diasVisiveis: 15,
   encaixe: "estrito", // horários oferecidos às clientes: estrito | sobra | livre
   passarSemana: {}, passarMin: 30, // períodos que podem passar um pouco do fim ({"1": ["12:00"]} = fim dos períodos) e quanto
-  // taxas da maquininha (%) repassadas à cliente; vazio/null = não oferece. credito: {"1": 3.5, "2": 5.1, ...}
-  taxasCartao: { debito: null, credito: {} }
+  // taxas do cartão (%) repassadas à cliente; null = não oferece. Padrão: InfinitePay, Link de Pagamento, plano 1 dia útil (print de 05/12/2026; o link não aceita débito)
+  taxasCartao: { debito: null, credito: { 1: 4.2, 2: 6.09, 3: 7.01, 4: 7.91, 5: 8.8, 6: 9.67, 7: 12.59, 8: 13.42, 9: 14.25, 10: 15.06, 11: 15.87, 12: 16.66 } }
 };
 /** Garante campos novos em configurações salvas por versões antigas. */
 export function normalizaCfg(c) {
