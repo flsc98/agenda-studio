@@ -114,7 +114,7 @@ const podeSeguir = () => R().principais > 0;
 
 /* ---------- aviso do alongamento (cliente nova) ---------- */
 const temAlong = (servs = ui.servs) => (servs || []).some(n => cfg.servicos.find(s => s.nome === n)?.cat === "Alongamento");
-const FOTOS_TXT = "envie no WhatsApp do studio, junto com o comprovante do sinal, <b>fotos das suas unhas</b> (de perto, com boa luz, de cima e de lado). A Carol analisa se é possível fazer o alongamento antes de aprovar o horário.";
+const FOTOS_TXT = "envie no WhatsApp do studio, junto com o comprovante do sinal, <b>fotos das suas unhas</b> (de perto, com boa luz, de cima e de lado). A Carol analisa se é possível fazer o alongamento antes de aprovar o horário. Se não for possível, o valor do sinal será estornado.";
 const avisoAlong = () => temAlong() ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>💅 Primeira vez fazendo alongamento no studio?</b><br>
   Depois de reservar, ${FOTOS_TXT}</div>` : "";
 
