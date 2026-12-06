@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic } from "../comum.js?v=5.14";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora } from "../comum.js?v=5.15";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -106,8 +106,8 @@ function valores(dia) {
   const pc = itensPac(); let soma = 0;
   const fin = FIN(), rot = rotulosItens(fin.servs, fin.adics);
   const itens = fin.servs.map((n, k) => { const s = cfg.servicos.find(x => x.nome === n); if (pc[n] > 0) { pc[n]--; return { ...s, nome: rot[k], pago: 0, pacote: true }; } soma += +s.preco; return { ...s, nome: rot[k], pago: +s.preco }; });
-  const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0;
-  return { itens, soma, acr, total: soma + acr };
+  const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0, acrH = dia && ui.hora ? acrescimoHora(cfg, ui.hora) : 0;
+  return { itens, soma, acr, acrH, total: soma + acr + acrH };
 }
 const inicios = k => iniciosLivres(cfg, k, dias[k], ocup[k], R().max, new Date(), cfg.encaixe || "estrito", R().min);
 const proxDias = () => Array.from({ length: cfg.diasVisiveis || 15 }, (_, i) => somaDias(hoje(), i));
@@ -269,7 +269,8 @@ function vHorario() {
     const esp = diaEspecial(ui.dia, dias[ui.dia]);
     h += `<div class="days" id="strip">${ks.map(k => { const d = parse(k), e = diaEspecial(k, dias[k]); return `<button class="day" data-dia="${k}" aria-current="${k === ui.dia}"><small>${k === hoje() ? "Hoje" : DS[d.getDay()]}</small><b>${d.getDate()}</b><i>${e ? "+" + reais(cfg.acrescimo).replace("R$ ", "") : inicios(k).length + " hor."}</i></button>`; }).join("")}</div>
     <div class="sum"><h2 style="font-size:19px">${DL[parse(ui.dia).getDay()]}, ${dm(ui.dia)}</h2>${esp ? `<span class="chip">${esc(esp)} · + ${reais(cfg.acrescimo)}</span>` : ""}</div>
-    <div class="grid">${inicios(ui.dia).map(t => `<button class="hb" data-hora="${t}" aria-pressed="${ui.hora === t}">${t}</button>`).join("")}</div>
+    <div class="grid">${inicios(ui.dia).map(t => `<button class="hb" data-hora="${t}" aria-pressed="${ui.hora === t}">${t}${acrescimoHora(cfg, t) ? `<small style="display:block;font-size:12px;font-weight:600">+ ${reais(acrescimoHora(cfg, t))}</small>` : ""}</button>`).join("")}</div>
+    ${inicios(ui.dia).some(t => acrescimoHora(cfg, t)) ? `<p class="st">Horários marcados com + R$ têm um valor a mais.</p>` : ""}
     ${ui.hora ? `<p class="note">Das ${ui.hora} até no máximo ${fromM(toM(ui.hora) + r.max)}.</p>` : ""}`;
   }
   return h + `<div class="row"><button class="btn w" data-act="ir1">Voltar</button><button class="btn p w" data-act="ir3" ${ui.hora ? "" : "disabled"}>Continuar</button></div>`;
@@ -280,6 +281,7 @@ function vConfirmar() {
   return passos(3) + `<h2>Confira e confirme</h2>
   <div class="box" style="margin-top:10px">${v.itens.map(s => `<div class="svc"><span>${esc(s.nome)}</span><b>${s.pacote ? "pacote" : reais(s.pago)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(ui.dia, dias[ui.dia]))}</span><b>+ ${reais(v.acr)}</b></div>` : ""}
+  ${v.acrH ? `<div class="svc"><span>Horário especial (${esc(faixaHora(cfg, ui.hora).de)}–${esc(faixaHora(cfg, ui.hora).ate)})</span><b>+ ${reais(v.acrH)}</b></div>` : ""}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${p ? "A pagar no dia" : "Total"}</b></span><b>${reais(v.total)}</b></div>
   <p style="margin:8px 0 0"><b>${DL[parse(ui.dia).getDay()]}, ${dm(ui.dia)} às ${ui.hora}</b></p></div>
   ${avisoAlong()}
@@ -401,15 +403,15 @@ async function reservar() {
     const b = writeBatch(db), rref = doc(collection(db, "reservas"));
     blocosDe(ui.hora, r.max).forEach(t => b.set(doc(db, "ocupados", idHorario(ui.dia, t)), pac ? { dia: ui.dia, hora: t, ini: ui.hora, st: "pago", pac, criado: serverTimestamp() } : { dia: ui.dia, hora: t, ini: ui.hora, st: "pendente", criado: serverTimestamp() }));
     const dados = { dia: ui.dia, hora: ui.hora, nome: ui.nome, fone: ui.fone, cid: idCliente(ui.fone, ui.nome), servs: FIN().servs, serv: servTexto(FIN().servs, FIN().adics), ...(Object.keys(FIN().adics).length ? { adics: FIN().adics } : {}),
-      dur: r.max, total: v.soma, acrescimo: v.acr, status: "pendente", criado: serverTimestamp() };
+      dur: r.max, total: v.soma, acrescimo: v.acr, ...(v.acrH ? { acrHora: v.acrH } : {}), status: "pendente", criado: serverTimestamp() };
     if (pac) Object.assign(dados, { pacote: pac, itensPac: ip, pago: true });
     if (conta) dados.uid = conta.uid;
     const fx = pac ? null : dadosFicha(); if (fx) dados.ficha = fx;
     b.set(rref, dados);
     try { await b.commit(); }
     catch (e) { // regras antigas (sem o campo ficha): reserva mesmo assim, para não perder o horário
-      if ((!fx && !dados.adics) || e.code !== "permission-denied") throw e;
-      console.warn("ficha/adicionais não aceitos pelas regras; reservando sem eles", e); delete dados.ficha; delete dados.adics;
+      if ((!fx && !dados.adics && !dados.acrHora) || e.code !== "permission-denied") throw e;
+      console.warn("ficha/adicionais não aceitos pelas regras; reservando sem eles", e); delete dados.ficha; delete dados.adics; delete dados.acrHora;
       const b2 = writeBatch(db); blocosDe(ui.hora, r.max).forEach(t => b2.set(doc(db, "ocupados", idHorario(ui.dia, t)), { dia: ui.dia, hora: t, ini: ui.hora, st: "pendente", criado: serverTimestamp() })); b2.set(rref, dados); await b2.commit();
     }
     feita = { fotoD: !pac && tipoMarcado("d"), rid: rref.id, dia: ui.dia, hora: ui.hora, dur: r.max, servs: dados.servs, serv: dados.serv, nome: ui.nome, total: v.total, criadoMs: Date.now(), pago: !!pac, pac: !!pac };

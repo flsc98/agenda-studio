@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.14";
+import { firebaseConfig } from "./firebase-config.js?v=5.15";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -112,6 +112,7 @@ export function normalizaCfg(c) {
   // 06/12/2026: "Remoção de esmaltação em gel feita por outra profissional" virou "Remoção de esmaltação em gel"
   // (cobrada sempre; só não cobra quando vai fazer gel de novo E o último gel foi feito no studio)
   cfg.servicos = cfg.servicos.map(x => x.nome === REM_GEL_V1 ? { ...x, nome: REM_GEL } : x);
+  if (!Array.isArray(cfg.acrHoras)) cfg.acrHoras = [];
   if (!ENCAIXES[cfg.encaixe]) cfg.encaixe = "estrito";
   if (!cfg.orientacoes || [ORIENTACOES_V1, ORIENTACOES_V2].some(t => String(cfg.orientacoes).trim() === t.trim())) cfg.orientacoes = ORIENTACOES_PADRAO;
   return cfg;
@@ -335,6 +336,9 @@ export function diaEspecial(k, dd = {}) {
   return feriadoNacional(k);
 }
 export const acrescimoDia = (cfg, k, dd) => diaEspecial(k, dd) ? +cfg.acrescimo || 0 : 0;
+/** Valor a mais pelo horário de início (Ajustes → "Valor a mais por horário"): cfg.acrHoras = [{ de, ate, valor }]. */
+export const faixaHora = (cfg, hora) => /^\d\d:\d\d$/.test(hora || "") ? (cfg.acrHoras || []).find(f => f && +f.valor > 0 && toM(hora) >= toM(f.de) && toM(hora) < toM(f.ate)) || null : null;
+export const acrescimoHora = (cfg, hora) => +faixaHora(cfg, hora)?.valor || 0;
 
 /**
  * Preço de cada procedimento da reserva, aplicando o valor de retorno quando a cliente
