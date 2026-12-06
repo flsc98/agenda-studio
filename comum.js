@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.7";
+import { firebaseConfig } from "./firebase-config.js?v=5.8";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -94,13 +94,16 @@ export const CFG_PADRAO = {
   pixChave: "+5547920014431", pixNome: "Caroline Ronchi Cardoso", pixCidade: "Itajai",
   diasVisiveis: 15,
   encaixe: "estrito", // horários oferecidos às clientes: estrito | sobra | livre
-  passarSemana: {}, passarMin: 30 // períodos que podem passar um pouco do fim ({"1": ["12:00"]} = fim dos períodos) e quanto
+  passarSemana: {}, passarMin: 30, // períodos que podem passar um pouco do fim ({"1": ["12:00"]} = fim dos períodos) e quanto
+  // taxas da maquininha (%) repassadas à cliente; vazio/null = não oferece. credito: {"1": 3.5, "2": 5.1, ...}
+  taxasCartao: { debito: null, credito: {} }
 };
 /** Garante campos novos em configurações salvas por versões antigas. */
 export function normalizaCfg(c) {
   const cfg = { ...CFG_PADRAO, ...c };
   if (!Array.isArray(cfg.servicos) || cfg.servicos.some(x => typeof x === "string" || !("cat" in x))) cfg.servicos = CFG_PADRAO.servicos;
   if (!Array.isArray(cfg.pacotes)) cfg.pacotes = CFG_PADRAO.pacotes;
+  if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
   if (!ENCAIXES[cfg.encaixe]) cfg.encaixe = "estrito";
@@ -370,4 +373,17 @@ export function pixCopiaCola({ chave: k, nome, cidade, valor, txid = "***" }) {
     campo("59", semAcento(nome).slice(0, 25) || "STUDIO") + campo("60", semAcento(cidade).slice(0, 15) || "BRASIL") +
     campo("62", campo("05", tx)) + "6304";
   return p + crc16(p);
+}
+
+/* ---------- cartão com taxa repassada ---------- */
+/** Valor a cobrar no cartão para o studio receber "valor" cheio depois da taxa: valor ÷ (1 − taxa). */
+export const comTaxa = (valor, taxa) => Math.ceil(+valor / (1 - +taxa / 100) * 100 - 1e-6) / 100;
+const taxaOk = t => t !== null && t !== "" && t !== undefined && !isNaN(+t) && +t >= 0 && +t < 50;
+/** Opções de cartão configuradas em Ajustes, com o valor a cobrar de cada uma. */
+export function opcoesCartao(cfg, valor) {
+  const t = cfg.taxasCartao || {}, cr = t.credito || {}, l = [];
+  if (taxaOk(t.debito)) l.push({ id: "debito", nome: "Débito", parcelas: 1, taxa: +t.debito, total: comTaxa(valor, t.debito) });
+  for (let n = 1; n <= 12; n++) if (taxaOk(cr[n])) { const total = comTaxa(valor, cr[n]);
+    l.push({ id: "c" + n, nome: n === 1 ? "Crédito à vista" : `Crédito ${n}x`, parcelas: n, taxa: +cr[n], total, parcela: Math.ceil(total / n * 100 - 1e-6) / 100 }); }
+  return l;
 }
