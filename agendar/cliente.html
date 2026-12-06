@@ -159,12 +159,15 @@ function cartao(a, i, nome) {
 
 /** Pagamento no dia do atendimento: Pix (QR + copia e cola) e valores no cartão (taxa repassada). */
 function vPagar(a, i) {
-  if (a.status !== "confirmado" || a.pacote || a.pagoDia || !(a.falta > 0) || a.dia !== hoje()) return "";
+  // no dia do atendimento, ou antes, para quem quer pagar o valor todo antecipado
+  if (a.status !== "confirmado" || a.pacote || a.pagoDia || !(a.falta > 0) || a.dia < hoje()) return "";
+  const antes = a.dia > hoje();
   const aberto = ui.pix === i, ops = opcoesCartao(cfg, a.falta);
   const code = cfg.pixChave ? pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor: a.falta, txid: "AT" + a.dia.replace(/-/g, "") + a.hora.replace(":", "") }) : "";
-  return `<div class="row"><button class="btn p w" data-pix="${i}" aria-expanded="${aberto}">💠 Pagar ${reais(a.falta)} com Pix</button></div>
+  return `<div class="row"><button class="btn ${antes ? "" : "p "}w" data-pix="${i}" aria-expanded="${aberto}">💠 ${antes ? `Pagar o valor todo agora (${reais(a.falta)})` : `Pagar ${reais(a.falta)} com Pix`}</button></div>
+  ${antes && !aberto ? `<p class="st" style="margin:4px 0 0">Opcional: se preferir, já pague o restante do atendimento. Se precisar cancelar, vale a regra das 48 h (o sinal pode ficar retido; o resto é devolvido).</p>` : ""}
   ${aberto ? `<div class="pagar">${code ? `<div class="qr" data-qr="${esc(code)}"></div><label>Pix copia e cola</label><div class="pix" id="pixc${i}">${esc(code)}</div>
-    <div class="row"><button class="btn w" data-copiar="${i}">Copiar código Pix</button></div><p class="note" style="margin-bottom:0">No app do banco: Pix → Pix copia e cola → cole o código. Depois mostre o comprovante para o studio.</p>`
+    <div class="row"><button class="btn w" data-copiar="${i}">Copiar código Pix</button></div><p class="note" style="margin-bottom:0">No app do banco: Pix → Pix copia e cola → cole o código. ${antes ? "Depois envie o comprovante no WhatsApp do studio." : "Depois mostre o comprovante para o studio."}</p>`
     : `<p>Peça a chave Pix ao studio.</p>`}
     ${ops.length ? `<details style="margin-top:6px"><summary>Prefere pagar no cartão?</summary><p class="st" style="margin-top:0">No cartão, a taxa da máquina é somada ao valor. Valores aproximados (o valor exato aparece na hora do pagamento):</p><ul class="cartoes">${ops.map(o => `<li><span>${esc(o.nome)}${o.parcelas > 1 ? ` <span class="st">(${o.parcelas}x de ${reais(o.parcela)})</span>` : ""}</span><b>${reais(o.total)}</b></li>`).join("")}</ul></details>` : ""}</div>` : ""}`;
 }
