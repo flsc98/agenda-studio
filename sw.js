@@ -1,7 +1,7 @@
 /* Service worker do app (clientes e Carol).
    Sempre busca a versão mais nova na internet; o que ficou guardado só é usado sem internet.
    Firebase, fontes e outros sites não passam por aqui. */
-const CACHE = "agenda-studio-v4";
+const CACHE = "agenda-studio-v5";
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -22,6 +22,14 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  // Arquivo de agenda (.ics) montado aqui: o iPhone só oferece "Adicionar ao Calendário" para um arquivo com endereço.
+  if (url.pathname.endsWith("/evento.ics")) {
+    const txt = url.searchParams.get("c") || "";
+    if (txt.startsWith("BEGIN:VCALENDAR")) {
+      e.respondWith(new Response(txt, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'inline; filename="agendamento.ics"', "Cache-Control": "no-store" } }));
+      return;
+    }
+  }
   const chave = url.origin + url.pathname; // guarda sem ?ag=… / ?v=…, para não acumular cópias
   const navegar = req.mode === "navigate";
   e.respondWith((async () => {
