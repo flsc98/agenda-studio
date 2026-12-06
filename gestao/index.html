@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../estilo.css?v=5.9">
+<link rel="stylesheet" href="../estilo.css?v=5.10">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="../icones/admin-32.png">
 <link rel="apple-touch-icon" href="../icones/admin-apple.png">
@@ -16,6 +16,7 @@
 <meta name="apple-mobile-web-app-title" content="Gerenciamento">
 <script src="../tema.js?v=1"></script>
 <script src="../app.js?v=2" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 .tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;padding:4px 8px;min-width:66px}
 .tabs .ti{font-size:19px;line-height:1}
@@ -32,6 +33,9 @@
 .sech .seta{width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-3px) rotate(45deg);transition:transform .2s;flex:none;margin-right:4px}
 .sech[aria-expanded=true] .seta{transform:translateY(2px) rotate(-135deg)}
 .sec:not(.fech)>.dobra{margin-top:8px}
+.pagobox{background:var(--okbg);color:var(--ok);border-color:transparent}
+.cop{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}.cop:last-child{border-bottom:0}.cop input{width:20px;height:20px;margin:0;flex:none}.cop span{flex:1}
+.areceber{font-size:clamp(26px,7vw,34px);font-weight:700;color:var(--plum)}
 </style>
 </head>
 <body>
@@ -43,7 +47,7 @@ import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, 
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.7";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.8";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
@@ -154,7 +158,7 @@ const linkAreaPac = p => new URL("../agendar/cliente.html?pac=" + p.cod, locatio
 function montarAgend(r) {
   const v = valores(r);
   return { area: codArea(r.cid), nome: String(r.nome || "").trim().split(" ")[0], dia: r.dia, hora: r.hora, fim: fimDe(r), servs: r.servs || [], status: r.status,
-    total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote };
+    total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote, ...(r.pgto ? { pagoDia: true } : {}) };
 }
 /** JSON com chaves em ordem (para comparar o que está salvo com o que deveria estar) */
 const estavel = v => Array.isArray(v) ? "[" + v.map(estavel).join(",") + "]" : v && typeof v === "object" ? "{" + Object.keys(v).filter(k => k !== "atualizado").sort().map(k => JSON.stringify(k) + ":" + estavel(v[k])).join(",") + "}" : JSON.stringify(v ?? null);
@@ -164,7 +168,7 @@ function montarArea(cid) {
   const ok = histDe(cid).filter(r => r.status === "confirmado" || r.status === "faltou" || (r.status === "pendente" && r.dia >= hoje()));
   const fut = ok.filter(r => r.dia >= hoje() && r.status !== "faltou"), pas = ok.filter(r => r.dia < hoje()).sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora)).slice(0, 40);
   const ats = [...fut, ...pas].sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)).map(r => { const v = valores(r);
-    return { dia: r.dia, hora: r.hora, fim: fimDe(r), servs: r.servs || [], status: r.status, total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote }; });
+    return { dia: r.dia, hora: r.hora, fim: fimDe(r), servs: r.servs || [], status: r.status, total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote, ...(r.pgto ? { pagoDia: true } : {}) }; });
   const at = statsDe(cid).at;
   const retornos = cfg.servicos.filter(x => x.diasRet && x.precoRet != null && x.precoRet !== "").map(x => { const u = at.find(r => (r.servs || []).includes(x.nome)); const ate = u ? somaDias(u.dia, +x.diasRet) : null;
     return ate && ate >= hoje() ? { nome: x.nome, preco: +x.precoRet, normal: +x.preco, ate } : null; }).filter(Boolean);
@@ -439,6 +443,53 @@ function cronoAcao(id, act) {
   if (act === "continuar") { if (c.pausaDesde) c.pausas += t - c.pausaDesde; c.pausaDesde = null; c.fim = null; } // depois de finalizar sem querer, o tempo até agora conta
   if (act === "finalizar") { c.fim = c.pausaDesde || t; c.pausaDesde = null; aviso = `Atendimento de ${r.nome}: ${tempo(minDe(cronoMs(c)))}.`; }
   cronoGravar(r, c);
+  // ao finalizar, já mostra quanto cobrar e as formas de pagamento
+  if (act === "finalizar" && r.status === "confirmado" && !r.pgto && valores(r).falta > 0) abrirCobrar(r);
+}
+
+/* ================= cobrança no fim do atendimento ================= */
+// reservas/{id}.pgto = { forma: pix|dinheiro|cartao, valor (o que a cliente pagou), liquido (o que fica para o studio), nome, parcelas, taxa, em (ms) }
+const pgTxt = p => p.forma === "pix" ? `Pix ${reais(p.valor)}` : p.forma === "dinheiro" ? `Dinheiro ${reais(p.valor)}`
+  : `${p.nome || "Cartão"} ${reais(p.valor)}${p.parcelas > 1 ? ` (${p.parcelas}x)` : ""}${p.taxa ? ` · taxa ${String(p.taxa).replace(".", ",")}% repassada` : ""}`;
+const pctTxt = t => String(t).replace(".", ",") + "%";
+const pixDe = (r, valor) => cfg.pixChave ? pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor, txid: "AT" + r.id }) : "";
+function textoPixCliente(r, valor, code) {
+  return `Oi, ${String(r.nome || "").trim().split(" ")[0]}! 💅🏻\nO valor do seu atendimento ficou em *${reais(valor)}*.\n\nPara pagar com Pix, copie o código abaixo e cole no app do banco em Pix → Pix copia e cola:\n\n${code}${r.ag || r.dia >= hoje() ? `\n\nSe preferir, o QR Code e o botão de copiar estão aqui: ${linkAgend(r)}` : ""}`;
+}
+function abrirCobrar(r) {
+  if (!r) return;
+  const v = valores(r), falta = v.falta, p = r.pgto, rid = r.id;
+  let h = `<h3>💰 Cobrar · ${esc(r.nome)}</h3><p class="st">${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · ${esc(r.serv)}</p>
+  <div class="box"><div class="svc"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>${v.sinal ? `<div class="svc"><span>Sinal já pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}
+  <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;align-items:center"><span><b>A receber</b></span><span class="areceber">${reais(falta)}</span></div></div>`;
+  if (p) return abrirSheet(h + `<div class="box pagobox"><b>✓ Pago</b> · ${esc(pgTxt(p))}<br><span class="st">Registrado em ${dm(chave(new Date(p.em)))} às ${hhmm(p.em)}</span></div>
+    <div class="row"><button class="btn w" data-desfpg="${rid}">Desfazer pagamento</button><button class="btn w" data-act="close">Fechar</button></div>`);
+  if (falta <= 0) return abrirSheet(h + `<p class="st">Nada a receber neste atendimento${r.pacote ? " (pacote)" : ""}.</p><div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
+  const code = pixDe(r, falta), ops = opcoesCartao(cfg, falta);
+  h += `<div class="box"><h3>Pix</h3>${code ? `<div class="qr" id="qrcob"></div><p class="st" style="text-align:center;margin-top:-4px">A cliente aponta a câmera do app do banco para o QR Code.</p>
+    <div class="pix" id="pixcob">${esc(code)}</div><div class="row"><button class="btn w" data-copy="pixcob">Copiar código</button>${r.fone ? `<a class="btn w" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoPixCliente(r, falta, code))}">Enviar Pix no WhatsApp</a>` : ""}</div>`
+    : `<p class="st">Cadastre a chave Pix em Ajustes → Sinal e Pix para aparecer o QR Code.</p>`}
+    <div class="row"><button class="btn ok w" data-receber="pix" data-rid="${rid}">✓ Recebido no Pix</button></div></div>
+  <div class="box"><h3>Dinheiro</h3><div class="row" style="margin-top:0"><button class="btn ok w" data-receber="dinheiro" data-rid="${rid}">✓ Recebido em dinheiro</button></div></div>
+  <div class="box"><h3>Cartão (InfinitePay)</h3><p class="st" style="margin-top:0">Gere a cobrança no app da InfinitePay com <b>repassar taxas</b> ligado: ele calcula o valor final. Cobre <b>${reais(falta)}</b>.</p>
+    ${ops.length ? `<details><summary class="st">Valores aproximados que a cliente vê</summary>${ops.map(o => `<div class="svc"><span>${esc(o.nome)}${o.parcelas > 1 ? ` <span class="st">(${o.parcelas}x de ${reais(o.parcela)})</span>` : ""}</span><b>${reais(o.total)}</b></div>`).join("")}</details>` : ""}
+    <div class="g2"><div><label for="cobfp">Como pagou</label><select id="cobfp"><option value="1">Crédito à vista</option>${[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => `<option value="${n}">Crédito ${n}x</option>`).join("")}<option value="0">Débito</option></select></div>
+    <div><label for="cobcv">Total pago pela cliente <span class="st">(opcional)</span></label><input id="cobcv" inputmode="decimal" placeholder="${reais(falta)}"></div></div>
+    <div class="row"><button class="btn ok w" data-receber="cartao" data-rid="${rid}">✓ Recebido no cartão</button></div><p class="err" id="coberr"></p></div>
+  <div class="row"><button class="btn w" data-act="close">Agora não</button></div>`;
+  abrirSheet(h);
+  if (code) setTimeout(() => { const q = document.getElementById("qrcob"); if (q && window.QRCode && !q.children.length) new QRCode(q, { text: code, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M }); }, 0);
+}
+function receber(r, forma) {
+  const v = valores(r), pg = { forma, valor: v.falta, liquido: v.falta, em: Date.now() };
+  if (forma === "cartao") {
+    // a InfinitePay calcula o repasse; aqui só registra como pagou e, se ela quiser, quanto a cliente pagou com a taxa
+    const n = +val("cobfp"), tv = val("cobcv").replace(/[R$\s]/g, "").replace(/\.(?=\d{3})/g, "").replace(",", "."), cobrado = tv === "" ? v.falta : Number(tv);
+    if (isNaN(cobrado) || cobrado < v.falta) { const e = document.getElementById("coberr"); if (e) e.textContent = `O total pago pela cliente não pode ser menor que ${reais(v.falta)}.`; return; }
+    Object.assign(pg, { nome: n ? (n === 1 ? "Crédito à vista" : `Crédito ${n}x`) : "Débito", parcelas: n || 1, valor: Math.round(cobrado * 100) / 100,
+      taxa: cobrado > v.falta ? Math.round((1 - v.falta / cobrado) * 10000) / 100 : 0 });
+  }
+  return agir(() => updateDoc(doc(db, "reservas", r.id), { pgto: pg }), `Pagamento registrado: ${pgTxt(pg)}.`);
 }
 /** Editar: esqueceu de iniciar, finalizou atrasado, pausas. Horários no dia do atendimento. */
 function abrirCronoEditar(r) {
@@ -818,6 +869,14 @@ function vCaixa() {
   ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? soma(conf) / conf.length : 0), "por atendimento")}</div>
   <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(n)} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
     <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div></div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
+  ${(() => { const at = feitos.filter(r => !r.historico && !r.pacote), comPg = at.filter(r => r.pgto), sem = at.filter(r => !r.pgto && valores(r).falta > 0);
+    const f = { pix: 0, dinheiro: 0, cartao: 0 }, n = { pix: 0, dinheiro: 0, cartao: 0 }; let taxas = 0;
+    comPg.forEach(r => { const k = r.pgto.forma in f ? r.pgto.forma : "cartao"; f[k] += +r.pgto.liquido || 0; n[k]++; if (k === "cartao") taxas += (+r.pgto.valor || 0) - (+r.pgto.liquido || 0); });
+    if (!comPg.length && !sem.length) return "";
+    const li = (rot, k) => `<div class="svc"><span>${rot} <span class="st">· ${n[k]}x</span></span><b>${reais(f[k])}</b></div>`;
+    return `<div class="box"><h3>Recebido no dia do atendimento</h3><p class="st" style="margin-top:0">O que a cliente pagou depois do sinal, pela forma registrada no botão Cobrar.</p>
+    ${li("💠 Pix", "pix")}${li("💵 Dinheiro", "dinheiro")}${li("💳 Cartão", "cartao")}${taxas > 0 ? `<div class="svc"><span class="st">Taxas do cartão pagas pelas clientes</span><span class="st">${reais(taxas)}</span></div>` : ""}
+    ${sem.length ? `<div class="svc"><span>Sem pagamento registrado <span class="st">· ${sem.length}x</span></span><b>${reais(sem.reduce((t, r) => t + valores(r).falta, 0))}</b></div>` : ""}</div>`; })()}
   <div class="box"><h3>Outros números</h3><div class="svc"><span>Faltas</span><b>${faltas.length}</b></div><div class="svc"><span>Sinais retidos (faltas e cancelamentos)</span><b>${reais(retidos)}</b></div>
   <div class="svc"><span>Domingos e feriados (acréscimos)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acr, 0))}</b></div><div class="svc"><span>Estornos feitos</span><b>${estFeitos}</b></div></div>
   <div class="box"><h3>Atendimentos de antes do app</h3><p class="st" style="margin-top:0">Lance atendimentos já feitos (com a data e o valor recebido). Entram no Faturamento do mês, no histórico da cliente, no "cliente desde" e no valor de retorno.</p>
@@ -1024,6 +1083,12 @@ function vAjustes() {
   <div class="row"><button type="button" class="btn w" data-act="testapix">Testar Pix</button></div>
   <label for="wz">WhatsApp do studio (recebe os comprovantes)</label><input id="wz" inputmode="tel" value="${esc(c.whatsapp)}" placeholder="(11) 91234-5678">
   <label for="end">Endereço do studio (vai na mensagem de agendamento e no lembrete)</label><input id="end" value="${esc(c.endereco || "")}" placeholder="Rua, número, bairro"></div>
+  <div class="box"><h3>💳 Cartão (taxas repassadas)</h3><p class="st">Taxas da InfinitePay (em %), só para mostrar à cliente quanto fica, aproximadamente, no cartão. A cobrança de verdade é feita no app da InfinitePay com "repassar taxas". Deixe vazio o que você não aceita.</p>
+  ${(() => { const t = c.taxasCartao || {}, cr = t.credito || {}, vv = x => x === null || x === undefined || x === "" ? "" : String(x).replace(".", ","),
+      cp = (id, rot, x) => `<div><label for="${id}">${rot}</label><input id="${id}" inputmode="decimal" placeholder="ex.: 3,5" value="${vv(x)}"></div>`;
+    return `<div class="g2">${cp("txd", "Débito (%)", t.debito)}${cp("txc1", "Crédito à vista (%)", cr[1])}</div>
+    <label style="margin-top:10px">Crédito parcelado (%)</label><div class="g2">${[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => cp("txc" + n, n + "x", cr[n])).join("")}</div>`; })()}
+  <p class="note">Conta usada: valor ÷ (1 − taxa). Ex.: R$ 100 com taxa de 4% → R$ 104,17. As taxas ficam no app da InfinitePay (Taxas). Se elas mudarem, atualize aqui.</p></div>
   <div class="box"><h3>Orientações para as clientes</h3><p class="st">Aparecem depois do horário confirmado e na mensagem de agendamento.</p><textarea id="ori" style="min-height:220px">${esc(c.orientacoes || "")}</textarea></div>
   <div class="box"><h3>💬 Mensagem para clientes sumidas</h3><p class="st">Vai no botão "Enviar mensagem de saudade" (clientes com mais de ${DIAS_SAUDADE} dias sem vir). Palavras trocadas sozinhas: {nome} primeiro nome · {dias} dias sem vir · {procedimento} último procedimento · {studio} nome do studio · {link} página de agendamento.</p><textarea id="msgsd" style="min-height:220px">${esc(String(c.msgSaudade || "").trim() || MSG_SAUDADE_PADRAO)}</textarea></div>
   <div class="row"><button class="btn p w">Salvar ajustes</button></div></form>
@@ -1135,7 +1200,8 @@ function abrirReserva(id) {
   <div class="box"><b>${esc(r.serv)}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}</div>
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(i.nome)}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
-  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}<div class="svc"><span><b>Falta receber</b></span><b>${reais(v.falta)}</b></div></div>
+  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : "Falta receber"}</b></span><b>${reais(v.falta)}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>` : ""}</div>
+  ${r.status === "confirmado" && !r.historico && (v.falta > 0 || r.pgto) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : "💰 Cobrar " + reais(v.falta)}</button></div>` : ""}
   ${r.historico ? `<p class="st">Registrado à mão (atendimento de antes do app).</p><div class="row" style="margin-top:-6px"><button class="btn mini d w" data-apaghist="${r.id}">Apagar este registro</button></div>` : ""}
   ${ativa(r) || r.dia >= somaDias(hoje(), -60) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-valor="${r.id}">${v.fixo ? "Alterar valor combinado" : "Alterar valor (personalizado)"}</button></div>` : ""}
   ${podeCrono(r) ? vCrono(r) : ""}
@@ -1170,6 +1236,9 @@ document.addEventListener("click", async ev => {
   if (d.envp) { const [, , a, b] = PRESETS.find(x => x[0] === d.envp); ui.envDe = somaDias(hoje(), a); ui.envAte = somaDias(hoje(), b); salvaUI(); render(); return; }
   const r = id => reservas.find(x => x.id === id);
   if (d.conf) return confirmar(r(d.conf));
+  if (d.cobrar) return abrirCobrar(r(d.cobrar));
+  if (d.receber) return receber(r(d.rid), d.receber);
+  if (d.desfpg) { if (!confirm("Desfazer o registro deste pagamento?")) return; const id = d.desfpg; return agir(() => updateDoc(doc(db, "reservas", id), { pgto: deleteField() }), "Pagamento desfeito.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
   if (d.valor) return abrirValor(r(d.valor));
   if (d.apaghist) { if (!confirm("Apagar este atendimento registrado à mão? O valor sai do Faturamento.")) return; const id = d.apaghist; return agir(async () => { const b = writeBatch(db); b.delete(doc(db, "reservas", id)); await b.commit(); }, "Registro apagado."); }
   if (d.valtab) return agir(() => updateDoc(doc(db, "reservas", d.valtab), { valorFixo: deleteField() }), "Valor da tabela restaurado.").then(() => { if (!erro) abrirReserva(d.valtab); });
@@ -1292,7 +1361,9 @@ document.addEventListener("submit", async ev => {
       msgSaudade: (t => t === MSG_SAUDADE_PADRAO.trim() ? "" : t)(document.getElementById("msgsd").value.trim()),
       pixChave: v("pk"), pixNome: v("pn"), pixCidade: v("pc"), whatsapp: v("wz"),
       encaixe: document.querySelector("[name=encaixe]:checked")?.value || "estrito",
-      passarMin: +val("passamin") || 30 };
+      passarMin: +val("passamin") || 30,
+      taxasCartao: (() => { const tx = id => { const t = val(id).replace(",", ".").replace("%", ""); if (t === "") return null; const n = Number(t); return isNaN(n) || n < 0 || n >= 50 ? null : Math.round(n * 100) / 100; };
+        return { debito: tx("txd"), credito: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => [n, tx("txc" + n)])) }; })() };
     agir(() => setDoc(doc(db, "config", "studio"), novo, { merge: true }), "Ajustes salvos.");
   }
 });
