@@ -1435,11 +1435,13 @@ document.addEventListener("click", async ev => {
   if (d.day) { ui.sel = d.day; salvaUI(); render(); return; }
   if (d.livre) return abrirSheet(`<h3>Horário livre · ${dm(dia)}</h3><p class="st">${d.livre} até ${d.ate || fromM(toM(d.livre) + G)}</p>
     <div class="row"><button class="btn p w" data-agendarlivre="${d.livre}">+ Agendar neste horário</button></div>
+    <div class="row"><button class="btn w" data-horadialivre="${dia}">🕘 Alterar o horário de atendimento deste dia</button></div>
     <div class="box" style="margin-top:14px"><h3>Tirar da agenda</h3><p class="st" style="margin-top:0">As clientes deixam de ver este horário. Para devolver depois, toque nele na agenda (fica como "Bloqueado").</p>
     <form id="blf"><div class="g2"><div><label for="bde">De</label><input id="bde" type="time" step="300" value="${d.livre}" required></div><div><label for="bat">Até</label><input id="bat" type="time" step="300" value="${d.ate || fromM(toM(d.livre) + G)}" required></div></div>
     <label for="bob">Motivo (opcional)</label><input id="bob" placeholder="Compromisso, folga…">
     <div class="row"><button class="btn d w">Tirar este horário</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form></div>`);
   if (d.agendarlivre) return abrirAgendar({ dia, hora: d.agendarlivre });
+  if (d.horadialivre) return abrirHoraDia(d.horadialivre);
   if (d.aalvo) { const w = document.getElementById("aadw"); if (!w) return;
     const sel = JSON.parse(w.dataset.sel || "{}"), l = sel[d.aalvo] || [], novo = l.includes(d.alvo) ? l.filter(x => x !== d.alvo) : [...l, d.alvo];
     if (novo.length) sel[d.aalvo] = novo; else delete sel[d.aalvo];
