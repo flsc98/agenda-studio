@@ -1359,9 +1359,11 @@ function abrirImportar() {
   nomes.forEach(n => { const k = palavras(n).join(" "); (porNorm[k] = porNorm[k] || []).push(n); });
   const nAt = n => j.atendimentos.filter(a => a.cliente === n).length;
   abrirSheet(`<h3>Importar planilha</h3><p class="st">${j.atendimentos.length} atendimentos · ${j.custos.length} custos · ${j.materiais.length} materiais · metas de ${Object.keys(j.metas || {}).length} meses. Os nomes dos cadastros não mudam.</p>
-  <div class="box"><b>Clientes da planilha → cadastro no app</b><p class="st" style="margin-top:2px">Confira. "Criar cadastro" cria uma cliente sem telefone (depois dá para juntar pelo 🔗). "Não cadastrar" importa os atendimentos só para os números (Faturamento, Custos e Estatísticas), sem aparecer na lista de clientes.</p>
+  <div class="box"><b>Clientes da planilha → cadastro no app</b><p class="st" style="margin-top:2px">Confira. "Criar cadastro" cria uma cliente sem telefone (depois dá para juntar pelo 🔗). "Não cadastrar" importa os atendimentos só para os números (Faturamento, Custos e Estatísticas), sem aparecer na lista de clientes. Toque no nome do cadastro de cada uma para trocar.</p>
+  <p style="margin:8px 0 4px"><b>Para todas que não têm cadastro no app:</b></p>
+  <div class="row" style="margin-top:0"><button type="button" class="btn mini w" data-imtodas="__novo">Criar cadastro</button><button type="button" class="btn mini w" data-imtodas="__sem">Não cadastrar</button><button type="button" class="btn mini w" data-imtodas="__nao">Não importar</button></div>
   ${nomes.map((n, i) => { const cand = casaNome(n);
-    return `<div style="margin:8px 0"><label for="imc${i}" style="margin:0">${esc(n)} <span class="st">· ${nAt(n)} atend.${cand.length > 1 ? " · mais de um parecido" : ""}</span></label><select id="imc${i}" data-imn="${esc(n)}">
+    return `<div style="margin:8px 0"><label for="imc${i}" style="margin:0">${esc(n)} <span class="st">· ${nAt(n)} atend.${cand.length > 1 ? " · mais de um parecido" : ""}</span></label><select id="imc${i}" data-imn="${esc(n)}" style="${map[n].startsWith("__") ? "border-color:var(--acc)" : ""}">
       <option value="__novo" ${map[n] === "__novo" ? "selected" : ""}>+ Criar cadastro: ${esc(n)}</option>
       <option value="__sem" ${map[n] === "__sem" ? "selected" : ""}>Não cadastrar (atendimentos só no Faturamento)</option>
       <option value="__nao" ${map[n] === "__nao" ? "selected" : ""}>Não importar os atendimentos dela</option>${[...cand, ...todas.filter(c => !cand.includes(c))].map(c => `<option value="${esc(c.id)}" ${map[n] === c.id ? "selected" : ""}>${esc(c.nome)}${c.fone ? " · " + esc(c.fone) : ""}</option>`).join("")}</select></div>`; }).join("")}</div>
@@ -2074,6 +2076,7 @@ document.addEventListener("click", async ev => {
   if (d.act === "tgficha") { ui.cfAberto = !ui.cfAberto; salvaUI(); return render(); }
   if (d.act === "tgmat") { ui.cmAberto = !ui.cmAberto; salvaUI(); return render(); }
   if (d.act === "impok") return importar();
+  if (d.imtodas) { document.querySelectorAll("[data-imn]").forEach(sel => { if (["__novo", "__sem", "__nao"].includes(sel.value)) { sel.value = d.imtodas; imp.map[sel.dataset.imn] = d.imtodas; } }); return; }
   if (d.act === "impdesfazer") return desfazerImport();
   if (d.juntarcli) return abrirJuntar(d.juntarcli);
   if (d.juntar) return juntarClientes(d.juntar, d.em);
