@@ -1114,9 +1114,10 @@ function vCaixa() {
   ${conf.some(r => valores(r).acrH) ? `<div class="svc"><span>Horários especiais (valor a mais)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acrH, 0))}</b></div>` : ""}
   <div class="svc"><span>Domingos e feriados (acréscimos)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acr, 0))}</b></div><div class="svc"><span>Estornos feitos</span><b>${estFeitos}</b></div>${devMes ? `<div class="svc"><span>Valores devolvidos às clientes <span class="st">(já descontados do realizado)</span></span><b>− ${reais(devMes)}</b></div>` : ""}</div>
   <div class="box"><h3>Atendimentos de antes do app</h3><p class="st" style="margin-top:0">Lance atendimentos já feitos (com a data e o valor recebido). Entram no Faturamento do mês, no histórico da cliente, no "cliente desde" e no valor de retorno.</p>
-  ${(() => { const hm = doMes.filter(r => r.historico && r.status === "confirmado").sort((a, b) => a.dia.localeCompare(b.dia));
-    return hm.length ? hm.map(r => `<button class="slot livre" style="grid-template-columns:76px 1fr auto;min-height:52px" data-res="${r.id}"><span class="h" style="font-size:16px">${dma(r.dia)}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(r.serv)}</div></span><b>${reais(totalDe(r))}</b></button>`).join("") : ""; })()}
-  <div class="row"><button class="btn p w" data-act="reghist">+ Registrar atendimento já feito</button></div></div>
+  <div class="row"><button class="btn p w" data-act="reghist">+ Registrar atendimento já feito</button></div>
+  ${(() => { const hm = doMes.filter(r => r.historico && r.status === "confirmado").sort((a, b) => b.dia.localeCompare(a.dia)), fech = !!ui.histFech;
+    return hm.length ? `<button type="button" class="btn w" data-act="tghist" aria-expanded="${!fech}" style="margin-top:10px">${fech ? `▸ Mostrar os ${hm.length} registro${hm.length > 1 ? "s" : ""} do mês` : `▾ Recolher os ${hm.length} registro${hm.length > 1 ? "s" : ""}`}</button>
+    ${fech ? "" : hm.map(r => `<button class="slot livre" style="grid-template-columns:76px 1fr auto;min-height:52px" data-res="${r.id}"><span class="h" style="font-size:16px">${dma(r.dia)}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(r.serv)}</div></span><b>${reais(totalDe(r))}</b></button>`).join("")}` : ""; })()}</div>
   <p class="note">Atendimentos do pacote entram por R$0 (o valor entra quando o pacote é vendido). Adicionais e acréscimos do dia entram no valor do atendimento.</p>`;
 }
 
@@ -1683,6 +1684,7 @@ document.addEventListener("click", async ev => {
   if (a === "agcli") abrirAgendar({ cid: ui.cli });
   if (a === "regpac") abrirRegistrarPacote(ui.cli);
   if (a === "reghist") abrirRegistrarHist();
+  if (a === "tghist") { ui.histFech = !ui.histFech; salvaUI(); return render(); }
   if (a === "voltarcli") { ui.cli = null; salvaUI(); render(); }
   if (a === "novacli") abrirSheet(`<h3>Nova cliente</h3><form id="ncf"><label for="nn">Nome</label><input id="nn" required><label for="nf">WhatsApp</label><input id="nf" inputmode="tel" placeholder="(11) 91234-5678">
     <label for="nds">Cliente desde (opcional)</label><input id="nds" type="date" max="${hoje()}"><p class="st" style="margin:4px 0 0">Só se ela já era cliente antes do app. Se ficar vazio, vale a data do primeiro atendimento.</p><label for="nob">Observações</label><textarea id="nob"></textarea>
