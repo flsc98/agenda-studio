@@ -396,9 +396,9 @@ async function garantirAgend(r) {
     return true;
   } catch (e) { console.warn("link do agendamento:", e); return false; }
 }
-function vComprovante(r) {
+function vComprovante(r, titulo = "Agendamento aprovado") {
   setTimeout(() => garantirAgend(r).then(ok => { const el = document.getElementById("agerr"); if (el && !ok) el.hidden = false; }), 0);
-  return `<h3>Agendamento aprovado</h3><p class="st">${esc(r.nome)} · ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}</p>
+  return `<h3>${titulo}</h3><p class="st">${esc(r.nome)} · ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora}</p>${titulo !== "Agendamento aprovado" ? `<p class="note">Avise a cliente pelo botão da mensagem abaixo (já com a data e o horário novos) e atualize a sua agenda: o evento antigo no Google Agenda/iPhone não muda sozinho.</p>` : ""}
   <p class="err" id="agerr" hidden>O link do agendamento não foi criado (o Firebase recusou). Confira se as regras do Firebase estão publicadas (passo a passo no LEIAME) e abra esta tela de novo antes de enviar.</p>
   <div class="row"><a class="btn ok w" ${r.fone ? `href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoComprovante(r))}"` : ""} target="_blank" rel="noopener">Enviar mensagem de agendamento</a></div>
   <div class="row"><a class="btn p w" href="${esc(linkAgendaCarol(r))}" target="_blank" rel="noopener">📅 Pôr na minha agenda (Google)</a></div>
@@ -1565,6 +1565,52 @@ function iniciosAdmin(dia, dur) {
     if (bl.every(livre)) out.push({ t, fora: !bl.every(b => exp.has(b)) }); }
   return out;
 }
+/* ---------- alterar data e horário de um atendimento confirmado ---------- */
+/** Blocos que são deste atendimento (na data e horário atuais). */
+const blocoMeu = (r, dia, t) => { const o = ocupDoc[idHorario(dia, t)]; return !!o && dia === r.dia && o.ini === r.hora && o.st !== "bloqueado" && !vencido(o, cfg); };
+/** Inícios possíveis para mudar r para o dia (06:00–22:30; os blocos dele mesmo contam como livres). */
+function iniciosRemarcar(r, dia) {
+  const exp = new Set(grade(cfg, dia, dias[dia])), dur = r.dur || G, out = [], agora = new Date().getHours() * 60 + new Date().getMinutes();
+  const livre = t => { const o = ocupDoc[idHorario(dia, t)]; return !o || vencido(o, cfg) || blocoMeu(r, dia, t); };
+  for (let m = 6 * 60; m + dur <= 24 * 60; m += G) { const t = fromM(m), bl = blocosDe(t, dur);
+    if ((r.historico || bl.every(livre)) && (dia !== hoje() || m > agora || r.historico)) out.push({ t, fora: !bl.every(b => exp.has(b)) }); }
+  return out;
+}
+function abrirRemarcar(r) {
+  if (!r) return;
+  abrirSheet(`<h3>📅 Alterar data e horário</h3><p class="st">${esc(r.nome)} · agora: ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora} · ${esc(r.serv)} · ${tempo(r.dur || G)}</p>
+  <form id="rmf" data-id="${r.id}"><div class="g2"><div><label for="rmd">Nova data</label><input id="rmd" type="date" ${r.historico ? `max="${hoje()}"` : ""} value="${r.dia}"></div><div><label for="rmh">Novo horário</label><select id="rmh"></select></div></div>
+  <div class="g2" id="rmxw" hidden><div><label for="rmx">Horário quebrado</label><input id="rmx" type="time" step="300"></div><div></div></div>
+  <p class="st" id="rmn"></p><p class="err" id="rmerr"></p>
+  <div class="row"><button class="btn p w">Salvar nova data e horário</button><button type="button" class="btn w" data-res="${r.id}">Voltar</button></div></form>`);
+  atualizarRemarcar();
+}
+function atualizarRemarcar() {
+  const f = document.getElementById("rmf"); if (!f) return;
+  const r = reservas.find(x => x.id === f.dataset.id); if (!r) return;
+  const dia = val("rmd") || r.dia, sel = document.getElementById("rmh"), atual = sel.value || (dia === r.dia ? r.hora : ""), ops = iniciosRemarcar(r, dia);
+  sel.innerHTML = ops.map(o => `<option value="${o.t}" ${o.t === atual ? "selected" : ""}>${o.t}${o.fora ? " · fora do horário de atendimento" : ""}</option>`).join("") + `<option value="__outro" ${atual === "__outro" ? "selected" : ""}>Outro horário (ex.: 16:15)…</option>`;
+  if (atual !== "__outro" && !ops.some(o => o.t === atual)) { const p = ops.find(o => !o.fora) || ops[0]; if (p) sel.value = p.t; }
+  document.getElementById("rmxw").hidden = sel.value !== "__outro";
+  const h = sel.value === "__outro" ? val("rmx") : sel.value, n = document.getElementById("rmn");
+  n.textContent = h ? `${DL[parse(dia).getDay()]}, ${dm(dia)} · ${h}–${fromM(Math.min(toM(h) + (r.dur || G), 1440))}${diaEspecial(dia, dias[dia]) ? ` · ${diaEspecial(dia, dias[dia])}` : ""}${acrescimoAtend(cfg, h, r.servs) ? ` · horário com valor a mais (+ ${reais(acrescimoAtend(cfg, h, r.servs))})` : ""}` : "";
+}
+async function remarcar(r, dia, hora) {
+  if (!dia || !/^\d\d:\d\d$/.test(hora || "")) throw new Error("escolha a data e o horário");
+  if (dia === r.dia && hora === r.hora) throw new Error("é o mesmo horário de agora");
+  const dur = r.dur || G; if (toM(hora) + dur > 24 * 60) throw new Error("passaria da meia-noite");
+  const b = writeBatch(db), velhos = blocosDe(r.hora, dur), novos = blocosDe(hora, dur);
+  if (!r.historico) {
+    const ref = velhos.map(t => ocupDoc[idHorario(r.dia, t)]).find(o => o && o.ini === r.hora) || {};
+    novos.forEach(t => { const o = ocupDoc[idHorario(dia, t)]; if (o && !vencido(o, cfg) && !blocoMeu(r, dia, t)) throw new Error(`o horário das ${t} de ${dm(dia)} já está ocupado`); });
+    velhos.forEach(t => { if (blocoMeu(r, r.dia, t) && !(dia === r.dia && novos.includes(t))) b.delete(doc(db, "ocupados", idHorario(r.dia, t))); });
+    novos.forEach(t => b.set(doc(db, "ocupados", idHorario(dia, t)), { dia, hora: t, ini: hora, st: ref.st || "agendado", criado: ref.criado || serverTimestamp(), ...(ref.pac ? { pac: ref.pac } : {}) }));
+  }
+  const upd = { dia, hora, horarioAnterior: `${r.dia} ${r.hora}` };
+  if (!r.historico) { upd.acrescimo = acrescimoDia(cfg, dia, dias[dia]); upd.acrHora = acrescimoAtend(cfg, hora, r.servs); }
+  b.update(doc(db, "reservas", r.id), upd);
+  await b.commit();
+}
 /* ---------- propor outro horário para um pedido ---------- */
 /** Inícios livres para mudar o pedido r (os blocos do próprio pedido contam como livres). */
 function iniciosProp(r, dia) {
@@ -1610,6 +1656,7 @@ function abrirReserva(id) {
     <div class="row"${r.sinalRetido ? "" : ` style="margin-top:0"`}><button class="btn mini d w" data-apagres="${r.id}">🗑️ Apagar este agendamento (teste)</button></div>
     <p class="note">Apagar some com o agendamento do histórico da cliente, do Faturamento (inclusive sinal retido) e das Estatísticas.</p></div>` : ""}
   ${r.historico ? `<p class="st">Registrado à mão (atendimento de antes do app).</p><div class="row" style="margin-top:-6px"><button class="btn mini d w" data-apaghist="${r.id}">Apagar este registro</button></div>` : ""}
+  ${r.status === "confirmado" ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-remarcar="${r.id}">📅 Alterar data e horário</button></div>` : ""}
   ${["confirmado", "pendente"].includes(r.status) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-procs="${r.id}">✏️ Alterar ou adicionar procedimentos</button></div>` : ""}
   ${ativa(r) && !r.historico ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-durac="${r.id}">⏱️ Duração: ${tempo(r.dur || G)} (mudar)</button></div>` : ""}
   ${ativa(r) || r.dia >= somaDias(hoje(), -60) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-valor="${r.id}">${v.fixo ? "Alterar valor combinado" : "Alterar valor (personalizado)"}</button></div>` : ""}
@@ -1659,6 +1706,7 @@ document.addEventListener("click", async ev => {
     if (!confirm(`Mudar o pedido de ${x.nome} para ${dm(dia2)} às ${h2} e aprovar?`)) return; return confirmar(x, { dia: dia2, hora: h2 }); }
   if (d.res) return abrirReserva(d.res);
   if (d.procs) return abrirProcs(reservas.find(x => x.id === d.procs));
+  if (d.remarcar) return abrirRemarcar(reservas.find(x => x.id === d.remarcar));
   if (d.durac) return abrirDuracao(r(d.durac));
   if (d.bloq) return abrirSheet(`<h3>Bloqueio · ${d.bloq}</h3><p>Liberar este período bloqueado?</p><div class="row"><button class="btn p w" data-libbloq="${d.bloq}">Liberar</button><button class="btn w" data-act="close">Fechar</button></div>`);
   if (d.libbloq) return agir(() => liberarBloqueio(dia, d.libbloq), "Período liberado.");
@@ -1790,6 +1838,10 @@ document.addEventListener("submit", async ev => {
   if (f === "pvf") { const cod = ev.target.dataset.cod, v = numBR(val("pvv")); if (val("pvv") === "") return;
     return agir(() => updateDoc(doc(db, "pacotes", cod), { valor: v }), `Valor do pacote salvo: ${reais(v)}.`); }
   if (f === "prf") return salvarProcs(ev.target);
+  if (f === "rmf") { const id = ev.target.dataset.id, x = reservas.find(y => y.id === id), dia = val("rmd"), hora = val("rmh") === "__outro" ? val("rmx") : val("rmh");
+    if (!x) return;
+    try { if (!dia || !hora) throw new Error("escolha a data e o horário"); } catch (e) { document.getElementById("rmerr").textContent = "Não deu: " + e.message + "."; return; }
+    return agir(() => remarcar(x, dia, hora), `Horário mudado para ${dm(dia)} às ${hora}.`).then(() => { const y = reservas.find(z => z.id === id); if (erro || !y) return; if (x.historico) abrirReserva(id); else abrirSheet(vComprovante(y, "📅 Horário alterado")); }); }
   if (f === "duf") { const id = ev.target.dataset.id, x = reservas.find(y => y.id === id), dur = +val("duv");
     if (!x || !dur) return;
     return agir(() => mudarDuracao(x, dur), `Duração salva: ${tempo(dur)}.`).then(() => { if (!erro) abrirReserva(id); }); }
@@ -1881,6 +1933,7 @@ document.addEventListener("change", ev => {
     setDoc(doc(db, "config", "studio"), { msgLink: t === MSG_LINK_PADRAO.trim() ? "" : t }, { merge: true }).then(() => { delete ui.lkRasc; }).catch(e => console.warn(e)); }
   if (ev.target.closest("#rhf")) atualizarHist();
   if (ev.target.closest("#prf")) atualizarProcs();
+  if (ev.target.closest("#rmf")) atualizarRemarcar();
   if (ev.target.id === "rpt") { document.getElementById("rpsaldo").innerHTML = camposSaldo(+ev.target.value); document.getElementById("rpv").value = cfg.pacotes[+ev.target.value]?.preco ?? 0; }
   if (ev.target.id === "rpt" || ev.target.id === "rpd") notaRegistrar();
   if (ev.target.id === "estde" || ev.target.id === "estate") { // calendário das Estatísticas
