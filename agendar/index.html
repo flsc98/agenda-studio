@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora } from "../comum.js?v=5.20";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora } from "../comum.js?v=5.21";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -194,10 +194,13 @@ function render() {
   const fb = document.querySelector(".filtro [aria-pressed=true]"); if (fb) fb.parentElement.scrollLeft = fb.offsetLeft - 16;
   document.getElementById("strip")?.querySelector("[aria-current=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
 }
+/** "O que inclui" do procedimento/pacote (texto pequeno embaixo do nome). */
+const vDesc = x => x?.desc ? `<div class="st" style="margin:2px 0 4px">${esc(x.desc)}</div>` : "";
 function cartaoItem(s, limite) {
   const on = ui.servs.includes(s.nome), ret = s.precoRet != null && s.precoRet !== "" && s.diasRet;
   const naoPode = !on && limite != null && limite <= 0;
   return `<div class="item ${on ? "on" : ""}"><div><div style="font-weight:600">${esc(s.nome)}</div>
+  ${vDesc(s)}
   <div class="st">${+s.max ? faixa(s) + " · " : ""}<span class="pr">${ui.pac && limite != null ? "no pacote" : reais(s.preco)}</span>${ret && !(ui.pac && limite != null) ? ` · retorno em até ${s.diasRet} dias: ${reais(s.precoRet)}` : ""}</div></div>
   <button class="btn ${on ? "" : "p"}" data-serv="${esc(s.nome)}" aria-pressed="${on}" ${naoPode ? "disabled" : ""}>${on ? "Remover" : "Adicionar"}</button>${on ? vAdicsDe(s) : ""}</div>`;
 }
@@ -253,7 +256,7 @@ function vCatalogo() {
     h += `<h3 class="cat">${esc(c)}</h3>` + l.map(s => cartaoItem(s)).join("");
   });
   if (cfg.pacotes.length && ver("Pacotes")) h += `<h3 class="cat">Pacotes</h3><p class="st" style="margin-top:-4px">Pagamento total antecipado. Você agenda cada atendimento quando quiser, dentro da validade.</p>` +
-    cfg.pacotes.map((p, i) => `<div class="item"><div><div style="font-weight:600">${esc(p.nome)}</div><div class="st"><span class="pr">${reais(p.preco)}</span> · validade de ${p.validade} dias</div></div><button class="btn p" data-comprar="${i}">Comprar</button></div>`).join("");
+    cfg.pacotes.map((p, i) => `<div class="item"><div><div style="font-weight:600">${esc(p.nome)}</div>${vDesc(p)}<div class="st"><span class="pr">${reais(p.preco)}</span> · validade de ${p.validade} dias</div></div><button class="btn p" data-comprar="${i}">Comprar</button></div>`).join("");
   h += `<p class="note">Adicionais e remoções: escolha dentro do procedimento, depois de adicioná-lo. Valores de retorno: aplicados na confirmação quando você repete o mesmo procedimento dentro do prazo. Domingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.</p>`;
   if (ui.servs.length && !podeSeguir()) h += `<p class="err">Adicionais e remoções precisam de um procedimento principal.</p>`;
   return h + avisoAlong();
@@ -367,7 +370,7 @@ function vCompra() {
       <div class="row"><button class="btn p w" data-act="pagueipac" ${ui.enviando ? "disabled" : ""}>Já paguei</button></div>${voltar}`;
   }
   const pk = cfg.pacotes[c.idx];
-  return `<h2>${esc(pk.nome)}</h2><div class="box" style="margin-top:10px">${Object.entries(pk.itens).map(([k, v]) => `<div class="svc"><span>${esc(k)}</span><b>${v}x</b></div>`).join("")}
+  return `<h2>${esc(pk.nome)}</h2>${pk.desc ? `<p class="st">${esc(pk.desc)}</p>` : ""}<div class="box" style="margin-top:10px">${Object.entries(pk.itens).map(([k, v]) => `<div class="svc"><span>${esc(k)}</span><b>${v}x</b></div>`).join("")}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Total à vista</b></span><b>${reais(pk.preco)}</b></div>
   <p class="note">O pacote tem <b>validade de ${pk.validade} dias</b> a partir da confirmação do pagamento. Você agenda cada atendimento quando quiser, e o que não for agendado fica como saldo até o fim da validade.</p></div>
   <form id="fp"><label for="pnome">Seu nome</label><input id="pnome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">

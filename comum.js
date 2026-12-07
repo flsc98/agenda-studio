@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.20";
+import { firebaseConfig } from "./firebase-config.js?v=5.21";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -60,6 +60,24 @@ const ORIENTACOES_V1 = `• Se acontecer algum imprevisto, pedimos que avise com
 • Pedimos que não chegue com muita antecedência: o ideal é chegar no máximo 5 minutos antes do horário marcado.
 • Para procedimentos de esmaltação em gel — incluindo Alongamento Soft Gel e Banho de Gel — há cuidados recomendados para prolongar o resultado. As orientações serão explicadas durante o atendimento.
 Agradecemos a compreensão e esperamos você! 💅🏻🤍`;
+/** "O que inclui" padrão de cada procedimento/pacote (campo desc). */
+export const DESC_PADRAO = {
+  "Alongamento Soft Gel": "Inclui cuticulagem, lixamento, preparação da unha, preparação e aplicação do Soft Gel, esmalte em gel e top coat.",
+  "Banho de gel": "Inclui cuticulagem, lixamento, preparação da unha, aplicação do gel construtor, lixamento, esmalte em gel e top coat.",
+  "Esmaltação em gel com blindagem nas mãos": "Inclui cuticulagem, lixamento, preparação da unha, blindagem com duas camadas de gel base, esmalte em gel e top coat.",
+  "Esmaltação em gel com blindagem nos pés": "Inclui cuticulagem, lixamento, preparação da unha, blindagem com duas camadas de gel base, esmalte em gel e top coat.",
+  "Pé": "Inclui cuticulagem, lixamento, base, esmalte e top coat.",
+  "Mão": "Inclui cuticulagem, lixamento, base, esmalte e top coat.",
+  "Pacote 4 mãos e 2 pés": "Pacote com quatro procedimentos de mão e dois de pé (esmaltação tradicional).",
+  "Pacote 2 mãos e 2 pés": "Pacote com dois procedimentos de mão e dois de pé (esmaltação tradicional)."
+};
+/** Preenche o "O que inclui" (desc) só onde está vazio, casando pelo nome. Devolve { servicos, pacotes } ou null se não muda.
+ * O app da Carol grava uma vez (migr.descricoes: true), então um texto apagado por ela não volta. */
+export function migrarDescricoes(c) {
+  if (c?.migr?.descricoes) return null;
+  const pre = l => Array.isArray(l) ? l.map(x => x && typeof x === "object" && !x.desc && DESC_PADRAO[x.nome] ? { ...x, desc: DESC_PADRAO[x.nome] } : x) : l;
+  return { servicos: pre(c?.servicos), pacotes: pre(c?.pacotes) };
+}
 export const CFG_PADRAO = {
   nome: "Studio Carol Cardoso",
   dias: [1, 2, 3, 4, 5, 6],
@@ -68,12 +86,12 @@ export const CFG_PADRAO = {
   // preco = valor normal; precoRet = valor de retorno se a cliente fez o MESMO procedimento há até diasRet dias
   // min/max = tempo estimado em minutos (a agenda reserva o máximo); adicional = só junto com outro procedimento
   servicos: [
-    { cat: ALONG, nome: "Alongamento Soft Gel", preco: 125, precoRet: 120, diasRet: 15, min: 180, max: 210 },
-    { cat: GEL, nome: "Banho de gel", preco: 90, precoRet: 85, diasRet: 15, min: 120, max: 150 },
-    { cat: GEL, nome: "Esmaltação em gel com blindagem nas mãos", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150 },
-    { cat: GEL, nome: "Esmaltação em gel com blindagem nos pés", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150 },
-    { cat: TRAD, nome: "Pé", preco: 50, precoRet: 45, diasRet: 7, min: 60, max: 90 },
-    { cat: TRAD, nome: "Mão", preco: 40, precoRet: 35, diasRet: 7, min: 60, max: 90 },
+    { cat: ALONG, nome: "Alongamento Soft Gel", preco: 125, precoRet: 120, diasRet: 15, min: 180, max: 210, desc: DESC_PADRAO["Alongamento Soft Gel"] },
+    { cat: GEL, nome: "Banho de gel", preco: 90, precoRet: 85, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Banho de gel"] },
+    { cat: GEL, nome: "Esmaltação em gel com blindagem nas mãos", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Esmaltação em gel com blindagem nas mãos"] },
+    { cat: GEL, nome: "Esmaltação em gel com blindagem nos pés", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Esmaltação em gel com blindagem nos pés"] },
+    { cat: TRAD, nome: "Pé", preco: 50, precoRet: 45, diasRet: 7, min: 60, max: 90, desc: DESC_PADRAO["Pé"] },
+    { cat: TRAD, nome: "Mão", preco: 40, precoRet: 35, diasRet: 7, min: 60, max: 90, desc: DESC_PADRAO["Mão"] },
     { cat: ADIC, nome: "Desenhos simples, traços ou francesinha", preco: 10, min: 0, max: 15, adicional: true },
     { cat: ADIC, nome: "Acabamento cromado", preco: 10, min: 0, max: 15, adicional: true },
     { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true },
@@ -83,8 +101,8 @@ export const CFG_PADRAO = {
   ],
   // pacotes: pagos à vista; o saldo vale por "validade" dias a partir da aprovação do pagamento
   pacotes: [
-    { nome: "Pacote 4 mãos e 2 pés", preco: 230, itens: { "Mão": 4, "Pé": 2 }, validade: 30 },
-    { nome: "Pacote 2 mãos e 2 pés", preco: 160, itens: { "Mão": 2, "Pé": 2 }, validade: 30 }
+    { nome: "Pacote 4 mãos e 2 pés", preco: 230, itens: { "Mão": 4, "Pé": 2 }, validade: 30, desc: DESC_PADRAO["Pacote 4 mãos e 2 pés"] },
+    { nome: "Pacote 2 mãos e 2 pés", preco: 160, itens: { "Mão": 2, "Pé": 2 }, validade: 30, desc: DESC_PADRAO["Pacote 2 mãos e 2 pés"] }
   ],
   acrescimo: 20, // por atendimento em domingo ou feriado
   sinal: 25,
@@ -122,6 +140,7 @@ export function normalizaCfg(c) {
   const cfg = { ...CFG_PADRAO, ...c };
   if (!Array.isArray(cfg.servicos) || cfg.servicos.some(x => typeof x === "string" || !("cat" in x))) cfg.servicos = CFG_PADRAO.servicos;
   if (!Array.isArray(cfg.pacotes)) cfg.pacotes = CFG_PADRAO.pacotes;
+  if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; if (Array.isArray(d.pacotes)) cfg.pacotes = d.pacotes; }
   if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
