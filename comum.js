@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.18";
+import { firebaseConfig } from "./firebase-config.js?v=5.20";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -95,7 +95,7 @@ export const CFG_PADRAO = {
   pixChave: "+5547920014431", pixNome: "Caroline Ronchi Cardoso", pixCidade: "Itajai",
   diasVisiveis: 15,
   encaixe: "estrito", // horários oferecidos às clientes: estrito | sobra | livre
-  sobraAntes: 150, sobraDepois: 120, // modo "sobra": tempo livre mínimo que pode ficar antes e depois (ou zero), em minutos
+  sobraAntes: 150, sobraDepois: 120, livreApos: "19:00", livreDias: 2, // livreDias: no modo "inteligente", qualquer horário quando faltam até X dias // livreApos: início a partir dessa hora = qualquer horário (sem regra de encaixe); "" desliga // modo "sobra": tempo livre mínimo que pode ficar antes e depois (ou zero), em minutos
   passarSemana: {}, passarMin: 30, // períodos que podem passar um pouco do fim ({"1": ["12:00"]} = fim dos períodos) e quanto
   // taxas do cartão (%) repassadas à cliente; null = não oferece. Padrão: InfinitePay, Link de Pagamento, plano 1 dia útil (print de 05/12/2026; o link não aceita débito)
   taxasCartao: { debito: null, credito: { 1: 4.2, 2: 6.09, 3: 7.01, 4: 7.91, 5: 8.8, 6: 9.67, 7: 12.59, 8: 13.42, 9: 14.25, 10: 15.06, 11: 15.87, 12: 16.66 } }
@@ -285,7 +285,8 @@ export function blocosDoDia(cfg, dia, dd = {}, ocupDia = {}, agora = new Date())
 }
 /** Modos de encaixe dos horários oferecidos às clientes. */
 export const ENCAIXES = {
-  estrito: { nome: "Estrito (recomendado)", txt: "Só horários colados no começo ou no fim de um espaço livre. Não sobra pedaço de tempo sem uso." },
+  inteligente: { nome: "Inteligente (recomendado)", txt: "Pode começar no meio de um espaço livre, desde que o tempo que sobra antes e depois seja zero ou caiba o procedimento mais curto. Quando faltam poucos dias, libera qualquer horário onde o atendimento caiba." },
+  estrito: { nome: "Estrito", txt: "Só horários colados no começo ou no fim de um espaço livre. Não sobra pedaço de tempo sem uso." },
   sobra: { nome: "No meio do período, com sobra mínima", txt: "Pode começar no meio de um espaço livre, desde que o tempo que sobra antes e depois seja zero ou pelo menos o mínimo escolhido abaixo." },
   livre: { nome: "Qualquer horário", txt: "Qualquer início onde o atendimento caiba (pode sobrar pedaço que ninguém consegue usar)." }
 };
@@ -299,7 +300,11 @@ export function menorProc(cfg) {
  * modo: "livre" (qualquer início onde caiba) | "estrito" (colado numa ponta do espaço livre) | "sobra" (o que sobrar antes/depois é 0 ou cabe o procedimento mais curto)
  */
 export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date(), modo = "livre", minDur = 0) {
-  const d = Math.max(G, Math.ceil(dur / G) * G), out = new Set(), sobraA = +cfg.sobraAntes || menorProc(cfg), sobraD = +cfg.sobraDepois || menorProc(cfg);
+  const d = Math.max(G, Math.ceil(dur / G) * G), out = new Set(), sobraA = +cfg.sobraAntes || menorProc(cfg), sobraD = +cfg.sobraDepois || menorProc(cfg),
+    livreDe = /^\d\d:\d\d$/.test(cfg.livreApos || "") ? toM(cfg.livreApos) : -1;
+  // modo inteligente: sobra = procedimento mais curto; perto do dia (até livreDias) vira qualquer horário
+  const intel = modo === "inteligente", menor = menorProc(cfg), pertoDia = intel && difDias(chave(agora), dia) <= Math.max(0, +(cfg.livreDias ?? 2));
+  if (pertoDia) modo = "livre";
   // "Pode passar um pouco do fim" (marcado em cada período): vale se o tempo MÍNIMO cabe no espaço livre que termina no fim
   // desse período e o que passa (até o tempo máximo) não bate em nenhum horário ocupado e fica dentro do limite (passarMin).
   const m = minDur > 0 ? Math.max(G, Math.ceil(minDur / G) * G) : d, passa = m < d ? Math.max(G, +cfg.passarMin || 30) : 0, fins = finsPassar(cfg, dia, dd || {});
@@ -308,8 +313,10 @@ export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date(), mo
     const a = toM(j.de), b = toM(j.ate);
     for (let t = a; t + d <= b; t += G) {
       const antes = t - a, depois = b - (t + d);
+      if (livreDe >= 0 && t >= livreDe) { out.add(t); continue; } // fim do dia: qualquer horário onde caiba
       if (modo === "estrito" && antes && depois) continue;
       if (modo === "sobra" && ((antes && antes < sobraA) || (depois && depois < sobraD))) continue;
+      if (modo === "inteligente" && ((antes && antes < menor) || (depois && depois < menor))) continue;
       out.add(t);
     }
     if (passa && fins.has(b)) for (let t = a; t + m <= b; t += G) {
@@ -317,7 +324,10 @@ export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date(), mo
       if (fim <= b || fim - b > passa || fim > 24 * 60) continue;
       let livre = true; for (let x = b; x < fim; x += G) if (ocupado(x)) { livre = false; break; }
       if (!livre) continue;
-      if (modo === "sobra" && antes && antes < sobraA) continue; // termina colado no fim: só olha o que sobra antes
+      if (!(livreDe >= 0 && t >= livreDe)) {
+        if (modo === "sobra" && antes && antes < sobraA) continue; // termina colado no fim: só olha o que sobra antes
+        if (modo === "inteligente" && antes && antes < menor) continue;
+      }
       out.add(t);
     }
   });

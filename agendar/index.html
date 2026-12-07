@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora } from "../comum.js?v=5.18";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora } from "../comum.js?v=5.20";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -329,7 +329,7 @@ function vPagamento() {
     : `Se é sua primeira vez fazendo alongamento no studio, ${FOTOS_TXT}`} No WhatsApp, toque no 📎 ou na câmera para anexar as fotos.</div>` : "";
   const nova = `<div class="row"><button class="btn w" data-act="nova">Fazer outro agendamento</button></div>`;
   if (estado === "confirmado") return confirmadoBox(r) + nova;
-  if (estado === "recusado") return `<div class="box"><h3>Agendamento não aprovado</h3><p>O studio não conseguiu confirmar este horário.${r.pac ? " O saldo do seu pacote continua o mesmo." : " Se você pagou o sinal, ele será devolvido no seu Pix."}</p></div>${resumoBox}
+  if (estado === "recusado") return `<div class="box"><h3>Este horário não foi confirmado</h3><p>Confira o WhatsApp: o studio pode ter <b>mudado seu agendamento para outro horário</b> combinado com você${r.pac ? "" : ", ou vai devolver o sinal no seu Pix se ele não for usado"}.${r.pac ? " Se não for remarcado, o saldo do seu pacote continua o mesmo." : ""}</p></div>${resumoBox}
     ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}<div class="row"><button class="btn p w" data-act="nova">Escolher outro horário</button></div>`;
   if (estado === "expirado") return `<div class="box"><h3>O prazo acabou</h3><p>Os ${prazoMin(cfg)} minutos para pagar o sinal passaram e o horário foi liberado. Se você já pagou, fale com o studio.</p></div>${resumoBox}
     ${wa ? `<div class="row"><a class="btn w" href="${esc(wa)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}<div class="row"><button class="btn p w" data-act="nova">Escolher outro horário</button></div>`;
