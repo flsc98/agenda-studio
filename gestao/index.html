@@ -567,6 +567,7 @@ function abrirDevolver(r) {
   <p class="err" id="dverr"></p>
   <div class="row"><button class="btn p w">Registrar devolução</button><button type="button" class="btn w" data-cobrar="${r.id}">Voltar</button></div></form>`);
 }
+let cobSoma = {}; // Cobrar: somar o que a cliente deve de antes ao pagamento deste atendimento (padrão: sim)
 function abrirCobrar(r) {
   if (!r) return;
   const v = valores(r), p = r.pgto, rid = r.id, pl = parciaisDe(r), falta = p ? v.falta : restaDe(r);
@@ -575,44 +576,55 @@ function abrirCobrar(r) {
   ${pl.map((x, i) => `<div class="svc" style="align-items:center"><span>Pago em parte · ${dm(chave(new Date(x.em)))} · ${esc(FORMAS[x.forma] || x.forma)}${p ? "" : ` <button type="button" class="btn mini" data-apagparc="${rid}" data-i="${i}" aria-label="Excluir este pagamento parcial">excluir</button>`}</span><b>− ${reais(+x.valor || 0)}</b></div>`).join("")}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;align-items:center"><span><b>${p ? "Recebido" : pl.length || r.aPagar ? "💸 Ainda deve" : "A receber"}</b></span><span class="areceber">${reais(falta)}</span></div></div>`;
   const antes = dividasDe(r.cid).filter(x => x.id !== r.id), totAntes = antes.reduce((t, x) => t + deveDe(x), 0);
+  const soma = !p && falta > 0 && antes.length > 0 && cobSoma[rid] !== false, cobrar = Math.round((falta + (soma ? totAntes : 0)) * 100) / 100;
   if (antes.length) h += `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>⚠️ ${esc(String(r.nome).split(" ")[0])} também deve ${reais(totAntes)} de antes</b>
-    ${antes.map(x => `<div class="svc" style="align-items:center;gap:8px"><span>${dm(x.dia)} · ${esc(x.serv)}</span><button class="btn mini" data-cobrar="${x.id}">Cobrar ${reais(deveDe(x))}</button></div>`).join("")}
-    ${!p && falta > 0 ? `<p class="st" style="margin:6px 0 0">Com este atendimento: <b>${reais(falta + totAntes)}</b>. Registre primeiro este e depois toque em cada valor acima.</p>` : ""}</div>`;
+    ${antes.map(x => `<div class="svc" style="align-items:center;gap:8px"><span>${dm(x.dia)} · ${esc(x.serv)}</span><b>${reais(deveDe(x))}</b></div>`).join("")}
+    ${!p && falta > 0 ? `<label class="chk" style="margin-top:8px"><input type="checkbox" data-cobsoma="${rid}" ${soma ? "checked" : ""}> <span><b>Somar ao valor deste atendimento</b> (cobrar ${reais(falta + totAntes)} de uma vez)</span></label>` : `<div class="row">${antes.map(x => `<button class="btn mini w" data-cobrar="${x.id}">Cobrar ${dm(x.dia)}</button>`).join("")}</div>`}</div>`;
+  if (soma) h += `<div class="box" style="border:2px solid var(--acc)"><div class="svc"><span>Este atendimento</span><b>${reais(falta)}</b></div><div class="svc"><span>Valor em aberto de antes</span><b>${reais(totAntes)}</b></div>
+    <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;align-items:center"><span><b>Cobrar agora</b></span><span class="areceber">${reais(cobrar)}</span></div></div>`;
   if (p) return abrirSheet(h + `<div class="box pagobox"><b>✓ Pago</b> · ${esc(pgTxt(p))}<br><span class="st">Registrado em ${dm(chave(new Date(p.em)))} às ${hhmm(p.em)}</span></div>
     ${vDevolucoes(r)}
     <div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>
     <div class="row"><button class="btn d w" data-desfpg="${rid}">🗑️ Excluir pagamento</button><button class="btn w" data-act="close">Fechar</button></div>
     <p class="note">Excluir pagamento: para teste ou registro errado (o atendimento volta a "falta receber"). Devolver um valor: quando cobrou a mais ou devolveu parte do dinheiro.</p>`);
   if (falta <= 0) return abrirSheet(h + `<p class="st">Nada a receber neste atendimento${r.pacote ? " (pacote)" : ""}.</p>${vDevolucoes(r)}${v.sinal ? `<div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>` : ""}<div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
-  const code = pixDe(r, falta), ops = opcoesCartao(cfg, falta);
+  const code = pixDe(r, cobrar), ops = opcoesCartao(cfg, cobrar), sm = soma ? ` data-soma="1"` : "";
   h += `<div class="box"><h3>Pix</h3>${code ? `<div class="qr" id="qrcob"></div><p class="st" style="text-align:center;margin-top:-4px">A cliente aponta a câmera do app do banco para o QR Code.</p>
-    <div class="pix" id="pixcob">${esc(code)}</div><div class="row"><button class="btn w" data-copy="pixcob">Copiar código</button>${r.fone ? `<a class="btn w" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoPixCliente(r, falta, code))}">Enviar Pix no WhatsApp</a>` : ""}</div>`
+    <div class="pix" id="pixcob">${esc(code)}</div><div class="row"><button class="btn w" data-copy="pixcob">Copiar código</button>${r.fone ? `<a class="btn w" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoPixCliente(r, cobrar, code))}">Enviar Pix no WhatsApp</a>` : ""}</div>`
     : `<p class="st">Cadastre a chave Pix em Ajustes → Sinal e Pix para aparecer o QR Code.</p>`}
-    <div class="row"><button class="btn ok w" data-receber="pix" data-rid="${rid}">✓ Recebido no Pix</button></div></div>
-  <div class="box"><h3>Dinheiro</h3><div class="row" style="margin-top:0"><button class="btn ok w" data-receber="dinheiro" data-rid="${rid}">✓ Recebido em dinheiro</button></div></div>
-  <div class="box"><h3>Cartão (InfinitePay)</h3><p class="st" style="margin-top:0">Gere a cobrança no app da InfinitePay com <b>repassar taxas</b> ligado: ele calcula o valor final. Cobre <b>${reais(falta)}</b>.</p>
+    <div class="row"><button class="btn ok w" data-receber="pix" data-rid="${rid}"${sm}>✓ Recebido no Pix${soma ? ` (${reais(cobrar)})` : ""}</button></div></div>
+  <div class="box"><h3>Dinheiro</h3><div class="row" style="margin-top:0"><button class="btn ok w" data-receber="dinheiro" data-rid="${rid}"${sm}>✓ Recebido em dinheiro${soma ? ` (${reais(cobrar)})` : ""}</button></div></div>
+  <div class="box"><h3>Cartão (InfinitePay)</h3><p class="st" style="margin-top:0">Gere a cobrança no app da InfinitePay com <b>repassar taxas</b> ligado: ele calcula o valor final. Cobre <b>${reais(cobrar)}</b>.</p>
     ${ops.length ? `<details><summary class="st">Valores aproximados que a cliente vê</summary>${ops.map(o => `<div class="svc"><span>${esc(o.nome)}${o.parcelas > 1 ? ` <span class="st">(${o.parcelas}x de ${reais(o.parcela)})</span>` : ""}</span><b>${reais(o.total)}</b></div>`).join("")}</details>` : ""}
     <div class="g2"><div><label for="cobfp">Como pagou</label><select id="cobfp"><option value="1">Crédito à vista</option>${[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => `<option value="${n}">Crédito ${n}x</option>`).join("")}<option value="0">Débito</option></select></div>
-    <div><label for="cobcv">Total pago pela cliente <span class="st">(opcional)</span></label><input id="cobcv" inputmode="decimal" placeholder="${reais(falta)}"></div></div>
-    <div class="row"><button class="btn ok w" data-receber="cartao" data-rid="${rid}">✓ Recebido no cartão</button></div><p class="err" id="coberr"></p></div>
-  <div class="box"><h3>Não pagou tudo agora?</h3><p class="st" style="margin-top:0">Registre o que ela pagou; o resto fica como <b>a pagar</b> na ficha da cliente.</p>
+    <div><label for="cobcv">Total pago pela cliente <span class="st">(opcional)</span></label><input id="cobcv" inputmode="decimal" placeholder="${reais(cobrar)}"></div></div>
+    <div class="row"><button class="btn ok w" data-receber="cartao" data-rid="${rid}"${sm}>✓ Recebido no cartão</button></div><p class="err" id="coberr"></p></div>
+  <div class="box"><h3>Não pagou tudo agora?</h3><p class="st" style="margin-top:0">Registre o que ela pagou; o resto fica como <b>a pagar</b> na ficha da cliente.${antes.length ? " (O pagamento parcial vale só para este atendimento.)" : ""}</p>
     <div class="g2"><div><label for="cobpv">Valor pago agora (R$)</label><input id="cobpv" inputmode="decimal" placeholder="ex.: 30,00"></div><div><label for="cobpf">Como pagou</label><select id="cobpf"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option></select></div></div>
     <div class="row"><button class="btn w" data-parcial="${rid}">Registrar pagamento parcial</button></div><p class="err" id="coberr2"></p>
     ${r.aPagar ? (pl.length ? "" : `<div class="row"><button class="btn w" data-tirafiado="${rid}">Tirar de "a pagar"</button></div>`) : `<div class="row"><button class="btn d w" data-fiado="${rid}">💸 ${v.sinal ? "Pagou só o sinal: o resto fica a pagar" : "Não pagou nada: fica tudo a pagar"}</button></div>`}</div>
   <div class="row"><button class="btn w" data-act="close">Agora não</button></div>`;
+  if (r.historico && !r.aPagar && !pl.length) h = h.replace(`<div class="box"><h3>Pix</h3>`, `<p class="note">Registro antigo: se ela ficou devendo, use <b>"Não pagou tudo agora?"</b> no fim desta tela.</p><div class="box"><h3>Pix</h3>`);
   abrirSheet(h);
   if (code) setTimeout(() => { const q = document.getElementById("qrcob"); if (q && window.QRCode && !q.children.length) new QRCode(q, { text: code, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M }); }, 0);
 }
-function receber(r, forma) {
+function receber(r, forma, soma = false) {
+  const antes = soma ? dividasDe(r.cid).filter(x => x.id !== r.id) : [], totAntes = Math.round(antes.reduce((t, x) => t + deveDe(x), 0) * 100) / 100;
   const v = { falta: restaDe(r) }, pg = { forma, valor: v.falta, liquido: v.falta, em: Date.now(), ...(hoje() < r.dia ? { antecipado: true } : {}), ...(parciaisDe(r).length ? { resto: true } : {}) };
   if (forma === "cartao") {
     // a InfinitePay calcula o repasse; aqui só registra como pagou e, se ela quiser, quanto a cliente pagou com a taxa
-    const n = +val("cobfp"), tv = val("cobcv").replace(/[R$\s]/g, "").replace(/\.(?=\d{3})/g, "").replace(",", "."), cobrado = tv === "" ? v.falta : Number(tv);
-    if (isNaN(cobrado) || cobrado < v.falta) { const e = document.getElementById("coberr"); if (e) e.textContent = `O total pago pela cliente não pode ser menor que ${reais(v.falta)}.`; return; }
-    Object.assign(pg, { nome: n ? (n === 1 ? "Crédito à vista" : `Crédito ${n}x`) : "Débito", parcelas: n || 1, valor: Math.round(cobrado * 100) / 100,
-      taxa: cobrado > v.falta ? Math.round((1 - v.falta / cobrado) * 10000) / 100 : 0 });
+    const tudo = v.falta + totAntes, n = +val("cobfp"), tv = val("cobcv").replace(/[R$\s]/g, "").replace(/\.(?=\d{3})/g, "").replace(",", "."), cobrado = tv === "" ? tudo : Number(tv);
+    if (isNaN(cobrado) || cobrado < tudo - 0.001) { const e = document.getElementById("coberr"); if (e) e.textContent = `O total pago pela cliente não pode ser menor que ${reais(tudo)}.`; return; }
+    // a taxa do cartão (o que passou do valor) fica no pagamento deste atendimento
+    const deste = Math.round((cobrado - totAntes) * 100) / 100;
+    Object.assign(pg, { nome: n ? (n === 1 ? "Crédito à vista" : `Crédito ${n}x`) : "Débito", parcelas: n || 1, valor: deste,
+      taxa: deste > v.falta ? Math.round((1 - v.falta / deste) * 10000) / 100 : 0 });
   }
-  return agir(() => updateDoc(doc(db, "reservas", r.id), { pgto: pg, aPagar: deleteField() }), `Pagamento registrado: ${pgTxt(pg)}.`);
+  if (!antes.length) return agir(() => updateDoc(doc(db, "reservas", r.id), { pgto: pg, aPagar: deleteField() }), `Pagamento registrado: ${pgTxt(pg)}.`);
+  return agir(async () => { const b = writeBatch(db);
+    b.update(doc(db, "reservas", r.id), { pgto: pg, aPagar: deleteField() });
+    antes.forEach(x => { const resta = restaDe(x); b.update(doc(db, "reservas", x.id), { pgto: { forma, valor: resta, liquido: resta, em: Date.now(), ...(parciaisDe(x).length ? { resto: true } : {}), ...(forma === "cartao" ? { nome: pg.nome, parcelas: pg.parcelas, taxa: 0 } : {}) }, aPagar: deleteField() }); });
+    await b.commit(); }, `Recebido ${reais(v.falta + totAntes)}: este atendimento + o valor em aberto (${FORMAS[forma] || forma}).`);
 }
 /** "Pago" direto da dívida (ficha da cliente): escolhe como pagou e registra o resto de cada atendimento. */
 function abrirPagoDivida(ids) {
@@ -1721,7 +1733,7 @@ function abrirReserva(id) {
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(i.nome)}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}${v.acrH ? `<div class="svc"><span>Horário especial</span><b>+ ${reais(v.acrH)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
   ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? v.falta : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
-  ${r.status === "confirmado" && (!r.historico || deveDe(r) > 0 || r.pgto) && (v.falta > 0 || r.pgto || devsDe(r).length) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : deveDe(r) ? "💸 Deve " + reais(deveDe(r)) + " · cobrar" : "💰 Cobrar " + reais(restaDe(r))}</button></div>` : ""}
+  ${r.status === "confirmado" && (v.falta > 0 || r.pgto || devsDe(r).length) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : deveDe(r) ? "💸 Deve " + reais(deveDe(r)) + " · cobrar" : r.historico ? "💸 Ficou devendo? Marcar valor a pagar" : "💰 Cobrar " + reais(restaDe(r))}</button></div>` : ""}
   ${!r.historico && ["cancelado", "recusado", "faltou"].includes(r.status) ? `<div class="box" style="margin-top:4px">
     ${r.sinalRetido ? `<p class="st" style="margin-top:0">O sinal de ${reais(cfg.sinal)} ficou retido e entra no Faturamento.</p><div class="row" style="margin-top:0"><button class="btn mini w" data-libsinal="${r.id}">Devolver o sinal (sai do Faturamento)</button></div>` : ""}
     <div class="row"${r.sinalRetido ? "" : ` style="margin-top:0"`}><button class="btn mini d w" data-apagres="${r.id}">🗑️ Apagar este agendamento (teste)</button></div>
@@ -1747,6 +1759,7 @@ document.addEventListener("click", async ev => {
   const lk = ev.target.closest("a[data-lemb]"); if (lk) { updateDoc(doc(db, "reservas", lk.dataset.lemb), { lembrete: true }).catch(() => {}); return; }
   const b = ev.target.closest("button"); if (!b || b.type === "submit" && b.form) return;
   const d = b.dataset, dia = ui.sel;
+  const r = id => reservas.find(x => x.id === id); // antes de qualquer uso (Duração, Propor… usavam antes de existir e davam erro)
   if (d.cr) return cronoAcao(d.crid, d.cr);
   if (d.crzerar) { const rz = reservas.find(x => x.id === d.crzerar); if (rz && confirm("Apagar o cronômetro deste atendimento?")) { cronoGravar(rz, null); abrirReserva(rz.id); } return; }
   if (d.estper) { ui.estPer = d.estper; ui.estDe = ""; ui.estAte = ""; salvaUI(); render(); return; }
@@ -1791,10 +1804,9 @@ document.addEventListener("click", async ev => {
   if (d.exccliok) return excluirCliente(d.exccliok);
   if (d.vercli) { fecharSheet(); ui.tab = "clientes"; ui.cli = d.vercli; salvaUI(); render(); scrollTo(0, 0); return; }
   if (d.envp) { const [, , a, b] = PRESETS.find(x => x[0] === d.envp); ui.envDe = somaDias(hoje(), a); ui.envAte = somaDias(hoje(), b); salvaUI(); render(); return; }
-  const r = id => reservas.find(x => x.id === id);
   if (d.conf) return confirmar(r(d.conf));
   if (d.cobrar) return abrirCobrar(r(d.cobrar));
-  if (d.receber) return receber(r(d.rid), d.receber);
+  if (d.receber) return receber(r(d.rid), d.receber, d.soma === "1");
   if (d.parcial) return receberParcial(r(d.parcial));
   if (d.pagodivs) return abrirPagoDivida(d.pagodivs.split(","));
   if (d.pagodiv) return pagarDividas(d.pagodiv.split(","), d.forma);
@@ -2007,6 +2019,7 @@ document.addEventListener("input", ev => {
   if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarAgendar(); }
 });
 document.addEventListener("change", ev => {
+  if (ev.target.dataset?.cobsoma) { const id = ev.target.dataset.cobsoma; cobSoma[id] = ev.target.checked; return abrirCobrar(reservas.find(x => x.id === id)); }
   if (ev.target.id === "ppd" || ev.target.id === "pph") atualizarPropor();
   if (["afo", "nf", "cfo", "rhfo", "fone"].includes(ev.target.id) && ev.target.value) { const f = fmtFone(ev.target.value); if (f !== ev.target.value) { ev.target.value = f; if (ev.target.id === "fone") { ui.fone = f; salvaUI(); } } }
   if (ev.target.id === "msglk") { const t = ev.target.value.trim();
