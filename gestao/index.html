@@ -971,7 +971,7 @@ function abrirProcs(r) {
   <div id="aadw" data-sel="${esc(JSON.stringify(sel))}"></div>
   <div id="prinfo"></div><p class="err" id="prerr"></p>
   <div class="row"><button class="btn p w">Salvar</button><button type="button" class="btn w" data-res="${r.id}">Voltar</button></div></form>`);
-  atualizarProcs();
+  atualizarProcs(); prTotal();
 }
 /** Mostra o valor e o tempo com os procedimentos marcados. */
 function atualizarProcs() {
@@ -980,22 +980,30 @@ function atualizarProcs() {
   const { servs, adics } = lerServsAdmin(f), base = { ...r, valorFixo: null, valorItens: null };
   const velho = valores(base).tot, novo = servs.length ? valores({ ...base, servs, adics }).tot : 0, dif = Math.round((novo - velho) * 100) / 100, fixo = valores(r).fixo;
   const est = resumo(cfg, servs).max || G, atual = r.dur || G, podeDur = ativa(r) && !r.historico && r.dia >= hoje() && est !== atual;
-  const el = document.getElementById("prinfo"), mud = { rad: f.querySelector("[name=prv]:checked")?.value, dur: document.getElementById("prdur")?.checked };
+  const el = document.getElementById("prinfo"), mud = { dur: document.getElementById("prdur")?.checked };
+  // valor combinado: um campo por procedimento; quem continua mantém o valor combinado, o que entra começa com o da tabela
+  const itensNovos = servs.length ? valores({ ...base, servs, adics }).pr.itens.filter(i => !i.pacote) : [], chaveIt = itensNovos.map(i => i.nome).join("|");
+  const velhoW = document.getElementById("pritw"), digit = {};
+  velhoW?.querySelectorAll("[data-vi]").forEach(x => { if (x.value !== "") digit[x.dataset.vi] = x.value; });
+  const comb = {}; if (fixo) valores(r).pr.itens.filter(i => !i.pacote).forEach(i => comb[i.nome] = +i.preco || 0);
+  if (velhoW && velhoW.dataset.k === chaveIt && fixo) { prTotal(); return; } // só digitou um valor: não redesenha
   el.innerHTML = `<div class="box" style="margin-top:12px"><div class="svc"><span>Valor pela tabela</span><b>${reais(velho)} → ${reais(novo)}</b></div>
-  ${fixo ? `<p class="st" style="margin:6px 0 4px">Este atendimento tem valor combinado (${reais(valores(r).tot)}).</p>
-    <label class="chk"><input type="radio" name="prv" value="somar" ${mud.rad !== "tabela" ? "checked" : ""}> ${dif >= 0 ? "Somar" : "Descontar"} a diferença ao valor combinado: <b>${reais(Math.max(0, valores(r).tot + dif))}</b></label>
-    <label class="chk"><input type="radio" name="prv" value="tabela" ${mud.rad === "tabela" ? "checked" : ""}> Usar o valor da tabela: <b>${reais(novo)}</b></label>` : ""}
+  ${fixo ? `<p class="st" style="margin:6px 0 4px">Valor combinado de cada procedimento (R$). Os que já estavam mantêm o valor combinado; os novos começam com o valor da tabela.</p>
+    <div id="pritw" data-k="${esc(chaveIt)}">${camposItens(itensNovos.map(i => ({ nome: i.nome, preco: digit[i.nome] != null ? numBR(digit[i.nome]) : comb[i.nome] != null ? comb[i.nome] : +i.preco || 0 })))}</div>
+    <div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span><b>Total combinado</b> <span class="st">(antes ${reais(valores(r).tot)})</span></span><b id="prtot"></b></div>
+    <div class="row"><button type="button" class="btn mini w" data-act="prtab">Usar os valores da tabela</button></div>` : ""}
   ${r.pgto && dif > 0 ? `<p class="st" style="color:var(--warn)">O pagamento já registrado foi de ${reais(+r.pgto.valor || 0)}. Se ela pagar a diferença (${reais(dif)}), use "Cobrar" → "Excluir pagamento" e registre de novo, ou anote em observação.</p>` : ""}
-  ${podeDur ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="prdur" ${mud.dur === false ? "" : "checked"}> Mudar o tempo reservado de ${tempo(atual)} para ${tempo(est)} (${r.hora}–${fromM(toM(r.hora) + est)})</label>` : ""}</div>`;
+  ${podeDur ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="prdur" ${mud.dur === false ? "" : "checked"}> Mudar o tempo reservado de ${tempo(atual)} para ${tempo(est)} (${r.hora}–${fromM(toM(r.hora) + est)})</label>` : ""}</div>`;  prTotal();
 }
+function prTotal() { const w = document.getElementById("pritw"), t = document.getElementById("prtot"); if (!w || !t) return; const li = lerItens(w); t.textContent = li ? reais(li.soma) : "—"; }
 async function salvarProcs(f) {
   const r = reservas.find(x => x.id === f.dataset.id); if (!r) return;
   const { servs, adics } = lerServsAdmin(f), err = document.getElementById("prerr");
   if (!servs.some(n => !cfg.servicos.find(s => s.nome === n)?.adicional)) return err.textContent = "Marque pelo menos um procedimento.";
   const base = { ...r, valorFixo: null, valorItens: null }, dif = valores({ ...base, servs, adics }).tot - valores(base).tot, v0 = valores(r);
   const upd = { servs, serv: servTexto(servs, adics), adics: Object.keys(adics).length ? adics : deleteField() };
-  if (v0.fixo) { if (f.querySelector("[name=prv]:checked")?.value === "tabela") { upd.valorFixo = deleteField(); upd.valorItens = deleteField(); }
-    else { upd.valorFixo = Math.max(0, Math.round((v0.tot + dif) * 100) / 100); upd.valorItens = deleteField(); } }
+  if (v0.fixo) { const li = lerItens(document.getElementById("pritw") || f); if (!li) return err.textContent = "Preencha o valor de cada procedimento.";
+    upd.valorFixo = li.soma; upd.valorItens = li.valorItens; }
   if (r.historico) upd.dur = resumo(cfg, servs).max || G;
   const novaDur = document.getElementById("prdur")?.checked ? resumo(cfg, servs).max || G : null;
   return agir(async () => { await updateDoc(doc(db, "reservas", r.id), upd); if (novaDur) await mudarDuracao({ ...r, ...upd }, novaDur); }, "Procedimentos atualizados.")
@@ -1732,6 +1740,9 @@ document.addEventListener("click", async ev => {
   if (a === "agcli") abrirAgendar({ cid: ui.cli });
   if (a === "regpac") abrirRegistrarPacote(ui.cli);
   if (a === "reghist") abrirRegistrarHist();
+  if (a === "prtab") { const f = document.getElementById("prf"), x = reservas.find(y => y.id === f?.dataset.id); if (!x) return;
+    const { servs, adics } = lerServsAdmin(f), tab = {}; valores({ ...x, servs, adics, valorFixo: null, valorItens: null }).pr.itens.forEach(i => tab[i.nome] = +i.preco || 0);
+    document.querySelectorAll("#pritw [data-vi]").forEach(el => { if (tab[el.dataset.vi] != null) el.value = tab[el.dataset.vi].toFixed(2); }); return prTotal(); }
   if (a === "tghist") { ui.histFech = !ui.histFech; salvaUI(); return render(); }
   if (a === "voltarcli") { ui.cli = null; salvaUI(); render(); }
   if (a === "novacli") abrirSheet(`<h3>Nova cliente</h3><form id="ncf"><label for="nn">Nome</label><input id="nn" required><label for="nf">WhatsApp</label><input id="nf" inputmode="tel" placeholder="(11) 91234-5678">
@@ -1843,6 +1854,7 @@ document.addEventListener("input", ev => {
   if (id === "msglk") { ui.lkRasc = ev.target.value; const p = document.getElementById("lkprev"); if (p) p.textContent = textoLink(); const w = document.getElementById("walk"); if (w) w.href = waLink(); }
   if (id === "fone") { const w = document.getElementById("walk"); if (w) w.href = waLink(); }
   if (ev.target.dataset.vi != null && ev.target.closest("#avit")) atualizarAgendar();
+  if (ev.target.dataset.vi != null && ev.target.closest("#pritw")) prTotal();
   if (ev.target.dataset.vi != null && ev.target.closest("#vlf")) { const li = lerItens(document.getElementById("vlf")); const t = document.getElementById("vlt"); if (t) t.textContent = li ? reais(li.soma) : "—"; }
   if (id === "rhv") ev.target.dataset.auto = "";
   if (id === "rhn") { const c = listaClientes().find(x => x.nome === ev.target.value.trim()) || listaClientes().find(x => String(x.nome).toLowerCase() === ev.target.value.trim().toLowerCase());
