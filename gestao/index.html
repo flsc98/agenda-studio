@@ -585,9 +585,9 @@ function abrirCobrar(r) {
   if (p) return abrirSheet(h + `<div class="box pagobox"><b>✓ Pago</b> · ${esc(pgTxt(p))}<br><span class="st">Registrado em ${dm(chave(new Date(p.em)))} às ${hhmm(p.em)}</span></div>
     ${vDevolucoes(r)}
     <div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>
-    <div class="row"><button class="btn d w" data-desfpg="${rid}">🗑️ Excluir pagamento</button><button class="btn w" data-act="close">Fechar</button></div>
+    <div class="row"><button class="btn d w" data-desfpg="${rid}">🗑️ Excluir pagamento</button><button class="btn w" data-res="${rid}">‹ Voltar ao atendimento</button></div>
     <p class="note">Excluir pagamento: para teste ou registro errado (o atendimento volta a "falta receber"). Devolver um valor: quando cobrou a mais ou devolveu parte do dinheiro.</p>`);
-  if (falta <= 0) return abrirSheet(h + `<p class="st">Nada a receber neste atendimento${r.pacote ? " (pacote)" : ""}.</p>${vDevolucoes(r)}${v.sinal ? `<div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>` : ""}<div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
+  if (falta <= 0) return abrirSheet(h + `<p class="st">Nada a receber neste atendimento${r.pacote ? " (pacote)" : ""}.</p>${vDevolucoes(r)}${v.sinal ? `<div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>` : ""}<div class="row"><button class="btn w" data-res="${rid}">‹ Voltar ao atendimento</button></div>`);
   const code = pixDe(r, cobrar), ops = opcoesCartao(cfg, cobrar), sm = soma ? ` data-soma="1"` : "";
   h += `<div class="box"><h3>Pix</h3>${code ? `<div class="qr" id="qrcob"></div><p class="st" style="text-align:center;margin-top:-4px">A cliente aponta a câmera do app do banco para o QR Code.</p>
     <div class="pix" id="pixcob">${esc(code)}</div><div class="row"><button class="btn w" data-copy="pixcob">Copiar código</button>${r.fone ? `<a class="btn w" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoPixCliente(r, cobrar, code))}">Enviar Pix no WhatsApp</a>` : ""}</div>`
@@ -603,7 +603,7 @@ function abrirCobrar(r) {
     <div class="g2"><div><label for="cobpv">Valor pago agora (R$)</label><input id="cobpv" inputmode="decimal" placeholder="ex.: 30,00"></div><div><label for="cobpf">Como pagou</label><select id="cobpf"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option></select></div></div>
     <div class="row"><button class="btn w" data-parcial="${rid}">Registrar pagamento parcial</button></div><p class="err" id="coberr2"></p>
     ${r.aPagar ? (pl.length ? "" : `<div class="row"><button class="btn w" data-tirafiado="${rid}">Tirar de "a pagar"</button></div>`) : `<div class="row"><button class="btn d w" data-fiado="${rid}">💸 ${v.sinal ? "Pagou só o sinal: o resto fica a pagar" : "Não pagou nada: fica tudo a pagar"}</button></div>`}</div>
-  <div class="row"><button class="btn w" data-act="close">Agora não</button></div>`;
+  <div class="row"><button class="btn w" data-res="${rid}">‹ Voltar ao atendimento</button></div>`;
   if (r.historico && !r.aPagar && !pl.length) h = h.replace(`<div class="box"><h3>Pix</h3>`, `<p class="note">Registro antigo: se ela ficou devendo, use <b>"Não pagou tudo agora?"</b> no fim desta tela.</p><div class="box"><h3>Pix</h3>`);
   abrirSheet(h);
   if (code) setTimeout(() => { const q = document.getElementById("qrcob"); if (q && window.QRCode && !q.children.length) new QRCode(q, { text: code, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M }); }, 0);
