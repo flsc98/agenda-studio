@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora } from "../comum.js?v=5.22";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend } from "../comum.js?v=5.23";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -108,12 +108,14 @@ function valores(dia, p) {
   const pc = itensPac(p); let soma = 0;
   const fin = FIN(p), rot = rotulosItens(fin.servs, fin.adics), hora = p ? p.hora : ui.hora;
   const itens = fin.servs.map((n, k) => { const s = cfg.servicos.find(x => x.nome === n); if (pc[n] > 0) { pc[n]--; return { ...s, nome: rot[k], pago: 0, pacote: true }; } soma += +s.preco; return { ...s, nome: rot[k], pago: +s.preco }; });
-  const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0, acrH = dia && hora ? acrescimoHora(cfg, hora) : 0;
+  const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0, acrH = dia && hora ? acrescimoAtend(cfg, hora, fin.servs) : 0;
   return { itens, soma, acr, acrH, total: soma + acr + acrH };
 }
 /* ---------- horários separados (2 ou mais procedimentos) ----------
  * ui.sep: a cliente escolheu dividir; ui.grp {procedimento: nº do horário}; ui.ph {nº: {dia, hora}}; ui.pAt: horário sendo escolhido.
  * Os adicionais vão junto com o procedimento onde foram colocados. Cada horário vira uma reserva, com sinal próprio. */
+/** Nome que identifica o horário separado: só o(s) procedimento(s) principal(is). */
+const nomeParte = q => q.nomes.filter(n => !ehAd(n)).join(" + ");
 const ehSep = () => !ui.pac && ui.sep && principais().length > 1;
 const grpDe = n => ui.grp[n] || principais().indexOf(n) + 1;
 function partes() {
@@ -294,12 +296,10 @@ function vCatalogo() {
 }
 function vSeparar() {
   if (ui.pac || principais().length < 2) return "";
-  const sep = ehSep(), pr = principais(), ps = partes();
-  return `<div class="box"><b>Quer fazer tudo no mesmo horário?</b><p class="st" style="margin:4px 0 0">Se não tiver horário para tudo junto, ou se preferir, dá para marcar os procedimentos em horários (ou dias) diferentes.</p>
+  const sep = ehSep(), n = principais().length;
+  return `<div class="box"><b>Quer fazer tudo no mesmo horário?</b><p class="st" style="margin:4px 0 0">Se não tiver horário para tudo junto, ou se preferir, dá para marcar cada procedimento num horário (ou dia) diferente.</p>
   <div class="row"><button class="btn w ${sep ? "" : "p"}" data-act="juntos" aria-pressed="${!sep}">Tudo junto</button><button class="btn w ${sep ? "p" : ""}" data-act="separar" aria-pressed="${sep}">Em horários separados</button></div>
-  ${sep ? `<p class="st" style="margin:10px 0 4px">Escolha em qual horário vai cada procedimento (os adicionais vão junto com o procedimento):</p>
-  ${pr.map(n => `<div class="svc" style="align-items:center;gap:8px"><span>${esc(n)}</span><span style="display:flex;gap:6px;flex:none">${pr.map((_, i) => `<button class="btn mini ${grpDe(n) === i + 1 ? "p" : ""}" data-grp="${esc(n)}" data-num="${i + 1}" aria-pressed="${grpDe(n) === i + 1}">${i + 1}º</button>`).join("")}</span></div>`).join("")}
-  <p class="note">Cada horário tem o seu sinal de ${reais(cfg.sinal)}${ps.length > 1 ? ` (${ps.length} horários = ${reais(cfg.sinal * ps.length)}, num Pix só)` : ""}.</p>` : ""}</div>`;
+  ${sep ? `<p class="note">Toque em cada procedimento abaixo e escolha o horário dele. Cada horário tem o seu sinal de ${reais(cfg.sinal)} (${n} horários = ${reais(cfg.sinal * n)}, num Pix só).</p>` : ""}</div>`;
 }
 function vHorario() {
   conferePartes();
@@ -308,16 +308,17 @@ function vHorario() {
   if (!c.dia || !ks.includes(c.dia)) c.dia = ks.includes(ps.find(q => q.k !== p.k && q.dia)?.dia) ? ps.find(q => q.k !== p.k && q.dia).dia : ks[0] || null;
   if (c.hora && !(c.dia && inicios(c.dia, p).includes(c.hora))) c.hora = null; // horário deixou de valer (alguém marcou antes)
   let h = passos(2) + `<h2>Escolha o dia e o horário</h2>` + vSeparar();
-  if (sep && ps.length > 1) h += `<div class="row" role="group" aria-label="Horários">${ps.map((q, i) => `<button class="btn w ${q.k === p.k ? "p" : ""}" data-parte="${q.k}" aria-pressed="${q.k === p.k}" style="flex-direction:column;line-height:1.25">${i + 1}º horário<small style="display:block;font-weight:500">${esc(servTexto(FIN(q).servs, FIN(q).adics))}</small><small style="display:block;font-weight:600">${q.hora ? `${DS[parse(q.dia).getDay()]} ${dm(q.dia)} às ${q.hora} ✓` : "escolher"}</small></button>`).join("")}</div>`;
-  h += `<p class="st">${sep && ps.length > 1 ? `<b>${ps.findIndex(q => q.k === p.k) + 1}º horário:</b> ` : ""}${esc(servTexto(FIN(p).servs, FIN(p).adics))} · reservamos ${tempo(r.max)}</p>
+  if (sep && ps.length > 1) h += `<div class="row" role="group" aria-label="Horários">${ps.map((q, i) => `<button class="btn w ${q.k === p.k ? "p" : ""}" data-parte="${q.k}" aria-pressed="${q.k === p.k}" style="flex-direction:column;line-height:1.25">${esc(nomeParte(q))}<small style="display:block;font-weight:500">${q.hora ? `${DS[parse(q.dia).getDay()]} ${dm(q.dia)} às ${q.hora} ✓` : "escolher horário"}</small></button>`).join("")}</div>`;
+  h += `<p class="st">${sep && ps.length > 1 ? "Horário para: " : ""}<b>${esc(servTexto(FIN(p).servs, FIN(p).adics))}</b> · reservamos ${tempo(r.max)}</p>
   <div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent;padding:10px 14px">⏳ <b>Os horários são limitados</b> e podem ser reservados por outra cliente a qualquer momento. O horário só fica garantido para você depois que você confirmar a reserva.</div>${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}`;
   if (!ks.length) h += `<div class="empty">Não há horário livre com esse tempo nos próximos dias.${!sep && principais().length > 1 ? `<br>Tente <b>"Em horários separados"</b> acima.` : ""}${cfg.whatsapp ? `<br><a href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Fale com o studio no WhatsApp</a>` : ""}</div>`;
   else {
     const esp = diaEspecial(c.dia, dias[c.dia]), li = inicios(c.dia, p);
     h += `<div class="days" id="strip">${ks.map(k => { const d = parse(k), e = diaEspecial(k, dias[k]); return `<button class="day" data-dia="${k}" aria-current="${k === c.dia}"><small>${k === hoje() ? "Hoje" : DS[d.getDay()]}</small><b>${d.getDate()}</b><i>${e ? "+" + reais(cfg.acrescimo).replace("R$ ", "") : inicios(k, p).length + " hor."}</i></button>`; }).join("")}</div>
     <div class="sum"><h2 style="font-size:19px">${DL[parse(c.dia).getDay()]}, ${dm(c.dia)}</h2>${esp ? `<span class="chip">${esc(esp)} · + ${reais(cfg.acrescimo)}</span>` : ""}</div>
-    <div class="grid">${li.map(t => `<button class="hb" data-hora="${t}" aria-pressed="${c.hora === t}">${t}${acrescimoHora(cfg, t) ? `<small style="display:block;font-size:12px;font-weight:600">+ ${reais(acrescimoHora(cfg, t))}</small>` : ""}</button>`).join("")}</div>
-    ${li.some(t => acrescimoHora(cfg, t)) ? `<p class="st">Horários marcados com + R$ têm um valor a mais.</p>` : ""}
+    <div class="grid">${li.map(t => { const fa = faixaAtend(cfg, t, FIN(p).servs); return `<button class="hb" data-hora="${t}" aria-pressed="${c.hora === t}">${t}${fa ? `<small style="display:block;font-size:12px;font-weight:600">+ ${reais(fa.valor)}</small>` : ""}</button>`; }).join("")}</div>
+    ${li.some(t => faixaAtend(cfg, t, FIN(p).servs)) ? `<p class="st">Horários marcados com + R$ têm um valor a mais (também quando um dos procedimentos começa nesse horário).</p>` : ""}
+    ${(() => { const fa = c.hora && faixaAtend(cfg, c.hora, FIN(p).servs); return fa ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent;padding:10px 14px">💰 ${fa.depois ? `Começando às ${c.hora}, <b>${esc(fa.proc)}</b> começa por volta das <b>${fa.inicio}</b>, horário com valor a mais (${fa.de}–${fa.ate}): <b>+ ${reais(fa.valor)}</b>.${!sep && principais().length > 1 ? " Se preferir, escolha um horário mais cedo ou marque em horários separados." : ""}` : `Este horário tem valor a mais (${fa.de}–${fa.ate}): <b>+ ${reais(fa.valor)}</b>.`}</div>` : ""; })()}
     ${c.hora ? `<p class="note">Das ${c.hora} até no máximo ${fromM(toM(c.hora) + r.max)}.</p>` : ""}`;
   }
   const falta = ps.filter(q => !q.hora).length;
@@ -327,9 +328,9 @@ function vConfirmar() {
   const ps = partes(), multi = ps.length > 1, p = ui.pac ? pacotes[ui.pac] : null;
   if (p && !ui.nome) { ui.nome = p.nome; ui.fone = p.fone; }
   const caixa = (q, i) => { const v = valores(q.dia, q);
-    return `<div class="box" style="margin-top:10px">${multi ? `<b>${i + 1}º horário</b>` : ""}${v.itens.map(s => `<div class="svc"><span>${esc(s.nome)}</span><b>${s.pacote ? "pacote" : reais(s.pago)}</b></div>`).join("")}
+    return `<div class="box" style="margin-top:10px">${multi ? `<b>${esc(nomeParte(q))}</b>` : ""}${v.itens.map(s => `<div class="svc"><span>${esc(s.nome)}</span><b>${s.pacote ? "pacote" : reais(s.pago)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(q.dia, dias[q.dia]))}</span><b>+ ${reais(v.acr)}</b></div>` : ""}
-  ${v.acrH ? `<div class="svc"><span>Horário especial (${esc(faixaHora(cfg, q.hora).de)}–${esc(faixaHora(cfg, q.hora).ate)})</span><b>+ ${reais(v.acrH)}</b></div>` : ""}
+  ${v.acrH ? (() => { const fa = faixaAtend(cfg, q.hora, FIN(q).servs); return `<div class="svc"><span>Horário especial (${esc(fa.de)}–${esc(fa.ate)})${fa.depois ? `<br><small class="st">${esc(fa.proc)} começa por volta das ${fa.inicio}</small>` : ""}</span><b>+ ${reais(v.acrH)}</b></div>`; })() : ""}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${p ? "A pagar no dia" : "Total"}</b></span><b>${reais(v.total)}</b></div>
   <p style="margin:8px 0 0"><b>${DL[parse(q.dia).getDay()]}, ${dm(q.dia)} às ${q.hora}</b></p></div>`; };
   return passos(3) + `<h2>Confira e confirme</h2>${ps.map(caixa).join("")}
@@ -463,7 +464,7 @@ async function reservar() {
   const ds = [...new Set(partes().map(p => p.dia))];
   try { await Promise.all(ds.map(async k => { const os = await getDocs(query(collection(db, "ocupados"), where("dia", "==", k))); ocup[k] = {}; os.forEach(d => { const o = d.data(); ocup[k][o.hora] = o; }); })); } catch (e) { console.warn(e); }
   const ps = partes(), ruim = ps.find(p => !inicios(p.dia, p).includes(p.hora));
-  if (ruim) { ui.enviando = false; ui.erro = (ps.length > 1 ? `O ${ps.indexOf(ruim) + 1}º horário` : "Esse horário") + " não está mais disponível. Escolha outro, por favor.";
+  if (ruim) { ui.enviando = false; ui.erro = (ps.length > 1 ? `O horário de ${nomeParte(ruim)}` : "Esse horário") + " não está mais disponível. Escolha outro, por favor.";
     if (ehSep()) { ui.ph[ruim.k].hora = null; ui.pAt = ruim.k; } else ui.hora = null; ui.passo = 2; render(); return scrollTo(0, 0); }
   const pac = ui.pac, n = ps.length, grupo = n > 1 ? codigo() : null, fx = pac ? null : dadosFicha();
   const itens = ps.map((p, i) => {
@@ -534,7 +535,7 @@ document.addEventListener("click", async ev => {
   if (a === "ir1") { ui.passo = 1; render(); scrollTo(0, 0); }
   if (a === "ir2" && podeSeguir()) { ui.passo = 2; ui.erro = ""; render(); scrollTo(0, 0); }
   if (a === "juntos") { ui.sep = false; ui.erro = ""; return render(); }
-  if (a === "separar") { ui.sep = true; ui.grp = {}; ui.ph = {}; principais().forEach((n, i) => ui.grp[n] = i + 1); ui.pAt = 1; ui.erro = ""; return render(); }
+  if (a === "separar") { ui.sep = true; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ui.erro = ""; return render(); }
   if (a === "ir3") { conferePartes(); if (partes().some(p => !p.hora)) { render(); return; } ui.passo = 3; ui.erro = ""; render(); scrollTo(0, 0); }
   if (a === "verpix") { acompanhar(); ui.passo = 4; render(); }
   if (a === "sairpac") { ui.pac = null; ui.servs = ls.get("sacolinha", []); ui.adics = ls.get("sacolinha-adics", {}); render(); }

@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.22";
+import { firebaseConfig } from "./firebase-config.js?v=5.23";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -396,6 +396,17 @@ export const acrescimoDia = (cfg, k, dd) => diaEspecial(k, dd) ? +cfg.acrescimo 
 /** Valor a mais pelo horário de início (Ajustes → "Valor a mais por horário"): cfg.acrHoras = [{ de, ate, valor }]. */
 export const faixaHora = (cfg, hora) => /^\d\d:\d\d$/.test(hora || "") ? (cfg.acrHoras || []).find(f => f && +f.valor > 0 && toM(hora) >= toM(f.de) && toM(hora) < toM(f.ate)) || null : null;
 export const acrescimoHora = (cfg, hora) => +faixaHora(cfg, hora)?.valor || 0;
+/** Valor a mais por horário de um ATENDIMENTO: confere o início de cada procedimento principal, um depois do outro
+ * (pelo tempo máximo). Ex.: Mão + Pé às 19:00 → o Pé começa às 20:30; se 20:30 cai numa faixa, cobra.
+ * Vale uma vez por atendimento (a faixa de maior valor). Devolve a faixa + { inicio, proc, depois } ou null. */
+export function faixaAtend(cfg, hora, nomes = []) {
+  if (!/^\d\d:\d\d$/.test(hora || "")) return null;
+  const pr = [...new Set(nomes)].map(n => (cfg.servicos || []).find(s => s.nome === nomeAtual(n))).filter(s => s && !s.adicional);
+  let t = toM(hora), melhor = null;
+  (pr.length ? pr : [null]).forEach((s, i) => { if (t < 1440) { const h = fromM(t), f = faixaHora(cfg, h); if (f && (!melhor || +f.valor > +melhor.f.valor)) melhor = { f, h, s, i }; } t += +s?.max || 0; });
+  return melhor ? { ...melhor.f, inicio: melhor.h, proc: melhor.s?.nome || "", depois: melhor.i > 0 } : null;
+}
+export const acrescimoAtend = (cfg, hora, nomes) => +faixaAtend(cfg, hora, nomes)?.valor || 0;
 
 /**
  * Preço de cada procedimento da reserva, aplicando o valor de retorno quando a cliente

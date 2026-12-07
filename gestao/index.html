@@ -45,9 +45,9 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 <script type="module">
 import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, fmtFone, acrescimoHora, faixaHora, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
+import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, fmtFone, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.22";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.23";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
@@ -260,7 +260,7 @@ const confirmar = (r, novo = null) => { const al = novo ? { ...r, ...novo } : r;
     Object.entries(r.itensPac || {}).forEach(([k, n]) => { if ((p.saldo?.[k] || 0) < n) throw new Error(`o pacote não tem saldo de ${k}`); upd["saldo." + k] = increment(-n); });
     if (Object.keys(upd).length) b.update(doc(db, "pacotes", p.cod), upd);
   }
-  const mud = novo ? { dia: al.dia, hora: al.hora, acrescimo: acrescimoDia(cfg, al.dia, dias[al.dia]), acrHora: acrescimoHora(cfg, al.hora), pedidoOriginal: `${r.dia} ${r.hora}` } : {};
+  const mud = novo ? { dia: al.dia, hora: al.hora, acrescimo: acrescimoDia(cfg, al.dia, dias[al.dia]), acrHora: acrescimoAtend(cfg, al.hora, r.servs), pedidoOriginal: `${r.dia} ${r.hora}` } : {};
   b.update(doc(db, "reservas", r.id), r.pacote ? { status: "confirmado", ag: agCod(r), ...mud } : { status: "confirmado", sinalPago: true, ag: agCod(r), ...mud });
   b.set(doc(db, "clientes", r.cid), clienteDoc(r.cid, r.nome, r.fone), { merge: true });
   await b.commit();
@@ -1396,9 +1396,9 @@ function atualizarAgendar() {
   const ca = document.getElementById("aacr"), esp = diaEspecial(dia, dias[dia]);
   if (ca && f.dataset.acrDia !== dia) { f.dataset.acrDia = dia; ca.checked = !!esp; document.getElementById("aacrl").textContent = esp ? `${esp}: + ${reais(cfg.acrescimo)}` : `É feriado: + ${reais(cfg.acrescimo)}`; }
   const acrescimo = ca ? (ca.checked ? +cfg.acrescimo : 0) : undefined;
-  // horário com valor a mais: vem marcado quando o início cai na faixa; a Carol pode desmarcar
-  const fh = faixaHora(cfg, hIni), chw = document.getElementById("aacrhw"), ch = document.getElementById("aacrh");
-  if (chw) { chw.hidden = !fh; if (fh && f.dataset.acrH !== hIni) { f.dataset.acrH = hIni; ch.checked = true; } if (fh) document.getElementById("aacrhl").textContent = `Horário especial (${fh.de}–${fh.ate}): + ${reais(fh.valor)}`; }
+  // horário com valor a mais: vem marcado quando o início (ou o início de um dos procedimentos, um depois do outro) cai na faixa; a Carol pode desmarcar
+  const fh = faixaAtend(cfg, hIni, servs), chw = document.getElementById("aacrhw"), ch = document.getElementById("aacrh"), chave = hIni + "|" + servs.join("|");
+  if (chw) { chw.hidden = !fh; if (fh && f.dataset.acrH !== chave) { f.dataset.acrH = chave; ch.checked = true; } if (fh) document.getElementById("aacrhl").textContent = `Horário especial (${fh.de}–${fh.ate})${fh.depois ? ` · ${fh.proc} começa por volta das ${fh.inicio}` : ""}: + ${reais(fh.valor)}`; }
   const acrHora = fh && ch?.checked ? +fh.valor : 0;
   const tab = valores({ servs, adics, dia, cid, id: null, itensPac: ip, pacote: pac || null, acrescimo, acrHora });
   // um campo por procedimento pago, começando com o valor da tabela; refaz só quando muda a lista (para não perder o que foi digitado)
@@ -1654,7 +1654,7 @@ document.addEventListener("submit", async ev => {
       valorFixo: null, valorItens: null,
       acrescimo: document.getElementById("aacr") ? (document.getElementById("aacr").checked ? +cfg.acrescimo : 0) : undefined,
       pagoTudo: !!document.getElementById("apg")?.checked, pagoForma: val("apgf") || "pix",
-      acrHora: !document.getElementById("aacrhw")?.hidden && document.getElementById("aacrh")?.checked ? acrescimoHora(cfg, hora) : 0 };
+      acrHora: !document.getElementById("aacrhw")?.hidden && document.getElementById("aacrh")?.checked ? acrescimoAtend(cfg, hora, servs) : 0 };
     if (document.getElementById("avp").checked) { const li = lerItens(document.getElementById("avit"));
       if (!li) { document.getElementById("ares").innerHTML = `<span class="err">Digite o valor de cada procedimento.</span>`; return; }
       Object.assign(dados, { valorFixo: li.soma, valorItens: li.valorItens }); }
