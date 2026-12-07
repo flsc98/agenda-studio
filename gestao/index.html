@@ -408,7 +408,14 @@ function vComprovante(r) {
   <p class="note">O atendimento entra na sua agenda no horário dele, com a cliente, os procedimentos e os valores. A opção "iPhone, Outlook…" abre no Calendário do celular, com aviso 1 hora antes. O lembrete para a cliente vai pelo WhatsApp (Agenda → Lembretes de amanhã).</p>
   <div class="row"><button class="btn w" data-act="close">Fechar</button></div>`;
 }
-const faltou = r => agir(() => updateDoc(doc(db, "reservas", r.id), { status: "faltou" }), "Marcado como falta.");
+/** A cliente não veio: pergunta se o sinal ficou retido (vale também para atendimentos registrados à mão). */
+const faltou = r => r && abrirSheet(`<h3>🚫 A cliente não veio</h3><p class="st">${esc(r.nome)} · ${dm(r.dia)} às ${r.hora} · ${esc(r.serv)}</p>
+  <p>O atendimento vai aparecer como <b>falta</b> no histórico dela e no Faturamento.</p>
+  ${r.pacote ? "" : `<div class="row"><button class="btn d w" data-faltaok="${r.id}" data-retido="1">Não veio · sinal de ${reais(cfg.sinal)} retido</button></div>`}
+  <div class="row"><button class="btn w" data-faltaok="${r.id}" data-retido="">Não veio · ${r.pacote ? "pelo pacote" : "sem sinal"}</button></div>
+  <div class="row"><button class="btn w" data-res="${r.id}">Voltar</button></div>`);
+const marcarFalta = (r, retido) => agir(() => updateDoc(doc(db, "reservas", r.id), { status: "faltou", ...(r.pacote ? {} : { sinalPago: !!retido }), aPagar: deleteField() }),
+  retido ? `Falta registrada · sinal de ${reais(cfg.sinal)} retido.` : "Falta registrada.").then(() => { if (!erro) abrirReserva(r.id); });
 /** Itens do pacote que este agendamento usa (1 de cada procedimento escolhido que tem saldo). */
 const itensUsados = (saldo, servs) => { const ip = {}; servs.forEach(n => { if ((saldo?.[n] || 0) > (ip[n] || 0)) ip[n] = (ip[n] || 0) + 1; }); return ip; };
 /** Dados de um pacote vendido fora do site (já pago), para gravar em pacotes/{código}. */
@@ -1609,7 +1616,7 @@ function abrirReserva(id) {
   ${podeCrono(r) ? vCrono(r) : ""}
   ${r.status === "pendente" ? `<p class="st">${r.pago ? "A cliente informou que pagou o sinal. Confira no banco." : "Ainda não informou o pagamento."}</p>` : ""}
   ${r.status === "pendente" ? `<div class="row" style="margin-top:0"><button class="btn w" data-propor="${r.id}">🔁 Propor outro horário</button></div>` : ""}
-  <div class="row">${r.status === "pendente" ? `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>` : ""}${r.status === "confirmado" && !r.historico ? `<button class="btn w" data-comp="${r.id}">Mensagem e agenda</button>` : ""}${r.status === "confirmado" && !r.sinalPago && !r.historico ? `<button class="btn w" data-sinal="${r.id}">Marcar sinal pago</button>` : ""}${r.status === "confirmado" && passou && !r.historico ? `<button class="btn w" data-falta="${r.id}">Faltou</button>` : ""}${ativa(r) && !r.historico ? `<button class="btn d w" data-canc="${r.id}">${r.status === "pendente" ? "Recusar" : "Cancelar"}</button>` : ""}${r.estorno === "pendente" ? `<button class="btn w" data-estorno="${r.id}">Estorno feito</button>` : ""}</div>
+  <div class="row">${r.status === "pendente" ? `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>` : ""}${r.status === "confirmado" && !r.historico ? `<button class="btn w" data-comp="${r.id}">Mensagem e agenda</button>` : ""}${r.status === "confirmado" && !r.sinalPago && !r.historico ? `<button class="btn w" data-sinal="${r.id}">Marcar sinal pago</button>` : ""}${r.status === "confirmado" && passou ? `<button class="btn w" data-falta="${r.id}">🚫 Não veio</button>` : r.status === "faltou" ? `<button class="btn w" data-veio="${r.id}">Desfazer falta (ela veio)</button>` : ""}${ativa(r) && !r.historico ? `<button class="btn d w" data-canc="${r.id}">${r.status === "pendente" ? "Recusar" : "Cancelar"}</button>` : ""}${r.estorno === "pendente" ? `<button class="btn w" data-estorno="${r.id}">Estorno feito</button>` : ""}</div>
   <div class="row"><button class="btn w" data-vercli="${esc(r.cid)}">Ver cliente</button>${r.fone ? `<a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}<button class="btn w" data-act="close">Fechar</button></div>`);
 }
 
@@ -1693,6 +1700,8 @@ document.addEventListener("click", async ev => {
   if (d.canc) { const rc = r(d.canc); if (rc.status === "confirmado") { fecharSheet(); return abrirCancelar(rc); } return cancelar(rc); }
   if (d.cancok) { const est = document.querySelector("[name=cest]:checked")?.value || null; return cancelar(r(d.cancok), est); }
   if (d.falta) return faltou(r(d.falta));
+  if (d.faltaok) return marcarFalta(r(d.faltaok), d.retido);
+  if (d.veio) return agir(() => updateDoc(doc(db, "reservas", d.veio), { status: "confirmado" }), "Falta desfeita: atendimento voltou para feito.").then(() => { if (!erro) abrirReserva(d.veio); });
   if (d.estorno) return estornoFeito(d.estorno, !!d.pac);
   if (d.aprovpac) return aprovarPacote(pacs.find(x => x.cod === d.aprovpac));
   if (d.recpac) return recusarPacote(pacs.find(x => x.cod === d.recpac));
