@@ -154,7 +154,7 @@ function avisarNovos() {
 const pendentes = () => reservas.filter(r => r.status === "pendente" && r.dia >= hoje()).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora));
 function listaClientes() {
   const m = { ...clientes };
-  reservas.forEach(r => { if (!m[r.cid]) m[r.cid] = { id: r.cid, nome: r.nome, fone: r.fone, semCadastro: true }; });
+  reservas.forEach(r => { if (!m[r.cid] && !r.semCliente) m[r.cid] = { id: r.cid, nome: r.nome, fone: r.fone, semCadastro: true }; }); // semCliente: atendimento importado sem cadastro (só Faturamento)
   Object.keys(m).forEach(k => { if (m[k].fone) m[k] = { ...m[k], fone: fmtFone(m[k].fone) }; });
   return Object.values(m).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
 }
@@ -1359,10 +1359,12 @@ function abrirImportar() {
   nomes.forEach(n => { const k = palavras(n).join(" "); (porNorm[k] = porNorm[k] || []).push(n); });
   const nAt = n => j.atendimentos.filter(a => a.cliente === n).length;
   abrirSheet(`<h3>Importar planilha</h3><p class="st">${j.atendimentos.length} atendimentos · ${j.custos.length} custos · ${j.materiais.length} materiais · metas de ${Object.keys(j.metas || {}).length} meses. Os nomes dos cadastros não mudam.</p>
-  <div class="box"><b>Clientes da planilha → cadastro no app</b><p class="st" style="margin-top:2px">Confira. "Criar cadastro" cria uma cliente sem telefone (depois dá para juntar pelo 🔗).</p>
+  <div class="box"><b>Clientes da planilha → cadastro no app</b><p class="st" style="margin-top:2px">Confira. "Criar cadastro" cria uma cliente sem telefone (depois dá para juntar pelo 🔗). "Não cadastrar" importa os atendimentos só para os números (Faturamento, Custos e Estatísticas), sem aparecer na lista de clientes.</p>
   ${nomes.map((n, i) => { const cand = casaNome(n);
     return `<div style="margin:8px 0"><label for="imc${i}" style="margin:0">${esc(n)} <span class="st">· ${nAt(n)} atend.${cand.length > 1 ? " · mais de um parecido" : ""}</span></label><select id="imc${i}" data-imn="${esc(n)}">
-      <option value="__novo" ${map[n] === "__novo" ? "selected" : ""}>+ Criar cadastro: ${esc(n)}</option>${[...cand, ...todas.filter(c => !cand.includes(c))].map(c => `<option value="${esc(c.id)}" ${map[n] === c.id ? "selected" : ""}>${esc(c.nome)}${c.fone ? " · " + esc(c.fone) : ""}</option>`).join("")}</select></div>`; }).join("")}</div>
+      <option value="__novo" ${map[n] === "__novo" ? "selected" : ""}>+ Criar cadastro: ${esc(n)}</option>
+      <option value="__sem" ${map[n] === "__sem" ? "selected" : ""}>Não cadastrar (atendimentos só no Faturamento)</option>
+      <option value="__nao" ${map[n] === "__nao" ? "selected" : ""}>Não importar os atendimentos dela</option>${[...cand, ...todas.filter(c => !cand.includes(c))].map(c => `<option value="${esc(c.id)}" ${map[n] === c.id ? "selected" : ""}>${esc(c.nome)}${c.fone ? " · " + esc(c.fone) : ""}</option>`).join("")}</select></div>`; }).join("")}</div>
   <p class="note">Atendimentos que já existem no app (mesma cliente e mesmo dia), custos já lançados (mesma data, item e valor) e materiais com o mesmo nome são pulados.</p>
   <p class="err" id="imerr"></p>
   <div class="row"><button class="btn p w" data-act="impok">Importar</button><button class="btn w" data-act="close">Cancelar</button></div>`);
@@ -1373,17 +1375,21 @@ async function importar() {
   // clientes novas: uma por nome (sem acento igual = mesma)
   imp.nomes.forEach(n => { if (imp.map[n] !== "__novo") return; const k = palavras(n).join(" "), ja = Object.entries(novos).find(([, v]) => v.k === k);
     if (ja) { imp.map[n] = ja[0]; return; } const cid = idCliente("", n); imp.map[n] = cid; novos[cid] = { k, nome: n }; });
+  // não cadastrar: um código próprio por nome, marcado semCliente (não aparece em Clientes)
+  imp.nomes.forEach(n => { if (imp.map[n] === "__sem") imp.map[n] = "planilha-" + palavras(n).join("-"); });
   const nomeDe = cid => clientes[cid]?.nome || listaClientes().find(c => c.id === cid)?.nome || novos[cid]?.nome || "";
   const foneDe = cid => clientes[cid]?.fone || listaClientes().find(c => c.id === cid)?.fone || "";
   let nAt = 0, pulA = 0, nCu = 0, pulC = 0, nMa = 0;
   j.atendimentos.forEach(a => { const cid = imp.map[a.cliente];
+    if (cid === "__nao") return;
     if (reservas.some(r => r.cid === cid && r.dia === a.dia && (r.status === "confirmado" || r.status === "faltou"))) { pulA++; return; }
     const rs = resumo(cfg, a.servs); nAt++;
     ops.push(["set", doc(collection(db, "reservas")), { dia: a.dia, hora: "09:00", nome: nomeDe(cid), fone: foneDe(cid), cid, servs: a.servs, serv: a.servs.join(" + "), dur: rs.max || G, total: a.valor, valorFixo: a.valor,
-      acrescimo: 0, obs: a.obs || "", sinalPago: !!a.faltou, manual: true, historico: true, status: a.faltou ? "faltou" : "confirmado", criado: serverTimestamp(), lote }]); });
+      acrescimo: 0, obs: a.obs || "", sinalPago: !!a.faltou, manual: true, historico: true, status: a.faltou ? "faltou" : "confirmado", criado: serverTimestamp(), lote,
+      ...(cid.startsWith("planilha-") ? { semCliente: true, nome: a.cliente } : {}) }]); });
   Object.entries(novos).forEach(([cid, v]) => ops.push(["set", doc(db, "clientes", cid), { nome: v.nome, fone: "", area: codArea(cid), criado: serverTimestamp(), atualizado: serverTimestamp(), lote, ...(j.desde?.[v.nome] ? { desde: j.desde[v.nome] } : {}) }, true]));
   // "cliente desde" da planilha nos cadastros que já existiam (só se for antes)
-  Object.entries(j.desde || {}).forEach(([n, d]) => { const cid = imp.map[n] || imp.map[Object.keys(imp.map).find(x => palavras(x).join(" ") === palavras(n).join(" "))]; if (!cid || novos[cid]) return;
+  Object.entries(j.desde || {}).forEach(([n, d]) => { const cid = imp.map[n] || imp.map[Object.keys(imp.map).find(x => palavras(x).join(" ") === palavras(n).join(" "))]; if (!cid || novos[cid] || cid === "__nao" || cid.startsWith("planilha-")) return;
     const atual = statsDe(cid).desde; if (!atual || d < atual) ops.push(["set", doc(db, "clientes", cid), { desde: d, atualizado: serverTimestamp() }, true]); });
   j.custos.forEach(c => { if (custos.some(x => x.data === c.data && x.item === c.item && Math.abs((+x.total || 0) - c.total) < 0.01)) { pulC++; return; } nCu++;
     ops.push(["set", doc(collection(db, "custos")), { ...c, criado: serverTimestamp(), lote }]); });
@@ -1543,7 +1549,7 @@ function vEstat() {
 
   // clientes que mais vêm
   const pc = {};
-  feitos.forEach(r => { const o = pc[r.cid] = pc[r.cid] || { dias: new Set(), v: 0, nome: r.nome }; o.dias.add(r.dia); o.v += totalDe(r); });
+  feitos.filter(r => !r.semCliente).forEach(r => { const o = pc[r.cid] = pc[r.cid] || { dias: new Set(), v: 0, nome: r.nome }; o.dias.add(r.dia); o.v += totalDe(r); });
   const lc = Object.entries(pc).map(([cid, o]) => ({ cid, n: o.dias.size, v: o.v, nome: clientes[cid]?.nome || o.nome, f: todas.find(x => x.c.id === cid)?.f })).sort((a, b) => b.n - a.n || b.v - a.v).slice(0, 10);
 
   // dias da semana e horários
