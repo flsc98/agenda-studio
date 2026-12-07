@@ -45,9 +45,9 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 <script type="module">
 import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { menorProc, finsPassar, migrarServicos, migrarDescricoes, fmtFone, acrescimoHora, faixaHora, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
+import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, fmtFone, acrescimoHora, faixaHora, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.21";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.22";
 
 const app = document.getElementById("app");
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
@@ -69,8 +69,10 @@ function ouvir() {
       // procedimentos novos/renomeados (gel nos pés etc.): grava uma vez na config, para as clientes verem também
       const nl = migrarServicos(s.data()); if (nl) setDoc(doc(db, "config", "studio"), { servicos: nl, migr: { ...(s.data().migr || {}), gelPes: true } }, { merge: true }).catch(e => console.warn("procedimentos:", e));
       // "O que inclui" padrão: preenche só onde está vazio, uma vez (se a Carol apagar um texto, não volta)
-      else { const nd = migrarDescricoes(s.data()); if (nd) setDoc(doc(db, "config", "studio"), { ...(Array.isArray(nd.servicos) ? { servicos: nd.servicos } : {}), ...(Array.isArray(nd.pacotes) ? { pacotes: nd.pacotes } : {}), migr: { ...(s.data().migr || {}), descricoes: true } }, { merge: true }).catch(e => console.warn("descrições:", e)); } }
-    else setDoc(doc(db, "config", "studio"), { ...CFG_PADRAO, migr: { gelPes: true, descricoes: true } }).catch(falha);
+      else { const nd = migrarDescricoes(s.data()); if (nd) setDoc(doc(db, "config", "studio"), { ...(Array.isArray(nd.servicos) ? { servicos: nd.servicos } : {}), ...(Array.isArray(nd.pacotes) ? { pacotes: nd.pacotes } : {}), migr: { ...(s.data().migr || {}), descricoes: true } }, { merge: true }).catch(e => console.warn("descrições:", e));
+        // cromado e magnético não vão na esmaltação tradicional (uma vez)
+        else { const nt = migrarAdicTrad(s.data()); if (nt) setDoc(doc(db, "config", "studio"), { servicos: nt, migr: { ...(s.data().migr || {}), adicTrad: true } }, { merge: true }).catch(e => console.warn("adicionais:", e)); } } }
+    else setDoc(doc(db, "config", "studio"), { ...CFG_PADRAO, migr: { gelPes: true, descricoes: true, adicTrad: true } }).catch(falha);
     render();
   }, falha));
   pararOuvir.push(onSnapshot(query(collection(db, "dias"), where(documentId(), ">=", ini)), s => { dias = {}; s.forEach(d => dias[d.id] = d.data()); render(); }, falha));
@@ -704,7 +706,13 @@ function vAvisos() {
 }
 /* ---------- ficha da cliente nova (respondida na página de agendamento; fica gravada na reserva) ---------- */
 const fichaAlerta = f => (f.avisos || []).length > 0;
-const fichaChip = r => r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "";
+/** Pedido feito em horários separados (a cliente dividiu os procedimentos): mostra os outros horários do mesmo pedido. */
+function grupoChip(r) {
+  if (!r.grupo) return "";
+  const outros = reservas.filter(x => x.grupo === r.grupo && x.id !== r.id).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)), n = r.partes || outros.length + 1;
+  return `<div class="st" style="font-weight:600">🔗 Horário ${r.parte || "?"} de ${n} do mesmo pedido${outros.length ? " · " + outros.map(x => `${dm(x.dia)} às ${esc(x.hora)} (${esc(x.serv)}, ${esc(x.status)})`).join("; ") : ""}${n > 1 && !r.pacote ? ` · sinal pago junto: ${reais(cfg.sinal * n)} num Pix só` : ""}</div>`;
+}
+const fichaChip = r => grupoChip(r) + (r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "");
 function vFichaBox(r, titulo = "📝 Ficha da cliente nova") {
   const f = r.ficha; if (!f) return "";
   return `<div class="box" style="${fichaAlerta(f) ? "background:var(--warnbg);border-color:transparent" : ""}"><b>${titulo}</b> <span class="st">· respondida em ${dma(dataDe(r.criado))}</span>
@@ -1449,7 +1457,7 @@ function abrirReserva(id) {
   const r = reservas.find(x => x.id === id); if (!r) return;
   const v = valores(r), passou = r.dia < hoje() || (r.dia === hoje() && toM(r.hora) < new Date().getHours() * 60 + new Date().getMinutes());
   abrirSheet(`<h3>${esc(r.nome)}</h3><p class="st">${DL[parse(r.dia).getDay()]}, ${dma(r.dia)} · ${r.hora}–${fimDe(r)} · ${statusLbl(r)}</p>
-  <div class="box"><b>${esc(r.serv)}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}</div>${vFichaBox(r)}
+  <div class="box"><b>${esc(r.serv)}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${grupoChip(r)}</div>${vFichaBox(r)}
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(i.nome)}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}${v.acrH ? `<div class="svc"><span>Horário especial</span><b>+ ${reais(v.acrH)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
   ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : "Falta receber"}</b></span><b>${reais(v.falta)}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>

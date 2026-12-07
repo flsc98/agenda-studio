@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.21";
+import { firebaseConfig } from "./firebase-config.js?v=5.22";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -78,6 +78,14 @@ export function migrarDescricoes(c) {
   const pre = l => Array.isArray(l) ? l.map(x => x && typeof x === "object" && !x.desc && DESC_PADRAO[x.nome] ? { ...x, desc: DESC_PADRAO[x.nome] } : x) : l;
   return { servicos: pre(c?.servicos), pacotes: pre(c?.pacotes) };
 }
+/** Adicionais que não podem ir na esmaltação tradicional (06/12/2026). */
+const SEM_TRAD = ["Acabamento cromado", "Acabamento magnético"];
+/** Tira o cromado e o magnético da esmaltação tradicional (semCat), uma vez. Devolve a lista nova ou null.
+ * O app da Carol grava (migr.adicTrad: true), então se ela mudar em Ajustes depois, não volta. */
+export function migrarAdicTrad(c) {
+  if (c?.migr?.adicTrad || !Array.isArray(c?.servicos)) return null;
+  return c.servicos.map(x => x && SEM_TRAD.includes(x.nome) && !(x.semCat || []).includes(TRAD) ? { ...x, semCat: [...(x.semCat || []), TRAD] } : x);
+}
 export const CFG_PADRAO = {
   nome: "Studio Carol Cardoso",
   dias: [1, 2, 3, 4, 5, 6],
@@ -93,8 +101,8 @@ export const CFG_PADRAO = {
     { cat: TRAD, nome: "Pé", preco: 50, precoRet: 45, diasRet: 7, min: 60, max: 90, desc: DESC_PADRAO["Pé"] },
     { cat: TRAD, nome: "Mão", preco: 40, precoRet: 35, diasRet: 7, min: 60, max: 90, desc: DESC_PADRAO["Mão"] },
     { cat: ADIC, nome: "Desenhos simples, traços ou francesinha", preco: 10, min: 0, max: 15, adicional: true },
-    { cat: ADIC, nome: "Acabamento cromado", preco: 10, min: 0, max: 15, adicional: true },
-    { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true },
+    { cat: ADIC, nome: "Acabamento cromado", preco: 10, min: 0, max: 15, adicional: true, semCat: [TRAD] },
+    { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true, semCat: [TRAD] },
     { cat: ADIC, nome: "Remoção de alongamento feito por outra profissional", preco: 30, min: 30, max: 30, adicional: true },
     { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true },
     { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true }
@@ -140,6 +148,7 @@ export function normalizaCfg(c) {
   const cfg = { ...CFG_PADRAO, ...c };
   if (!Array.isArray(cfg.servicos) || cfg.servicos.some(x => typeof x === "string" || !("cat" in x))) cfg.servicos = CFG_PADRAO.servicos;
   if (!Array.isArray(cfg.pacotes)) cfg.pacotes = CFG_PADRAO.pacotes;
+  if (!c?.migr?.adicTrad) { const t = migrarAdicTrad({ servicos: cfg.servicos }); if (t) cfg.servicos = t; }
   if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; if (Array.isArray(d.pacotes)) cfg.pacotes = d.pacotes; }
   if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
   // categorias da versão anterior
