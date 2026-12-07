@@ -191,7 +191,7 @@ const linkAreaPac = p => new URL("../agendar/cliente.html?pac=" + p.cod, locatio
 function montarAgend(r) {
   const v = valores(r);
   return { area: codArea(r.cid), nome: String(r.nome || "").trim().split(" ")[0], dia: r.dia, hora: r.hora, fim: fimDe(r), servs: [...new Set(r.servs || [])], status: r.status,
-    total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote, ...(r.pgto ? { pagoDia: true } : {}) };
+    total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote, ...(r.pgto ? { pagoDia: true } : {}), ...(deveDe(r) > 0 ? { deve: deveDe(r), pagoParc: recebParc(r) } : {}) };
 }
 /** JSON com chaves em ordem (para comparar o que está salvo com o que deveria estar) */
 const estavel = v => Array.isArray(v) ? "[" + v.map(estavel).join(",") + "]" : v && typeof v === "object" ? "{" + Object.keys(v).filter(k => k !== "atualizado").sort().map(k => JSON.stringify(k) + ":" + estavel(v[k])).join(",") + "}" : JSON.stringify(v ?? null);
@@ -201,13 +201,15 @@ function montarArea(cid) {
   const ok = histDe(cid).filter(r => r.status === "confirmado" || r.status === "faltou" || (r.status === "pendente" && r.dia >= hoje()));
   const fut = ok.filter(r => r.dia >= hoje() && r.status !== "faltou"), pas = ok.filter(r => r.dia < hoje()).sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora)).slice(0, 40);
   const ats = [...fut, ...pas].sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)).map(r => { const v = valores(r);
-    return { dia: r.dia, hora: r.hora, fim: fimDe(r), servs: [...new Set(r.servs || [])], status: r.status, total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote, ...(r.pgto ? { pagoDia: true } : {}) }; });
+    return { dia: r.dia, hora: r.hora, fim: fimDe(r), servs: [...new Set(r.servs || [])], status: r.status, total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote, ...(r.pgto ? { pagoDia: true } : {}), ...(deveDe(r) > 0 ? { deve: deveDe(r) } : {}) }; });
   const at = statsDe(cid).at;
   const retornos = cfg.servicos.filter(x => x.diasRet && x.precoRet != null && x.precoRet !== "").map(x => { const u = at.find(r => (r.servs || []).includes(x.nome)); const ate = u ? somaDias(u.dia, +x.diasRet) : null;
     return ate && ate >= hoje() ? { nome: x.nome, preco: +x.precoRet, normal: +x.preco, ate } : null; }).filter(Boolean);
   const pacotes = pacsDe(cid).filter(p => p.status === "ativo" || p.status === "aguardando").map(p => p.cod).sort();
-  if (!ats.length && !pacotes.length && !clientes[cid]?.area) return null;
-  return { cid, nome: c.nome || "", fone: c.fone || "", desde: statsDe(cid).desde || "", ats, retornos, pacotes };
+  // valores em aberto (a pagar / pagamento parcial): a cliente vê na área dela e pode pagar com Pix
+  const dividas = dividasDe(cid).map(r => ({ dia: r.dia, serv: [...new Set(r.servs || [])].join(" + "), deve: deveDe(r), pago: recebParc(r) }));
+  if (!ats.length && !pacotes.length && !dividas.length && !clientes[cid]?.area) return null;
+  return { cid, nome: c.nome || "", fone: c.fone || "", desde: statsDe(cid).desde || "", ats, retornos, pacotes, dividas };
 }
 async function sincronizarAreas() {
   if (semAreas || syncando || !user || !["reservas", "pacotes", "clientes", "areas", "contas", "agend"].every(k => carregado[k])) return;
@@ -512,7 +514,7 @@ function cronoAcao(id, act) {
   if (act === "finalizar") { c.fim = c.pausaDesde || t; c.pausaDesde = null; aviso = `Atendimento de ${r.nome}: ${tempo(minDe(cronoMs(c)))}.`; }
   cronoGravar(r, c);
   // ao finalizar, já mostra quanto cobrar e as formas de pagamento
-  if (act === "finalizar" && r.status === "confirmado" && !r.pgto && valores(r).falta > 0) abrirCobrar(r);
+  if (act === "finalizar" && r.status === "confirmado" && ((!r.pgto && restaDe(r) > 0) || dividasDe(r.cid).some(x => x.id !== r.id))) abrirCobrar(r);
 }
 
 /* ================= cobrança no fim do atendimento ================= */
@@ -563,6 +565,10 @@ function abrirCobrar(r) {
   <div class="box"><div class="svc"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>${v.sinal ? `<div class="svc"><span>Sinal já pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}
   ${pl.map((x, i) => `<div class="svc" style="align-items:center"><span>Pago em parte · ${dm(chave(new Date(x.em)))} · ${esc(FORMAS[x.forma] || x.forma)}${p ? "" : ` <button type="button" class="btn mini" data-apagparc="${rid}" data-i="${i}" aria-label="Excluir este pagamento parcial">excluir</button>`}</span><b>− ${reais(+x.valor || 0)}</b></div>`).join("")}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;align-items:center"><span><b>${p ? "Recebido" : pl.length || r.aPagar ? "💸 Ainda deve" : "A receber"}</b></span><span class="areceber">${reais(falta)}</span></div></div>`;
+  const antes = dividasDe(r.cid).filter(x => x.id !== r.id), totAntes = antes.reduce((t, x) => t + deveDe(x), 0);
+  if (antes.length) h += `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>⚠️ ${esc(String(r.nome).split(" ")[0])} também deve ${reais(totAntes)} de antes</b>
+    ${antes.map(x => `<div class="svc" style="align-items:center;gap:8px"><span>${dm(x.dia)} · ${esc(x.serv)}</span><button class="btn mini" data-cobrar="${x.id}">Cobrar ${reais(deveDe(x))}</button></div>`).join("")}
+    ${!p && falta > 0 ? `<p class="st" style="margin:6px 0 0">Com este atendimento: <b>${reais(falta + totAntes)}</b>. Registre primeiro este e depois toque em cada valor acima.</p>` : ""}</div>`;
   if (p) return abrirSheet(h + `<div class="box pagobox"><b>✓ Pago</b> · ${esc(pgTxt(p))}<br><span class="st">Registrado em ${dm(chave(new Date(p.em)))} às ${hhmm(p.em)}</span></div>
     ${vDevolucoes(r)}
     <div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>
@@ -583,7 +589,7 @@ function abrirCobrar(r) {
   <div class="box"><h3>Não pagou tudo agora?</h3><p class="st" style="margin-top:0">Registre o que ela pagou; o resto fica como <b>a pagar</b> na ficha da cliente.</p>
     <div class="g2"><div><label for="cobpv">Valor pago agora (R$)</label><input id="cobpv" inputmode="decimal" placeholder="ex.: 30,00"></div><div><label for="cobpf">Como pagou</label><select id="cobpf"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option></select></div></div>
     <div class="row"><button class="btn w" data-parcial="${rid}">Registrar pagamento parcial</button></div><p class="err" id="coberr2"></p>
-    ${r.aPagar ? (pl.length ? "" : `<div class="row"><button class="btn w" data-tirafiado="${rid}">Tirar de "a pagar"</button></div>`) : `<div class="row"><button class="btn d w" data-fiado="${rid}">💸 Não pagou nada: fica tudo a pagar</button></div>`}</div>
+    ${r.aPagar ? (pl.length ? "" : `<div class="row"><button class="btn w" data-tirafiado="${rid}">Tirar de "a pagar"</button></div>`) : `<div class="row"><button class="btn d w" data-fiado="${rid}">💸 ${v.sinal ? "Pagou só o sinal: o resto fica a pagar" : "Não pagou nada: fica tudo a pagar"}</button></div>`}</div>
   <div class="row"><button class="btn w" data-act="close">Agora não</button></div>`;
   abrirSheet(h);
   if (code) setTimeout(() => { const q = document.getElementById("qrcob"); if (q && window.QRCode && !q.children.length) new QRCode(q, { text: code, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M }); }, 0);
@@ -598,6 +604,24 @@ function receber(r, forma) {
       taxa: cobrado > v.falta ? Math.round((1 - v.falta / cobrado) * 10000) / 100 : 0 });
   }
   return agir(() => updateDoc(doc(db, "reservas", r.id), { pgto: pg, aPagar: deleteField() }), `Pagamento registrado: ${pgTxt(pg)}.`);
+}
+/** "Pago" direto da dívida (ficha da cliente): escolhe como pagou e registra o resto de cada atendimento. */
+function abrirPagoDivida(ids) {
+  const l = ids.map(id => reservas.find(x => x.id === id)).filter(x => x && deveDe(x) > 0); if (!l.length) return;
+  const tot = Math.round(l.reduce((t, x) => t + deveDe(x), 0) * 100) / 100, k = l.map(x => x.id).join(",");
+  abrirSheet(`<h3>✓ Marcar como pago</h3><p class="st">${esc(l[0].nome)}</p>
+  <div class="box">${l.map(x => `<div class="svc"><span>${dm(x.dia)} · ${esc(x.serv)}</span><b>${reais(deveDe(x))}</b></div>`).join("")}<div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Recebido agora</b></span><b>${reais(tot)}</b></div></div>
+  <p style="margin-bottom:0"><b>Como ela pagou?</b></p>
+  <div class="row"><button class="btn ok w" data-pagodiv="${k}" data-forma="pix">💠 Pix</button><button class="btn ok w" data-pagodiv="${k}" data-forma="dinheiro">💵 Dinheiro</button><button class="btn ok w" data-pagodiv="${k}" data-forma="cartao">💳 Cartão</button></div>
+  <p class="note">Pagou só uma parte? Use "Cobrar" no atendimento e registre o pagamento parcial.</p>
+  <div class="row"><button class="btn w" data-act="close">Cancelar</button></div>`);
+}
+function pagarDividas(ids, forma) {
+  const l = ids.map(id => reservas.find(x => x.id === id)).filter(x => x && deveDe(x) > 0); if (!l.length) return;
+  const tot = Math.round(l.reduce((t, x) => t + deveDe(x), 0) * 100) / 100;
+  return agir(async () => { const b = writeBatch(db);
+    l.forEach(x => { const resta = restaDe(x); b.update(doc(db, "reservas", x.id), { pgto: { forma, valor: resta, liquido: resta, em: Date.now(), ...(parciaisDe(x).length ? { resto: true } : {}), ...(forma === "cartao" ? { nome: "Cartão", parcelas: 1, taxa: 0 } : {}) }, aPagar: deleteField() }); });
+    await b.commit(); }, `Pago: ${reais(tot)} (${FORMAS[forma] || forma}).`);
 }
 /** Pagamento parcial: guarda o valor e deixa o resto "a pagar". Se cobrir tudo, vira pagamento normal. */
 function receberParcial(r) {
@@ -826,6 +850,8 @@ function icCat(cat) {
   const c = String(cat || "").toLowerCase();
   return c.includes("along") ? "💅" : c.includes("gel") ? "✨" : c.includes("tradic") ? "🌸" : c.includes("adicion") || c.includes("remo") ? "➕" : c.includes("pacote") ? "🎁" : "🏷️";
 }
+/** Nome para listas (Estatísticas, Faturamento): procedimentos da esmaltação tradicional ganham "(tradicional)". */
+const rotProc = n => /tradicional/i.test(cfg.servicos.find(x => x.nome === n)?.cat || "") && !/tradicional/i.test(n) ? `${n} (tradicional)` : n;
 const icProc = nome => icCat(cfg.servicos.find(x => x.nome === nome)?.cat);
 
 function itensClientes() {
@@ -854,7 +880,8 @@ function vFicha(cid) {
   <p style="margin:4px 0 0">${semVir(s)}</p>
   ${(() => { const dv = dividasDe(cid); if (!dv.length) return ""; const tot = dv.reduce((t, r) => t + deveDe(r), 0);
     return `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent;margin-top:10px"><b>💸 Deve ${reais(tot)}</b>
-    ${dv.map(r => `<div class="svc" style="align-items:center;gap:8px"><span>${dm(r.dia)} · ${esc(r.serv)}${recebParc(r) ? ` <span class="st">(já pagou ${reais(recebParc(r))})</span>` : ""}</span><button class="btn mini" data-cobrar="${r.id}">${reais(deveDe(r))}</button></div>`).join("")}
+    ${dv.map(r => `<div class="svc" style="align-items:center;gap:8px"><span>${dm(r.dia)} · ${esc(r.serv)} · <b>${reais(deveDe(r))}</b>${recebParc(r) ? ` <span class="st">(já pagou ${reais(recebParc(r))})</span>` : ""}</span><span style="display:flex;gap:6px;flex:none"><button class="btn mini ok" data-pagodivs="${r.id}">✓ Pago</button><button class="btn mini" data-cobrar="${r.id}">Cobrar</button></span></div>`).join("")}
+    ${dv.length > 1 ? `<div class="row"><button class="btn ok w" data-pagodivs="${dv.map(r => r.id).join(",")}">✓ Pagou tudo (${reais(tot)})</button></div>` : ""}
     ${c.fone ? `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${foneWa(c.fone)}&text=${encodeURIComponent(textoDivida(c, dv))}">💬 Lembrar no WhatsApp</a></div>` : ""}</div>`; })()}
   <div class="chips" style="margin:8px 0 14px">${f ? `<span class="chip">${f.ic} cliente ${f.nome.toLowerCase()}${f.media ? ` · a cada ~${f.media} dias` : ""}</span>` : ""}<span class="chip">${s.at.length} atendimento${s.at.length === 1 ? "" : "s"}</span><span class="chip">gastou ${reais(s.gasto)}</span>${s.faltas ? `<span class="chip">${s.faltas} falta${s.faltas > 1 ? "s" : ""}</span>` : ""}${s.desde ? `<span class="chip">cliente desde ${dma(s.desde)}</span>` : ""}${s.ultimo ? `<span class="chip">último ${dma(s.ultimo)}</span>` : ""}</div>
   ${retornos.length ? `<div class="box" style="background:var(--okbg);border-color:transparent"><b>Valor de retorno:</b><br>${retornos.map(esc).join("<br>")}</div>` : ""}
@@ -959,10 +986,11 @@ function abrirRegistrarHist() {
   <label for="rhfo">WhatsApp</label><input id="rhfo" inputmode="tel" placeholder="(11) 91234-5678">
   <div id="rhpw"></div>
   <div class="g2"><div><label for="rhd">Data</label><input id="rhd" type="date" max="${hoje()}" value="${padrao}" required></div><div><label for="rhh">Horário (opcional)</label><input id="rhh" type="time" step="300"></div></div>
-  ${categorias(cfg).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="rhs" value="${esc(x.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${reais(x.preco)}</label>`).join("")).join("")}
+  ${categorias(cfg).filter(cat => cfg.servicos.some(x => x.cat === cat && !x.adicional)).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat && !x.adicional).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(x.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${reais(x.preco)}</label>`).join("")).join("")}
+  <div id="aadw"></div>
   <label for="rhv">Valor do atendimento (R$)</label><input id="rhv" type="number" min="0" step="0.01" inputmode="decimal" required>
   <p class="st" id="rhvn" style="margin:4px 0 0">Marque os procedimentos: o valor da tabela aparece aqui e pode ser mudado.</p>
-  <label for="rhst">Pagamento</label><select id="rhst"><option value="pago">Pagou tudo</option><option value="parcial">Pagou uma parte (o resto fica a pagar)</option><option value="apagar">Não pagou: fica tudo a pagar</option></select>
+  <label for="rhst">Pagamento</label><select id="rhst"><option value="pago">Pagou tudo</option><option value="parcial">Pagou uma parte (o resto fica a pagar)</option><option value="sinal">Pagou só o sinal (${reais(cfg.sinal)}): o resto fica a pagar</option><option value="apagar">Não pagou: fica tudo a pagar</option></select>
   <div id="rhpp" class="g2" hidden><div><label for="rhpv">Quanto pagou (R$)</label><input id="rhpv" type="number" min="0" step="0.01" inputmode="decimal"></div><div><label for="rhpf">Como pagou</label><select id="rhpf"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option></select></div></div>
   <label for="rho">Observação (opcional)</label><input id="rho">
   <p class="err" id="rherr" role="alert"></p>
@@ -970,7 +998,7 @@ function abrirRegistrarHist() {
 }
 function atualizarHist() {
   const f = document.getElementById("rhf"); if (!f) return;
-  const servs = [...f.querySelectorAll("[name=rhs]:checked")].map(x => x.value), dia = val("rhd") || hoje(), vi = document.getElementById("rhv");
+  const { servs, adics } = lerServsAdmin(f), dia = val("rhd") || hoje(), vi = document.getElementById("rhv");
   const nome = val("rhn"), cli = listaClientes().find(c => c.nome === nome), cid = cli && (!val("rhfo") || idCliente(val("rhfo"), nome) === cli.id) ? cli.id : idCliente(val("rhfo"), nome);
   // pacote da cliente (pacote fechado antes do app ou já registrado): os itens dele saem por R$ 0 e descontam o saldo
   const pw = document.getElementById("rhpw"), pl = pacsDe(cid).filter(p => p.status === "ativo"), esc0 = document.getElementById("rhpac")?.value || "";
@@ -983,19 +1011,20 @@ function atualizarHist() {
   const nw = document.getElementById("rhnovo"); if (nw) nw.hidden = !novo;
   const npv = document.getElementById("rhnpv"); if (novo && npk && npv && npv.dataset.idx !== val("rhnpt")) { npv.dataset.idx = val("rhnpt"); npv.value = (+npk.preco || 0).toFixed(2); }
   const pp = novo ? (npk ? { saldo: npk.itens } : null) : pac ? pacs.find(x => x.cod === pac) : null, ip = pp ? itensUsados(pp.saldo, servs) : {};
-  const tab = servs.length ? valores({ servs, dia, cid, id: null, ...(pp ? { pacote: pac, itensPac: ip } : {}) }) : null;
+  const tab = servs.length ? valores({ servs, adics, dia, cid, id: null, ...(pp ? { pacote: pac, itensPac: ip } : {}) }) : null;
   const pw2 = document.getElementById("rhpp"); if (pw2) pw2.hidden = val("rhst") !== "parcial";
   if (pw && pw.dataset.pac !== pac) { pw.dataset.pac = pac; vi.dataset.auto = "1"; }
   if (tab && (vi.value === "" || vi.dataset.auto === "1")) { vi.value = tab.tot.toFixed(2); vi.dataset.auto = "1"; }
   document.getElementById("rhvn").textContent = tab ? `Pela tabela: ${reais(tab.tot)}${tab.acr ? ` (inclui + ${reais(tab.acr)} de ${String(diaEspecial(dia, dias[dia])).toLowerCase()})` : ""}${tab.desc ? " · com valor de retorno" : ""}. Pode mudar para o valor que ela pagou.` : "Marque os procedimentos: o valor da tabela aparece aqui e pode ser mudado.";
 }
 function registrarHist() {
-  const f = document.getElementById("rhf"), servs = [...f.querySelectorAll("[name=rhs]:checked")].map(x => x.value), nome = val("rhn"), dia = val("rhd"), err = document.getElementById("rherr");
+  const f = document.getElementById("rhf"), { servs, adics } = lerServsAdmin(f), nome = val("rhn"), dia = val("rhd"), err = document.getElementById("rherr");
   const valor = Number(val("rhv").replace(",", ".")), st = val("rhst") || "pago", pv = numBR(val("rhpv"));
   if (nome.length < 2) return err.textContent = "Digite o nome da cliente.";
   if (!dia || dia > hoje()) return err.textContent = "A data precisa ser de hoje ou de antes.";
   if (!servs.length) return err.textContent = "Marque pelo menos um procedimento.";
   if (val("rhv") === "" || isNaN(valor) || valor < 0) return err.textContent = "Digite o valor do atendimento.";
+  if (st === "sinal" && !(valor > +cfg.sinal)) return err.textContent = `O valor do atendimento precisa ser maior que o sinal (${reais(cfg.sinal)}).`;
   if (st === "parcial" && !(pv > 0 && pv < valor)) return err.textContent = `Digite quanto ela pagou (mais que zero e menos que ${reais(valor)}).`;
   const pac0 = document.getElementById("rhpac")?.value || "", novo = pac0 === "__novo", npk = novo ? cfg.pacotes[+val("rhnpt")] : null;
   if (novo && !npk) return err.textContent = "Escolha o pacote.";
@@ -1008,13 +1037,13 @@ function registrarHist() {
   const cli = listaClientes().find(c => c.nome === nome), fone = fmtFone(val("rhfo") || cli?.fone || "");
   const cid = cli && (!val("rhfo") || idCliente(val("rhfo"), nome) === cli.id) ? cli.id : idCliente(fone, nome), rs = resumo(cfg, servs);
   agir(async () => { const b = writeBatch(db);
-    b.set(doc(collection(db, "reservas")), { dia, hora: val("rhh") || "09:00", nome, fone, cid, servs, serv: servs.join(" + "), dur: rs.max, total: valor, valorFixo: Math.round(valor * 100) / 100,
+    b.set(doc(collection(db, "reservas")), { dia, hora: val("rhh") || "09:00", nome, fone, cid, servs, serv: servTexto(servs, adics), ...(Object.keys(adics).length ? { adics } : {}), dur: rs.max, total: valor, valorFixo: Math.round(valor * 100) / 100,
       acrescimo: 0, obs: val("rho"), sinalPago: false, manual: true, historico: true, status: "confirmado", criado: serverTimestamp(), ...(pp ? { pacote: pac, itensPac: ip } : {}),
-      ...(st === "apagar" ? { aPagar: true } : st === "parcial" ? { aPagar: true, parciais: [{ valor: pv, forma: val("rhpf") || "pix", em: parse(dia).getTime() + 12 * 36e5 }] } : {}) });
+      ...(st === "apagar" ? { aPagar: true } : st === "sinal" ? { aPagar: true, sinalPago: true } : st === "parcial" ? { aPagar: true, parciais: [{ valor: pv, forma: val("rhpf") || "pix", em: parse(dia).getTime() + 12 * 36e5 }] } : {}) });
     if (pacNovo) b.set(doc(db, "pacotes", pac), { ...pacNovo, fone, cid });
     else if (pp) { const upd = {}; Object.entries(ip).forEach(([k, n]) => upd["saldo." + k] = increment(-n)); b.update(doc(db, "pacotes", pac), upd); }
     b.set(doc(db, "clientes", cid), clienteDoc(cid, nome, fone), { merge: true });
-    await b.commit(); }, `Atendimento de ${dm(dia)} registrado (${reais(valor)}${st === "apagar" ? ", a pagar" : st === "parcial" ? `, pagou ${reais(pv)} · deve ${reais(Math.round((valor - pv) * 100) / 100)}` : ""}).`).then(() => { if (!erro) { ui.mes = dia.slice(0, 7); salvaUI(); render(); } });
+    await b.commit(); }, `Atendimento de ${dm(dia)} registrado (${reais(valor)}${st === "apagar" ? ", a pagar" : st === "sinal" ? `, pagou o sinal · deve ${reais(Math.round((valor - cfg.sinal) * 100) / 100)}` : st === "parcial" ? `, pagou ${reais(pv)} · deve ${reais(Math.round((valor - pv) * 100) / 100)}` : ""}).`).then(() => { if (!erro) { ui.mes = dia.slice(0, 7); salvaUI(); render(); } });
 }
 
 /* ---------- excluir cliente ---------- */
@@ -1069,7 +1098,7 @@ function vCaixa() {
   <div class="box" style="background:var(--plum);color:var(--bg);border-color:transparent"><div style="opacity:.8">Faturamento do mês (realizado + agendado)</div><div style="font-size:clamp(32px,9vw,46px);font-weight:700">${reais(realizado + previsto)}</div></div>
   <div class="g2" style="margin-bottom:14px">${kpi("Realizado", reais(realizado), `${feitos.length} atendimento${feitos.length === 1 ? "" : "s"}`)}${kpi("Ainda agendado", reais(previsto), `${futuros.length} atendimento${futuros.length === 1 ? "" : "s"}`)}
   ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? soma(conf) / conf.length : 0), "por atendimento")}</div>
-  <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(n)} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
+  <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
     <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div></div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
   ${(() => { const at = feitos.filter(r => !r.historico && !r.pacote), comPg = at.filter(r => r.pgto), sem = at.filter(r => !r.pgto && valores(r).falta > 0 && !deveDe(r)), dev = feitos.filter(r => deveDe(r) > 0);
     const f = { pix: 0, dinheiro: 0, cartao: 0 }, n = { pix: 0, dinheiro: 0, cartao: 0 }; let taxas = 0;
@@ -1129,7 +1158,7 @@ function vEstat() {
   // tempo médio (cronômetro): por combinação de procedimentos
   const tm = {};
   reservas.filter(r => r.dia >= ini && r.dia <= fim && r.status === "confirmado" && r.crono?.fim && cronoMs(r.crono) > 0).forEach(r => {
-    const k = (r.servs?.length ? r.servs.slice().sort((a, b) => a.localeCompare(b, "pt-BR")) : [r.serv]).join(" + ");
+    const k = (r.servs?.length ? [...new Set(r.servs)].sort((a, b) => a.localeCompare(b, "pt-BR")).map(rotProc) : [r.serv]).join(" + ");
     const o = tm[k] = tm[k] || { n: 0, t: 0, min: Infinity, max: 0, res: 0, ic: icProc((r.servs || [])[0]) }; const m = minDe(cronoMs(r.crono));
     o.n++; o.t += m; o.min = Math.min(o.min, m); o.max = Math.max(o.max, m); o.res += +r.dur || 0; });
   const lt = Object.entries(tm).sort((a, b) => b[1].n - a[1].n);
@@ -1160,7 +1189,7 @@ function vEstat() {
   ${kpi("Ticket médio", reais(feitos.length ? fat / feitos.length : 0), "por atendimento")}${kpi("Clientes novas", novas, "primeiro atendimento no período")}
   ${kpi("Faltas", faltas, feitos.length + faltas ? `${Math.round(faltas / (feitos.length + faltas) * 100)}% dos horários` : "")}${kpi("Cancelamentos", canc, "")}</div>
 
-  <div class="box"><h3>Procedimentos mais feitos</h3>${lp.length ? lp.map(([n, o]) => barraEst(`${icProc(n)} ${esc(n)} <span class="st">· ${reais(o.v)}</span>`, o.n, maxP, `${o.n}x`)).join("") : `<p class="st">Sem atendimentos no período.</p>`}</div>
+  <div class="box"><h3>Procedimentos mais feitos</h3>${lp.length ? lp.map(([n, o]) => barraEst(`${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${reais(o.v)}</span>`, o.n, maxP, `${o.n}x`)).join("") : `<p class="st">Sem atendimentos no período.</p>`}</div>
 
   <div class="box"><h3>⏱ Tempo médio de cada procedimento</h3><p class="st" style="margin-top:0">Pelo cronômetro dos atendimentos. "Reservado" é o tempo que a agenda separa.</p>
   ${lt.length ? lt.map(([k, o]) => { const md = Math.round(o.t / o.n), rs = Math.round(o.res / o.n);
@@ -1556,7 +1585,7 @@ document.addEventListener("click", async ev => {
     const sel = JSON.parse(w.dataset.sel || "{}"), l = sel[d.aalvo] || [], novo = l.includes(d.alvo) ? l.filter(x => x !== d.alvo) : [...l, d.alvo];
     if (novo.length) sel[d.aalvo] = novo; else delete sel[d.aalvo];
     w.dataset.sel = JSON.stringify(sel); b.setAttribute("aria-pressed", novo.includes(d.alvo));
-    return atualizarAgendar(); }
+    return document.getElementById("rhf") ? atualizarHist() : atualizarAgendar(); }
   if (d.valpac) { const p = pacs.find(x => x.cod === d.valpac); if (!p) return;
     return abrirSheet(`<h3>Valor do pacote</h3><p class="st">${esc(p.tipo)} · ${esc(p.nome || "")}</p><form id="pvf" data-cod="${p.cod}">
     <label for="pvv">Valor pago (R$)</label><input id="pvv" type="number" min="0" step="0.01" inputmode="decimal" value="${(+p.valor || 0).toFixed(2)}" required>
@@ -1579,6 +1608,8 @@ document.addEventListener("click", async ev => {
   if (d.cobrar) return abrirCobrar(r(d.cobrar));
   if (d.receber) return receber(r(d.rid), d.receber);
   if (d.parcial) return receberParcial(r(d.parcial));
+  if (d.pagodivs) return abrirPagoDivida(d.pagodivs.split(","));
+  if (d.pagodiv) return pagarDividas(d.pagodiv.split(","), d.forma);
   if (d.fiado) { const id = d.fiado; return agir(() => updateDoc(doc(db, "reservas", id), { aPagar: true }), `Ficou a pagar: ${reais(restaDe(r(id)))}.`); }
   if (d.tirafiado) { const id = d.tirafiado; return agir(() => updateDoc(doc(db, "reservas", id), { aPagar: deleteField() }), "Tirado de \"a pagar\".").then(() => { if (!erro) abrirCobrar(r(id)); }); }
   if (d.apagparc) { const id = d.apagparc, x = r(id), l = parciaisDe(x).filter((_, i) => i !== +d.i);

@@ -160,7 +160,7 @@ function cartao(a, i, nome) {
 /** Pagamento no dia do atendimento: Pix (QR + copia e cola) e valores no cartão (taxa repassada). */
 function vPagar(a, i) {
   // no dia do atendimento, ou antes, para quem quer pagar o valor todo antecipado
-  if (a.status !== "confirmado" || a.pacote || a.pagoDia || !(a.falta > 0) || a.dia < hoje()) return "";
+  if (a.status !== "confirmado" || a.pacote || a.pagoDia || a.deve || !(a.falta > 0) || a.dia < hoje()) return "";
   const antes = a.dia > hoje();
   const aberto = ui.pix === i, ops = opcoesCartao(cfg, a.falta);
   const code = cfg.pixChave ? pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor: a.falta, txid: "AT" + a.dia.replace(/-/g, "") + a.hora.replace(":", "") }) : "";
@@ -170,6 +170,16 @@ function vPagar(a, i) {
     <div class="row"><button class="btn w" data-copiar="${i}">Copiar código Pix</button></div><p class="note" style="margin-bottom:0">No app do banco: Pix → Pix copia e cola → cole o código. ${antes ? "Depois envie o comprovante no WhatsApp do studio." : "Depois mostre o comprovante para o studio."}</p>`
     : `<p>Peça a chave Pix ao studio.</p>`}
     ${ops.length ? `<details style="margin-top:6px"><summary>Prefere pagar no cartão?</summary><p class="st" style="margin-top:0">No cartão, a taxa da máquina é somada ao valor. Valores aproximados (o valor exato aparece na hora do pagamento):</p><ul class="cartoes">${ops.map(o => `<li><span>${esc(o.nome)}${o.parcelas > 1 ? ` <span class="st">(${o.parcelas}x de ${reais(o.parcela)})</span>` : ""}</span><b>${reais(o.total)}</b></li>`).join("")}</ul></details>` : ""}</div>` : ""}`;
+}
+/** Valor em aberto (a pagar / pagamento parcial registrado pelo studio), com Pix do total. */
+function vDivida(lista, i) {
+  const tot = Math.round((lista || []).reduce((t, x) => t + (+x.deve || 0), 0) * 100) / 100; if (!(tot > 0)) return "";
+  const aberto = ui.pix === i, code = cfg.pixChave ? pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor: tot, txid: "ABERTO" + hoje().replace(/-/g, "") }) : "";
+  return `<div class="box" style="background:var(--warnbg);border-color:transparent"><b>💸 Valor em aberto: ${reais(tot)}</b>
+  ${lista.map(x => `<div class="svc"><span>${dm(x.dia)} · ${esc(x.serv)}${+x.pago ? ` <span class="st">(já pagou ${reais(x.pago)})</span>` : ""}</span><b>${reais(x.deve)}</b></div>`).join("")}
+  <div class="row"><button class="btn p w" data-pix="${i}" aria-expanded="${aberto}">💠 Pagar ${reais(tot)} com Pix</button></div>
+  ${aberto ? (code ? `<div class="pagar"><div class="qr" data-qr="${esc(code)}"></div><label>Pix copia e cola</label><div class="pix" id="pixc${i}">${esc(code)}</div>
+    <div class="row"><button class="btn w" data-copiar="${i}">Copiar código Pix</button></div><p class="note" style="margin-bottom:0">No app do banco: Pix → Pix copia e cola → cole o código. Depois envie o comprovante no WhatsApp do studio.</p></div>` : `<p>Peça a chave Pix ao studio.</p>`) : ""}</div>`;
 }
 
 /* ---------- telas ---------- */
@@ -187,7 +197,7 @@ function vAgendamento() {
   if (agd === undefined) { app.innerHTML = topo("Seu agendamento") + `<p class="st">Carregando…</p>`; return; }
   if (!agd) { app.innerHTML = topo("Seu agendamento") + `<div class="box"><h3>Agendamento não encontrado</h3><p>Confira se o link foi copiado inteiro, ou fale com o studio.</p></div>
     ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}`; return; }
-  let h = topo(`Oi, ${esc(agd.nome)}!`) + cartao(agd, 0, agd.nome);
+  let h = topo(`Oi, ${esc(agd.nome)}!`) + vDivida(agd.deve ? [{ dia: agd.dia, serv: (agd.servs || []).join(" + "), deve: agd.deve, pago: agd.pagoParc }] : [], 900) + cartao(agd, 0, agd.nome);
   if (cfg.endereco) h += `<p class="st">📍 ${esc(cfg.endereco)}</p>`;
   if (cfg.orientacoes && agd.dia >= hoje()) h += `<div class="box"><details><summary>Orientações para o seu atendimento</summary><div class="ori">${negrito(cfg.orientacoes)}</div></details></div>`;
   // Minha área
@@ -213,6 +223,7 @@ function vArea() {
   const pend = ls.get("minha-reserva", null);
   let h = voltar + topo(`Olá, ${esc(primeiro(area.nome))}!`);
   h += `<div class="conta">Conectada: ${esc(conta.email || "conta Google")} <button class="btn" data-act="sair">Sair</button></div>`;
+  h += vDivida(area.dividas, 901);
   if (pend && pend.dia >= agora && !prox.some(a => a.dia === pend.dia && a.hora === pend.hora)) h += `<div class="box" style="background:var(--warnbg);border-color:transparent"><b>Você tem um pedido em andamento</b><br>${esc((pend.servs || []).join(" + "))} · ${quando(pend)} às ${esc(pend.hora)}<div class="row"><a class="btn w" href="index.html">Ver pedido e pagamento</a></div></div>`;
 
   h += `<h2 class="sec">Próximos horários</h2>`;
