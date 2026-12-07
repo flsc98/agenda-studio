@@ -57,9 +57,9 @@ details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 <div class="wrap" id="app"><h1>Carregando…</h1><p class="st">Carregando…</p></div>
 <script>setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carregando/.test(p.textContent)) p.innerHTML = 'Não carregou. Toque aqui para <a href="?' + location.search.slice(1) + '&v=' + Date.now() + '">tentar de novo</a>.'; }, 10000);</script>
 <script type="module">
-import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, collection, query, where, getDocs, writeBatch, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao } from "../comum.js?v=5.23";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, iniciosLivres, blocosDe, somaDias, idHorario, fromM } from "../comum.js?v=5.23";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
@@ -129,7 +129,7 @@ const horasAte = a => { const [y, m, d] = a.dia.split("-").map(Number), t = toM(
 const primeiro = n => String(n || "").trim().split(" ")[0];
 /** O que a cliente encontra na Minha área (texto do convite para o login). */
 const BENEFICIOS = `<ul class="lista">
-  <li>seus <b>próximos horários</b>, para salvar na agenda e pedir troca ou cancelamento</li>
+  <li>seus <b>próximos horários</b>, para salvar na agenda, escolher outro horário (com mais de 48 h) ou pedir cancelamento</li>
   <li>o <b>histórico</b> dos seus atendimentos</li>
   <li>os <b>valores de retorno</b> disponíveis para você</li>
   <li>o <b>saldo e a validade</b> do seu pacote</li>
@@ -139,8 +139,61 @@ const convite = (titulo, txtBtn) => `<div class="box convite"><h3>${titulo}</h3>
   <p>Para acessar a Minha área, é preciso <b>entrar com a sua conta Google</b>. É rápido, não precisa criar senha, e você só faz isso uma vez em cada aparelho. Lá você encontra:</p>${BENEFICIOS}
   <div class="row">${btnGoogle(txtBtn)}</div>${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}</div>`;
 
+/* ---------- pedido de troca de horário (só com mais de 48 h; a Carol aprova) ---------- */
+let trocas = {}, ouvTr = {}, cards = {}, dd = {}, oc = {};
+function ouvirTroca(ag) { if (!ag || ouvTr[ag] || !configurado) return; ouvTr[ag] = onSnapshot(doc(db, "trocas", ag), s => { trocas[ag] = s.exists() ? s.data() : null; render(); }, () => { trocas[ag] = null; }); }
+async function carregarAgenda() {
+  const ini = hoje(), fim = somaDias(ini, (cfg.diasVisiveis || 15) - 1);
+  const [ds, os] = await Promise.all([getDocs(query(collection(db, "dias"), where(documentId(), ">=", ini), where(documentId(), "<=", fim))),
+    getDocs(query(collection(db, "ocupados"), where("dia", ">=", ini), where("dia", "<=", fim)))]);
+  dd = {}; ds.forEach(d => dd[d.id] = d.data()); oc = {}; os.forEach(d => { const o = d.data(); (oc[o.dia] = oc[o.dia] || {})[o.hora] = o; });
+}
+const trInicios = k => { const t = ui.tr; return iniciosLivres(cfg, k, dd[k], oc[k], t.dur, new Date(), cfg.encaixe || "estrito", 0).filter(h => !(k === t.a.dia && h === t.a.hora)); };
+function vTroca() {
+  const t = ui.tr;
+  if (t.carregando) return `<div class="box"><p class="st">Carregando horários livres…</p></div>`;
+  const ks = Array.from({ length: cfg.diasVisiveis || 15 }, (_, j) => somaDias(hoje(), j)).filter(k => trInicios(k).length);
+  if (!t.dia || !ks.includes(t.dia)) { t.dia = ks[0] || null; t.hora = null; }
+  return `<div class="box"><h3>Escolha o novo horário</h3><p class="st" style="margin-top:0">O pedido vai para a Carol confirmar. Até ela responder, seu horário atual continua valendo e o novo fica guardado para você.</p>
+  ${ks.length ? `<div class="days">${ks.map(k => { const d = parse(k); return `<button class="day" data-trdia="${k}" aria-current="${k === t.dia}"><small>${k === hoje() ? "Hoje" : DS[d.getDay()]}</small><b>${d.getDate()}</b><i>${trInicios(k).length} hor.</i></button>`; }).join("")}</div>
+  <p style="margin:6px 0"><b>${DL[parse(t.dia).getDay()]}, ${dm(t.dia)}</b></p>
+  <div class="grid">${trInicios(t.dia).map(h => `<button class="hb" data-trhora="${h}" aria-pressed="${t.hora === h}">${h}</button>`).join("")}</div>
+  ${t.hora ? `<p class="note">Novo horário: das ${t.hora} até no máximo ${fromM(toM(t.hora) + t.dur)}.</p>` : ""}` : `<p class="st">Não há horário livre com esse tempo nos próximos dias. Fale com o studio no WhatsApp.</p>`}
+  ${t.erro ? `<p class="err">${esc(t.erro)}</p>` : ""}
+  <div class="row"><button class="btn w" data-act="trfechar">Voltar</button><button class="btn p w" data-act="trenviar" ${t.hora && !t.enviando ? "" : "disabled"}>${t.enviando ? "Enviando…" : "Pedir troca"}</button></div></div>`;
+}
+async function enviarTroca() {
+  const t = ui.tr; if (!t || !t.hora) return;
+  t.enviando = true; t.erro = ""; render();
+  try {
+    // relê o dia: outra cliente pode ter marcado
+    const os = await getDocs(query(collection(db, "ocupados"), where("dia", "==", t.dia))); oc[t.dia] = {}; os.forEach(d => { const o = d.data(); oc[t.dia][o.hora] = o; });
+    if (!trInicios(t.dia).includes(t.hora)) throw { msg: "Esse horário acabou de ser ocupado. Escolha outro, por favor." };
+    const b = writeBatch(db);
+    b.set(doc(db, "trocas", t.ag), { ag: t.ag, dia: t.dia, hora: t.hora, dur: t.dur, de: `${t.a.dia} ${t.a.hora}`, nome: String(t.nome || "").slice(0, 70), criado: serverTimestamp(), status: "pendente" });
+    blocosDe(t.hora, t.dur).forEach(h => b.set(doc(db, "ocupados", idHorario(t.dia, h)), { dia: t.dia, hora: h, ini: t.hora, st: "troca", tr: t.ag, criado: serverTimestamp() }));
+    await b.commit();
+    ui.tr = null; ui.mudar = null;
+  } catch (e) {
+    console.error(e); t.enviando = false; t.hora = e.msg ? null : t.hora;
+    t.erro = e.msg || (e.code === "permission-denied" ? "Não foi possível pedir a troca por aqui (faltam menos de 48 horas, ou o horário foi ocupado). Fale com o studio no WhatsApp." : "Não foi possível enviar. Tente de novo.");
+  }
+  render();
+}
+/** Situação do pedido de troca deste agendamento (aparece no cartão). */
+function vTrocaStatus(a, ag, nome) {
+  const t = ag ? trocas[ag] : null; if (!t || t.de !== `${a.dia} ${a.hora}`) return "";
+  const novo = `${DL[parse(t.dia).getDay()].toLowerCase()}, ${dm(t.dia)} às ${t.hora}`;
+  if (t.status === "pendente") return `<div class="aviso48 ok">🔁 Você pediu para trocar para <b>${novo}</b>. Aguardando a confirmação da Carol; até lá vale o horário acima.</div>
+    ${cfg.whatsapp ? `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(wa(`Oi! Aqui é ${nome}. Pedi pelo site para trocar meu horário de ${quando(a).toLowerCase()} às ${a.hora} para ${novo}. 💅🏻`))}">💬 Avisar a Carol no WhatsApp</a></div>` : ""}`;
+  if (t.status === "recusada") return `<div class="aviso48 no">O pedido de troca para ${novo} não foi aprovado. Seu horário continua o de cima.</div>`;
+  return "";
+}
+
 /** Cartão de um atendimento futuro (com salvar na agenda e cancelar/trocar). */
 function cartao(a, i, nome) {
+  const agc = a.ag || (agd && a === agd ? qAg : null), trPend = agc && trocas[agc]?.status === "pendente" && trocas[agc]?.de === `${a.dia} ${a.hora}`;
+  cards[i] = { a, ag: agc, nome }; ouvirTroca(agc);
   const hrs = horasAte(a), aberto = ui.mudar === i, passou = a.dia < hoje();
   const txt = `Oi! Aqui é ${nome}. Tenho horário ${quando(a).toLowerCase()} às ${a.hora} (${a.servs.join(" + ")}).`;
   const st = a.status === "confirmado" ? (passou ? "Atendimento realizado" : "Confirmado ✓") : a.status === "pendente" ? "Aguardando confirmação do studio" : a.status === "faltou" ? "Falta" : "Cancelado";
@@ -149,11 +202,13 @@ function cartao(a, i, nome) {
   <div>${esc(a.servs.join(" + "))}</div>
   <div class="st">${st}${a.pacote ? " · pelo pacote" : ""}${a.status === "confirmado" && !a.pacote ? ` · total ${reais(a.total)}${a.pagoDia ? ` · <b style="color:var(--ok)">pago ✓</b>` : a.sinal ? ` · a pagar no dia <b>${reais(a.falta)}</b>` : ""}` : ""}</div>
   ${vPagar(a, i)}
+  ${vTrocaStatus(a, agc, nome)}
   ${ativo ? (() => { const ev = { titulo: "Unhas — " + cfg.nome, dia: a.dia, ini: a.hora, fim: a.fim, detalhes: a.servs.join(" + "), local: cfg.endereco, alarme: 120 };
     return `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda(ev))}">📅 Google Agenda</a><a class="btn w" href="${esc(linkIcs(ev))}" download="horario-unhas-${a.dia}.ics">📅 Outra agenda</a></div>
     <div class="row" style="margin-top:6px"><button class="btn w" data-mudar="${i}" aria-expanded="${aberto}">Cancelar ou trocar</button></div>`; })() : ""}
   ${ativo && aberto ? `<div class="aviso48 ${hrs >= 48 ? "ok" : "no"}">${hrs >= 48 ? "Faltam mais de 48 horas: dá para cancelar, trocar o horário ou o procedimento sem perder o valor pago para reservar." : "Faltam menos de 48 horas. Pelas regras do studio, em cancelamento ou não comparecimento o valor pago para reservar não é devolvido. Mesmo assim, avise o studio."}</div>
-    ${cfg.whatsapp ? `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(wa(txt + " Gostaria de trocar o horário."))}">Trocar horário</a><a class="btn w" target="_blank" rel="noopener" href="${esc(wa(txt + " Gostaria de trocar o procedimento para: "))}">Trocar procedimento</a></div>
+    ${hrs >= 48 && agc && a.status === "confirmado" && !trPend ? (ui.tr?.i === i ? vTroca() : `<div class="row"><button class="btn p w" data-trocar="${i}">📅 Escolher outro horário</button></div>`) : ""}
+    ${cfg.whatsapp ? `<div class="row">${hrs >= 48 && agc && a.status === "confirmado" ? "" : `<a class="btn w" target="_blank" rel="noopener" href="${esc(wa(txt + " Gostaria de trocar o horário."))}">Trocar horário</a>`}<a class="btn w" target="_blank" rel="noopener" href="${esc(wa(txt + " Gostaria de trocar o procedimento para: "))}">Trocar procedimento</a></div>
     <div class="row"><a class="btn d w" target="_blank" rel="noopener" href="${esc(wa(txt + " Preciso cancelar."))}">Cancelar horário</a></div>` : `<p class="st">Fale com o studio para pedir a mudança.</p>`}` : ""}</div>`;
 }
 
@@ -266,7 +321,14 @@ document.addEventListener("click", async ev => {
     try { await navigator.clipboard.writeText(el.textContent); b.textContent = "Copiado! Cole no app do banco"; }
     catch (e) { const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); b.textContent = "Código selecionado: toque em Copiar"; }
     return; }
-  if (d.mudar !== undefined) { ui.mudar = ui.mudar === +d.mudar ? null : +d.mudar; return render(); }
+  if (d.mudar !== undefined) { ui.mudar = ui.mudar === +d.mudar ? null : +d.mudar; ui.tr = null; return render(); }
+  if (d.trocar !== undefined) { const c = cards[+d.trocar]; if (!c?.ag) return;
+    ui.tr = { i: +d.trocar, ag: c.ag, a: c.a, nome: c.nome, dur: Math.max(30, toM(c.a.fim) - toM(c.a.hora)), carregando: true }; render();
+    return carregarAgenda().then(() => { if (ui.tr) ui.tr.carregando = false; render(); }).catch(e => { console.error(e); if (ui.tr) { ui.tr.carregando = false; ui.tr.erro = "Não foi possível carregar os horários livres."; } render(); }); }
+  if (d.trdia) { if (ui.tr) { ui.tr.dia = d.trdia; ui.tr.hora = null; } return render(); }
+  if (d.trhora) { if (ui.tr) ui.tr.hora = d.trhora; return render(); }
+  if (d.act === "trfechar") { ui.tr = null; return render(); }
+  if (d.act === "trenviar") return enviarTroca();
   if (d.act === "todos") { ui.todos = true; return render(); }
   if (d.act === "area") { ui.verArea = true; ui.mudar = null; render(); return scrollTo(0, 0); }
   if (d.act === "voltar") { ui.verArea = false; ui.mudar = null; render(); return scrollTo(0, 0); }
