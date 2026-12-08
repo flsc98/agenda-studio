@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.25";
+import { firebaseConfig } from "./firebase-config.js?v=5.26";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -343,8 +343,12 @@ export function iniciosLivres(cfg, dia, dd, ocupDia, dur, agora = new Date(), mo
   const ocupado = t => { const o = ocupDia?.[fromM(t)]; return !!(o && !vencido(o, cfg, agora.getTime())); };
   janelasLivres(cfg, dia, dd, ocupDia, agora).forEach(j => {
     const a = toM(j.de), b = toM(j.ate);
+    // espaço pequeno (não cabem este atendimento + o procedimento mais curto): a sobra fica sem uso de qualquer jeito,
+    // então no modo inteligente oferece os horários colados no começo ou no fim (como no estrito). Ex.: 07–09 livre e Mão de 1h30.
+    const pequeno = b - a < d + menor;
     for (let t = a; t + d <= b; t += G) {
       const antes = t - a, depois = b - (t + d);
+      if (modo === "inteligente" && pequeno) { if (antes && depois) continue; out.add(t); continue; }
       if (livreDe >= 0 && t >= livreDe) { out.add(t); continue; } // fim do dia: qualquer horário onde caiba
       if (modo === "estrito" && antes && depois) continue;
       if (modo === "sobra" && ((antes && antes < sobraA) || (depois && depois < sobraD))) continue;
