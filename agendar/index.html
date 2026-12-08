@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend } from "../comum.js?v=5.24";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto } from "../comum.js?v=5.25";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -95,7 +95,7 @@ function ouvirPacotes() {
   }, () => {}));
 }
 const pacAtivo = p => p && p.status === "ativo" && ms(p.validade) > Date.now();
-const saldoTxt = p => Object.entries(p.saldo || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
+const saldoTxt = p => Object.entries(p.saldo || {}).map(([k, v]) => `${exib(cfg, k)}: ${v}`).join(" · ");
 
 /* ---------- cálculo da sacolinha ---------- */
 /** Sacolinha final: cada adicional repetido para cada procedimento onde vai. */
@@ -115,7 +115,7 @@ function valores(dia, p) {
  * ui.sep: a cliente escolheu dividir; ui.grp {procedimento: nº do horário}; ui.ph {nº: {dia, hora}}; ui.pAt: horário sendo escolhido.
  * Os adicionais vão junto com o procedimento onde foram colocados. Cada horário vira uma reserva, com sinal próprio. */
 /** Nome que identifica o horário separado: só o(s) procedimento(s) principal(is). */
-const nomeParte = q => q.nomes.filter(n => !ehAd(n)).join(" + ");
+const nomeParte = q => q.nomes.filter(n => !ehAd(n)).map(n => exib(cfg, n)).join(" + ");
 const ehSep = () => !ui.pac && ui.sep && principais().length > 1;
 const grpDe = n => ui.grp[n] || principais().indexOf(n) + 1;
 function partes() {
@@ -232,7 +232,7 @@ const vDesc = x => x?.desc ? `<div class="st" style="margin:2px 0 4px">${esc(x.d
 function cartaoItem(s, limite) {
   const on = ui.servs.includes(s.nome), ret = s.precoRet != null && s.precoRet !== "" && s.diasRet;
   const naoPode = !on && limite != null && limite <= 0;
-  return `<div class="item ${on ? "on" : ""}"><div><div style="font-weight:600">${esc(s.nome)}</div>
+  return `<div class="item ${on ? "on" : ""}"><div><div style="font-weight:600">${esc(exib(cfg, s.nome))}</div>
   ${vDesc(s)}
   <div class="st">${+s.max ? faixa(s) + " · " : ""}<span class="pr">${ui.pac && limite != null ? "no pacote" : reais(s.preco)}</span>${ret && !(ui.pac && limite != null) ? ` · retorno em até ${s.diasRet} dias: ${reais(s.precoRet)}` : ""}</div></div>
   <button class="btn ${on ? "" : "p"}" data-serv="${esc(s.nome)}" aria-pressed="${on}" ${naoPode ? "disabled" : ""}>${on ? "Remover" : "Adicionar"}</button>${on ? vAdicsDe(s) : ""}</div>`;
@@ -309,7 +309,7 @@ function vHorario() {
   if (c.hora && !(c.dia && inicios(c.dia, p).includes(c.hora))) c.hora = null; // horário deixou de valer (alguém marcou antes)
   let h = passos(2) + `<h2>Escolha o dia e o horário</h2>` + vSeparar();
   if (sep && ps.length > 1) h += `<div class="row" role="group" aria-label="Horários">${ps.map((q, i) => `<button class="btn w ${q.k === p.k ? "p" : ""}" data-parte="${q.k}" aria-pressed="${q.k === p.k}" style="flex-direction:column;line-height:1.25">${esc(nomeParte(q))}<small style="display:block;font-weight:500">${q.hora ? `${DS[parse(q.dia).getDay()]} ${dm(q.dia)} às ${q.hora} ✓` : "escolher horário"}</small></button>`).join("")}</div>`;
-  h += `<p class="st">${sep && ps.length > 1 ? "Horário para: " : ""}<b>${esc(servTexto(FIN(p).servs, FIN(p).adics))}</b> · reservamos ${tempo(r.max)}</p>
+  h += `<p class="st">${sep && ps.length > 1 ? "Horário para: " : ""}<b>${esc(exibTexto(cfg, FIN(p).servs, FIN(p).adics))}</b> · reservamos ${tempo(r.max)}</p>
   <div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent;padding:10px 14px">⏳ <b>Os horários são limitados</b> e podem ser reservados por outra cliente a qualquer momento. O horário só fica garantido para você depois que você confirmar a reserva.</div>${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}`;
   if (!ks.length) h += `<div class="empty">Não há horário livre com esse tempo nos próximos dias.${!sep && principais().length > 1 ? `<br>Tente <b>"Em horários separados"</b> acima.` : ""}${cfg.whatsapp ? `<br><a href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Fale com o studio no WhatsApp</a>` : ""}</div>`;
   else {
@@ -328,7 +328,7 @@ function vConfirmar() {
   const ps = partes(), multi = ps.length > 1, p = ui.pac ? pacotes[ui.pac] : null;
   if (p && !ui.nome) { ui.nome = p.nome; ui.fone = p.fone; }
   const caixa = (q, i) => { const v = valores(q.dia, q);
-    return `<div class="box" style="margin-top:10px">${multi ? `<b>${esc(nomeParte(q))}</b>` : ""}${v.itens.map(s => `<div class="svc"><span>${esc(s.nome)}</span><b>${s.pacote ? "pacote" : reais(s.pago)}</b></div>`).join("")}
+    return `<div class="box" style="margin-top:10px">${multi ? `<b>${esc(nomeParte(q))}</b>` : ""}${v.itens.map(s => `<div class="svc"><span>${esc(exib(cfg, s.nome))}</span><b>${s.pacote ? "pacote" : reais(s.pago)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(q.dia, dias[q.dia]))}</span><b>+ ${reais(v.acr)}</b></div>` : ""}
   ${v.acrH ? (() => { const fa = faixaAtend(cfg, q.hora, FIN(q).servs, R(q).max); return `<div class="svc"><span>Taxa de horário (a partir das ${esc(fa.de)})${fa.depois ? `<br><small class="st">o atendimento vai até ${fa.fim} e passa das ${fa.de}</small>` : ""}</span><b>+ ${reais(v.acrH)}</b></div>`; })() : ""}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${p ? "A pagar no dia" : "Total"}</b></span><b>${reais(v.total)}</b></div>
@@ -487,7 +487,7 @@ async function reservar() {
       if (e.code !== "permission-denied" || !itens.some(x => extras.some(k => k in x.dados))) throw e;
       console.warn("campos novos não aceitos pelas regras; reservando sem eles", e); itens.forEach(x => extras.forEach(k => delete x.dados[k])); await grava();
     }
-    const l = itens.map(({ p, r, v, rref, dados }) => ({ rid: rref.id, dia: p.dia, hora: p.hora, dur: r.max, servs: dados.servs, serv: dados.serv, total: v.total }));
+    const l = itens.map(({ p, r, v, rref, dados }) => ({ rid: rref.id, dia: p.dia, hora: p.hora, dur: r.max, servs: dados.servs, serv: exibTexto(cfg, dados.servs, dados.adics), total: v.total })); // serv aqui é só para mostrar (no aparelho)
     feita = { ...l[0], ...(n > 1 ? { partes: l, grupo } : {}), fotoD: !pac && tipoMarcado("d"), nome: ui.nome, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
     ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.servs = []; ui.adics = {}; ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
     ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);

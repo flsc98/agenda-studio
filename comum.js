@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.24";
+import { firebaseConfig } from "./firebase-config.js?v=5.25";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -226,6 +226,10 @@ export function servsComAdics(cfg, nomes = [], adics = {}) {
   u.filter(n => ehAdic(cfg, n)).forEach(n => { const a = alvosAdic(cfg, u, adics, n); if (a.length && nPrinc > 1) ad[n] = a; (a.length ? a : [null]).forEach(() => servs.push(n)); });
   return { servs, adics: ad };
 }
+/** Nome para mostrar à cliente: procedimentos da esmaltação tradicional ganham "tradicional" ("Mão tradicional").
+ * Só na tela/mensagens: o nome gravado (pacotes, retorno, "agendar de novo") continua "Mão"/"Pé". */
+export const exib = (cfg, n) => { const s = (cfg?.servicos || []).find(x => x.nome === n); return s && /tradicional/i.test(s.cat || "") && !/tradicional/i.test(n) ? `${n} tradicional` : n; };
+export const exibTexto = (cfg, servs = [], adics) => { const ad = {}; Object.entries(adics || {}).forEach(([k, v]) => ad[k] = (v || []).map(x => exib(cfg, x))); return servTexto(servs.map(x => exib(cfg, x)), ad); };
 /** Nome de cada item da lista final (o adicional ganha "· procedimento"). */
 export function rotulosItens(servs = [], adics) {
   const k = {};

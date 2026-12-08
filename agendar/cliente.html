@@ -59,7 +59,7 @@ details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 <script type="module">
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, collection, query, where, getDocs, writeBatch, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, iniciosLivres, blocosDe, somaDias, idHorario, fromM } from "../comum.js?v=5.24";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM } from "../comum.js?v=5.25";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
@@ -123,6 +123,8 @@ async function acharArea() {
 const G_ICON = `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>`;
 const btnGoogle = (txt = "Entrar com Google") => `<button class="btn w google" data-act="entrar" ${ui.entrando ? "disabled" : ""}>${G_ICON}${ui.entrando ? "Entrando…" : txt}</button>`;
 const wa = txt => cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(txt)}` : "";
+/** Procedimentos para mostrar ("Mão tradicional"); os nomes gravados não mudam. */
+const servsTxt = a => (a.servs || []).map(n => exib(cfg, n)).join(" + ");
 const agendarLink = servs => "index.html" + (servs && servs.length ? "?servs=" + encodeURIComponent(servs.join("|")) : "");
 const quando = a => `${DL[parse(a.dia).getDay()]}, ${dm(a.dia)}`;
 const horasAte = a => { const [y, m, d] = a.dia.split("-").map(Number), t = toM(a.hora); return (new Date(y, m - 1, d, Math.floor(t / 60), t % 60) - Date.now()) / 36e5; };
@@ -195,15 +197,15 @@ function cartao(a, i, nome) {
   const agc = a.ag || (agd && a === agd ? qAg : null), trPend = agc && trocas[agc]?.status === "pendente" && trocas[agc]?.de === `${a.dia} ${a.hora}`;
   cards[i] = { a, ag: agc, nome }; ouvirTroca(agc);
   const hrs = horasAte(a), aberto = ui.mudar === i, passou = a.dia < hoje() || !!a.feito; // feito: o studio marcou como concluído
-  const txt = `Oi! Aqui é ${nome}. Tenho horário ${quando(a).toLowerCase()} às ${a.hora} (${a.servs.join(" + ")}).`;
+  const txt = `Oi! Aqui é ${nome}. Tenho horário ${quando(a).toLowerCase()} às ${a.hora} (${servsTxt(a)}).`;
   const st = a.status === "confirmado" ? (passou ? "Atendimento realizado" : "Confirmado ✓") : a.status === "pendente" ? "Aguardando confirmação do studio" : a.status === "faltou" ? "Falta" : "Cancelado";
   const ativo = !passou && (a.status === "confirmado" || a.status === "pendente");
   return `<div class="at ${a.status === "confirmado" && !passou ? "conf" : ""}"><div class="q">${quando(a)} · ${esc(a.hora)}–${esc(a.fim)}</div>
-  <div>${esc(a.servs.join(" + "))}</div>
+  <div>${esc(servsTxt(a))}</div>
   <div class="st">${st}${a.pacote ? " · pelo pacote" : ""}${a.status === "confirmado" && !a.pacote ? ` · total ${reais(a.total)}${a.pagoDia ? ` · <b style="color:var(--ok)">pago ✓</b>` : a.sinal ? ` · a pagar no dia <b>${reais(a.falta)}</b>` : ""}` : ""}</div>
   ${vPagar(a, i)}
   ${vTrocaStatus(a, agc, nome)}
-  ${ativo ? (() => { const ev = { titulo: "Unhas — " + cfg.nome, dia: a.dia, ini: a.hora, fim: a.fim, detalhes: a.servs.join(" + "), local: cfg.endereco, alarme: 120 };
+  ${ativo ? (() => { const ev = { titulo: "Unhas — " + cfg.nome, dia: a.dia, ini: a.hora, fim: a.fim, detalhes: servsTxt(a), local: cfg.endereco, alarme: 120 };
     return `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="${esc(linkAgenda(ev))}">📅 Google Agenda</a><a class="btn w" href="${esc(linkIcs(ev))}" download="horario-unhas-${a.dia}.ics">📅 Outra agenda</a></div>
     <div class="row" style="margin-top:6px"><button class="btn w" data-mudar="${i}" aria-expanded="${aberto}">Cancelar ou trocar</button></div>`; })() : ""}
   ${ativo && aberto ? `<div class="aviso48 ${hrs >= 48 ? "ok" : "no"}">${hrs >= 48 ? "Faltam mais de 48 horas: dá para cancelar, trocar o horário ou o procedimento sem perder o valor pago para reservar." : "Faltam menos de 48 horas. Pelas regras do studio, em cancelamento ou não comparecimento o valor pago para reservar não é devolvido. Mesmo assim, avise o studio."}</div>
@@ -284,13 +286,13 @@ function vArea() {
   h += `<h2 class="sec">Próximos horários</h2>`;
   h += prox.length ? prox.map((a, i) => cartao(a, i, area.nome)).join("") : `<div class="empty">Nenhum horário marcado.<div class="row" style="justify-content:center"><a class="btn p" href="index.html">Agendar horário</a></div></div>`;
 
-  if (rets.length) h += `<h2 class="sec">Valor de retorno</h2>` + rets.map(r => `<div class="box ret"><b>${esc(r.nome)}</b>: ${reais(r.preco)} <span class="st">(normal ${reais(r.normal)})</span><br><span class="st">Para atendimentos até ${DS[parse(r.ate).getDay()].toLowerCase()}, ${dm(r.ate)}.</span>
+  if (rets.length) h += `<h2 class="sec">Valor de retorno</h2>` + rets.map(r => `<div class="box ret"><b>${esc(exib(cfg, r.nome))}</b>: ${reais(r.preco)} <span class="st">(normal ${reais(r.normal)})</span><br><span class="st">Para atendimentos até ${DS[parse(r.ate).getDay()].toLowerCase()}, ${dm(r.ate)}.</span>
     <div class="row"><a class="btn ok w" href="${esc(agendarLink([r.nome]))}">Agendar com valor de retorno</a></div></div>`).join("");
 
   const pk = Object.values(pacotes).filter(p => p.status === "ativo" || p.status === "aguardando");
   if (pk.length) h += `<h2 class="sec">Meus pacotes</h2>` + pk.map(p => {
     if (p.status === "aguardando") return `<div class="box"><b>${esc(p.tipo)}</b><br><span class="st">${p.pago ? "Pagamento informado, aguardando aprovação do studio." : "Aguardando pagamento."}</span></div>`;
-    const ativo = ms(p.validade) > Date.now(), saldo = Object.entries(p.saldo || {}).map(([k, v]) => `${k}: ${v}`).join(" · "), resta = Object.values(p.saldo || {}).reduce((a, b) => a + b, 0);
+    const ativo = ms(p.validade) > Date.now(), saldo = Object.entries(p.saldo || {}).map(([k, v]) => `${exib(cfg, k)}: ${v}`).join(" · "), resta = Object.values(p.saldo || {}).reduce((a, b) => a + b, 0);
     return `<div class="banner"><b>${esc(p.tipo)}</b><br>${ativo ? `Saldo: ${esc(saldo)}<br>Válido até ${dm(chave(new Date(ms(p.validade))))}` : "Pacote vencido"}
       ${ativo && resta ? `<div class="row"><a class="btn w" href="index.html?pacote=${esc(p.cod)}">Agendar com o pacote</a></div>` : ""}</div>`;
   }).join("");
@@ -298,7 +300,7 @@ function vArea() {
   if (pas.length) {
     const lst = ui.todos ? pas : pas.slice(0, 6), n = pas.filter(a => a.status === "confirmado").length;
     h += `<h2 class="sec">Histórico <span class="st">· ${n} atendimento${n === 1 ? "" : "s"}</span></h2><div class="box">` + lst.map(a => `<div class="hist"><span class="d">${dm(a.dia)}/${a.dia.slice(2, 4)}</span>
-      <span>${esc(a.servs.join(" + "))}<br><span class="st">${a.status === "faltou" ? "Falta" : a.pacote ? "Pacote" : reais(a.total)}</span></span>
+      <span>${esc(servsTxt(a))}<br><span class="st">${a.status === "faltou" ? "Falta" : a.pacote ? "Pacote" : reais(a.total)}</span></span>
       <a class="btn" href="${esc(agendarLink(a.servs))}">De novo</a></div>`).join("") + `</div>`
       + (pas.length > lst.length ? `<div class="row"><button class="btn w" data-act="todos">Ver todos (${pas.length})</button></div>` : "");
   }
