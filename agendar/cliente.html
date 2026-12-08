@@ -255,7 +255,7 @@ function vAgendamento() {
   if (!agd) { app.innerHTML = topo("Seu agendamento") + `<div class="box"><h3>Agendamento não encontrado</h3><p>Confira se o link foi copiado inteiro, ou fale com o studio.</p></div>
     ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Falar com o studio</a></div>` : ""}`; return; }
   let h = topo(`Oi, ${esc(agd.nome)}!`) + vDivida(agd.deve ? [{ dia: agd.dia, serv: (agd.servs || []).join(" + "), deve: agd.deve, pago: agd.pagoParc }] : [], 900) + cartao(agd, 0, agd.nome);
-  if (cfg.endereco) h += `<p class="st">📍 ${esc(cfg.endereco)}</p>`;
+  if (cfg.endereco) h += `<p class="st">📍 ${esc(cfg.endereco)}</p><div class="row" style="margin-top:0"><a class="btn w" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cfg.endereco)}" target="_blank" rel="noopener">📍 Como chegar</a></div>`;
   if (cfg.orientacoes && agd.dia >= hoje()) h += `<div class="box"><details><summary>Orientações para o seu atendimento</summary><div class="ori">${negrito(cfg.orientacoes)}</div></details></div>`;
   // Minha área
   h += conta && cod ? `<div class="box convite"><h3>Minha área</h3><p class="st" style="margin-top:0">Conectada: ${esc(conta.email || "conta Google")}</p><div class="row"><button class="btn p w" data-act="area">Ir para minha área</button></div></div>`
