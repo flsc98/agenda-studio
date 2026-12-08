@@ -495,10 +495,9 @@ function listaBloqueios() {
   return Object.values(g).map(x => ({ ...x, ate: fromM(toM(x.ate) + G) })).sort((a, b) => (a.dia + a.ini).localeCompare(b.dia + b.ini));
 }
 function abrirBloqueios(atual) {
-  const l = listaBloqueios();
-  abrirSheet(`<h3>🚫 Horários bloqueados</h3>${atual ? `<div class="box"><b>${DS[parse(atual.dia).getDay()]}, ${dm(atual.dia)} · ${atual.ini}–${atual.ate}</b>${atual.obs ? `<br><span class="st">${esc(atual.obs)}</span>` : ""}
-    <div class="row"><button class="btn d w" data-excbloq="${atual.dia}|${atual.ini}">🗑️ Excluir este bloqueio</button></div><p class="st" style="margin-bottom:0">O período some da agenda e <b>não</b> fica disponível para as clientes (sai do horário de atendimento deste dia). Para voltar a atender nele, use "Horário do dia".</p></div>` : ""}
-    ${l.filter(x => !atual || x.dia !== atual.dia || x.ini !== atual.ini).length ? `<p style="margin-bottom:4px"><b>${atual ? "Outros bloqueios" : "Próximos bloqueios"}</b></p>` + l.filter(x => !atual || x.dia !== atual.dia || x.ini !== atual.ini).map(x => `<div class="svc" style="align-items:center;gap:8px"><span>${DS[parse(x.dia).getDay()]}, ${dm(x.dia)} · ${x.ini}–${x.ate}${x.obs ? `<br><span class="st">${esc(x.obs)}</span>` : ""}</span><button class="btn mini d" data-excbloq="${x.dia}|${x.ini}" style="flex:none">Excluir</button></div>`).join("") : atual ? "" : `<p class="st">Nenhum horário bloqueado de hoje em diante.</p>`}
+  if (!atual) return;
+  abrirSheet(`<h3>🚫 Horário bloqueado</h3><div class="box"><b>${DS[parse(atual.dia).getDay()]}, ${dm(atual.dia)} · ${atual.ini}–${atual.ate}</b>${atual.obs ? `<br><span class="st">${esc(atual.obs)}</span>` : ""}
+    <div class="row"><button class="btn d w" data-excbloq="${atual.dia}|${atual.ini}">🗑️ Excluir este bloqueio</button></div><p class="st" style="margin-bottom:0">O período some da agenda e <b>não</b> fica disponível para as clientes (sai do horário de atendimento deste dia). Para voltar a atender nele, use "Horário do dia".</p></div>
     <div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
 }
 /** Excluir bloqueio: o período some da agenda e NÃO volta a ficar livre — sai do horário de atendimento daquele dia
@@ -810,7 +809,6 @@ function vAgenda() {
   <div class="sum"><h2>${DL[parse(ui.sel).getDay()]}, ${dm(ui.sel)}</h2><div class="chips"><span class="chip">${nAt} agendados</span>${nPe ? `<span class="chip">${nPe} aguardando sinal</span>` : ""}${perEspecial(dd) ? `<span class="chip">Horário do dia: ${textoPerP(perEspecial(dd), finsPassar(cfg, ui.sel, dd))}</span>` : ""}${diaEspecial(ui.sel, dd) ? `<span class="chip">${esc(diaEspecial(ui.sel, dd))} · + ${reais(cfg.acrescimo)}</span>` : ""}</div></div>
   ${lista}
   <div class="row"><button class="btn p w" data-act="novo">+ Agendar</button><button class="btn w" data-act="bloq">Bloquear período</button></div>
-  ${listaBloqueios().length ? `<div class="row" style="margin-top:-4px"><button class="btn mini w" data-act="verbloq">🚫 Ver e excluir bloqueios (${listaBloqueios().length})</button></div>` : ""}
   <div class="row"><button class="btn w" data-act="hdia">Horário do dia</button><button class="btn w" data-act="fechar">${dd.fechado ? "Reabrir dia" : "Fechar dia"}</button></div>`;
 }
 function linhaValores(r) {
@@ -2164,7 +2162,7 @@ document.addEventListener("click", async ev => {
   if (d.desconc) return agir(() => updateDoc(doc(db, "reservas", d.desconc), { concluido: deleteField() }), "Voltou para agendado.").then(() => { if (!erro) abrirReserva(d.desconc); });
   if (d.bloq) return abrirBloqueios(listaBloqueios().find(x => x.dia === dia && x.ini === d.bloq) || { dia, ini: d.bloq, ate: d.bloq, obs: "" });
   if (d.excbloq) { const [dx, ix] = d.excbloq.split("|"); if (!confirm(`Excluir o bloqueio de ${dm(dx)} às ${ix}?\n\nEle some da agenda e esse período deixa de ser horário de atendimento neste dia (não fica disponível para as clientes).`)) return;
-    return agir(() => excluirBloqueio(dx, ix), "Bloqueio excluído: o período saiu da agenda do dia.").then(() => { if (!erro && listaBloqueios().length) abrirBloqueios(); }); }
+    return agir(() => excluirBloqueio(dx, ix), "Bloqueio excluído: o período saiu da agenda do dia."); }
   if (d.libbloq) return agir(() => liberarBloqueio(dia, d.libbloq), "Período liberado.");
   if (d.cli) { ui.cli = d.cli; ui.tab = "clientes"; salvaUI(); render(); scrollTo(0, 0); return; }
   if (d.exccli) return abrirExcluirCliente(d.exccli);
@@ -2262,7 +2260,6 @@ document.addEventListener("click", async ev => {
   if (a === "novacli") abrirSheet(`<h3>Nova cliente</h3><form id="ncf"><label for="nn">Nome</label><input id="nn" required><label for="nf">WhatsApp</label><input id="nf" inputmode="tel" placeholder="(11) 91234-5678">
     <label for="nds">Cliente desde (opcional)</label><input id="nds" type="date" max="${hoje()}"><p class="st" style="margin:4px 0 0">Só se ela já era cliente antes do app. Se ficar vazio, vale a data do primeiro atendimento.</p><label for="nob">Observações</label><textarea id="nob"></textarea>
     <div class="row"><button class="btn p w">Cadastrar</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
-  if (a === "verbloq") return abrirBloqueios();
   if (a === "bloq") abrirSheet(`<h3>Bloquear período · ${dm(dia)}</h3><form id="blf"><div class="g2"><div><label for="bde">De</label><input id="bde" type="time" step="300" value="12:00" required></div><div><label for="bat">Até</label><input id="bat" type="time" step="300" value="13:00" required></div></div>
     <label for="bob">Motivo (opcional)</label><input id="bob" placeholder="Compromisso, curso…"><div class="row"><button class="btn p w">Bloquear</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
   if (a === "hdia") abrirHoraDia(dia);
