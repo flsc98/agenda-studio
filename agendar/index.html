@@ -50,7 +50,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend } from "../comum.js?v=5.23";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend } from "../comum.js?v=5.24";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -108,7 +108,7 @@ function valores(dia, p) {
   const pc = itensPac(p); let soma = 0;
   const fin = FIN(p), rot = rotulosItens(fin.servs, fin.adics), hora = p ? p.hora : ui.hora;
   const itens = fin.servs.map((n, k) => { const s = cfg.servicos.find(x => x.nome === n); if (pc[n] > 0) { pc[n]--; return { ...s, nome: rot[k], pago: 0, pacote: true }; } soma += +s.preco; return { ...s, nome: rot[k], pago: +s.preco }; });
-  const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0, acrH = dia && hora ? acrescimoAtend(cfg, hora, fin.servs) : 0;
+  const acr = dia ? acrescimoDia(cfg, dia, dias[dia]) : 0, acrH = dia && hora ? acrescimoAtend(cfg, hora, fin.servs, R(p).max) : 0;
   return { itens, soma, acr, acrH, total: soma + acr + acrH };
 }
 /* ---------- horários separados (2 ou mais procedimentos) ----------
@@ -316,9 +316,9 @@ function vHorario() {
     const esp = diaEspecial(c.dia, dias[c.dia]), li = inicios(c.dia, p);
     h += `<div class="days" id="strip">${ks.map(k => { const d = parse(k), e = diaEspecial(k, dias[k]); return `<button class="day" data-dia="${k}" aria-current="${k === c.dia}"><small>${k === hoje() ? "Hoje" : DS[d.getDay()]}</small><b>${d.getDate()}</b><i>${e ? "+" + reais(cfg.acrescimo).replace("R$ ", "") : inicios(k, p).length + " hor."}</i></button>`; }).join("")}</div>
     <div class="sum"><h2 style="font-size:19px">${DL[parse(c.dia).getDay()]}, ${dm(c.dia)}</h2>${esp ? `<span class="chip">${esc(esp)} · + ${reais(cfg.acrescimo)}</span>` : ""}</div>
-    <div class="grid">${li.map(t => { const fa = faixaAtend(cfg, t, FIN(p).servs); return `<button class="hb" data-hora="${t}" aria-pressed="${c.hora === t}">${t}${fa ? `<small style="display:block;font-size:12px;font-weight:600">+ ${reais(fa.valor)}</small>` : ""}</button>`; }).join("")}</div>
-    ${li.some(t => faixaAtend(cfg, t, FIN(p).servs)) ? `<p class="st">Horários marcados com + R$ têm um valor a mais (também quando um dos procedimentos começa nesse horário).</p>` : ""}
-    ${(() => { const fa = c.hora && faixaAtend(cfg, c.hora, FIN(p).servs); return fa ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent;padding:10px 14px">💰 ${fa.depois ? `Começando às ${c.hora}, <b>${esc(fa.proc)}</b> começa por volta das <b>${fa.inicio}</b>, horário com valor a mais (${fa.de}–${fa.ate}): <b>+ ${reais(fa.valor)}</b>.${!sep && principais().length > 1 ? " Se preferir, escolha um horário mais cedo ou marque em horários separados." : ""}` : `Este horário tem valor a mais (${fa.de}–${fa.ate}): <b>+ ${reais(fa.valor)}</b>.`}</div>` : ""; })()}
+    <div class="grid">${li.map(t => { const fa = faixaAtend(cfg, t, FIN(p).servs, R(p).max); return `<button class="hb" data-hora="${t}" aria-pressed="${c.hora === t}">${t}${fa ? `<small style="display:block;font-size:12px;font-weight:600">+ ${reais(fa.valor)}</small>` : ""}</button>`; }).join("")}</div>
+    ${li.some(t => faixaAtend(cfg, t, FIN(p).servs, R(p).max)) ? `<p class="st">Horários marcados com + R$ têm um valor a mais (também quando o atendimento passa mais de ${+(cfg.acrTol ?? 30)} min do início do horário com taxa).</p>` : ""}
+    ${(() => { const fa = c.hora && faixaAtend(cfg, c.hora, FIN(p).servs, R(p).max); return fa ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent;padding:10px 14px">⏰ ${fa.depois ? `Começando às ${c.hora}, o atendimento pode ir até <b>${fa.fim}</b> e vai passar das <b>${fa.de}</b>. A partir das ${fa.de} é cobrada uma taxa de <b>+ ${reais(fa.valor)}</b>${fa.tol ? ` (quando passa mais de ${fa.tol} min)` : ""}. Para não pagar a taxa, escolha um horário em que o atendimento termine até as ${fromM(toM(fa.de) + fa.tol)}.${!sep && principais().length > 1 ? " Ou marque em horários separados." : ""}` : `Este horário tem valor a mais (${fa.de}–${fa.ate}): <b>+ ${reais(fa.valor)}</b>.`}</div>` : ""; })()}
     ${c.hora ? `<p class="note">Das ${c.hora} até no máximo ${fromM(toM(c.hora) + r.max)}.</p>` : ""}`;
   }
   const falta = ps.filter(q => !q.hora).length;
@@ -330,7 +330,7 @@ function vConfirmar() {
   const caixa = (q, i) => { const v = valores(q.dia, q);
     return `<div class="box" style="margin-top:10px">${multi ? `<b>${esc(nomeParte(q))}</b>` : ""}${v.itens.map(s => `<div class="svc"><span>${esc(s.nome)}</span><b>${s.pacote ? "pacote" : reais(s.pago)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(q.dia, dias[q.dia]))}</span><b>+ ${reais(v.acr)}</b></div>` : ""}
-  ${v.acrH ? (() => { const fa = faixaAtend(cfg, q.hora, FIN(q).servs); return `<div class="svc"><span>Horário especial (${esc(fa.de)}–${esc(fa.ate)})${fa.depois ? `<br><small class="st">${esc(fa.proc)} começa por volta das ${fa.inicio}</small>` : ""}</span><b>+ ${reais(v.acrH)}</b></div>`; })() : ""}
+  ${v.acrH ? (() => { const fa = faixaAtend(cfg, q.hora, FIN(q).servs, R(q).max); return `<div class="svc"><span>Taxa de horário (a partir das ${esc(fa.de)})${fa.depois ? `<br><small class="st">o atendimento vai até ${fa.fim} e passa das ${fa.de}</small>` : ""}</span><b>+ ${reais(v.acrH)}</b></div>`; })() : ""}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${p ? "A pagar no dia" : "Total"}</b></span><b>${reais(v.total)}</b></div>
   <p style="margin:8px 0 0"><b>${DL[parse(q.dia).getDay()]}, ${dm(q.dia)} às ${q.hora}</b></p></div>`; };
   return passos(3) + `<h2>Confira e confirme</h2>${ps.map(caixa).join("")}

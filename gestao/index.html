@@ -47,7 +47,7 @@ import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, 
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, fmtFone, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.23";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.24";
 
 const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
@@ -282,7 +282,7 @@ const confirmar = (r, novo = null) => { const al = novo ? { ...r, ...novo } : r;
     Object.entries(r.itensPac || {}).forEach(([k, n]) => { if ((p.saldo?.[k] || 0) < n) throw new Error(`o pacote não tem saldo de ${k}`); upd["saldo." + k] = increment(-n); });
     if (Object.keys(upd).length) b.update(doc(db, "pacotes", p.cod), upd);
   }
-  const mud = novo ? { dia: al.dia, hora: al.hora, acrescimo: acrescimoDia(cfg, al.dia, dias[al.dia]), acrHora: acrescimoAtend(cfg, al.hora, r.servs), pedidoOriginal: `${r.dia} ${r.hora}` } : {};
+  const mud = novo ? { dia: al.dia, hora: al.hora, acrescimo: acrescimoDia(cfg, al.dia, dias[al.dia]), acrHora: acrescimoAtend(cfg, al.hora, r.servs, r.dur), pedidoOriginal: `${r.dia} ${r.hora}` } : {};
   b.update(doc(db, "reservas", r.id), r.pacote ? { status: "confirmado", ag: agCod(r), ...mud } : { status: "confirmado", sinalPago: true, ag: agCod(r), ...mud });
   b.set(doc(db, "clientes", r.cid), clienteDoc(r.cid, r.nome, r.fone), { merge: true });
   await b.commit();
@@ -486,6 +486,33 @@ function bloquear(dia, de, ate, obs) {
     b.set(doc(db, "ocupados", idHorario(dia, t)), { dia, hora: t, ini: de, st: "bloqueado", obs, criado: serverTimestamp() }); n++; }
   if (!n) throw new Error("período inválido");
   return b.commit();
+}
+/** Bloqueios de hoje em diante, um por período: [{ dia, ini, ate, obs }]. */
+function listaBloqueios() {
+  const g = {};
+  Object.values(ocupDoc).forEach(o => { if (o.st !== "bloqueado" || o.dia < hoje()) return; const k = o.dia + "|" + o.ini, x = g[k] = g[k] || { dia: o.dia, ini: o.ini, ate: o.hora, obs: o.obs || "" };
+    if (toM(o.hora) >= toM(x.ate)) x.ate = o.hora; });
+  return Object.values(g).map(x => ({ ...x, ate: fromM(toM(x.ate) + G) })).sort((a, b) => (a.dia + a.ini).localeCompare(b.dia + b.ini));
+}
+function abrirBloqueios(atual) {
+  const l = listaBloqueios();
+  abrirSheet(`<h3>🚫 Horários bloqueados</h3>${atual ? `<div class="box"><b>${DS[parse(atual.dia).getDay()]}, ${dm(atual.dia)} · ${atual.ini}–${atual.ate}</b>${atual.obs ? `<br><span class="st">${esc(atual.obs)}</span>` : ""}
+    <div class="row"><button class="btn d w" data-excbloq="${atual.dia}|${atual.ini}">🗑️ Excluir este bloqueio</button></div><p class="st" style="margin-bottom:0">O período some da agenda e <b>não</b> fica disponível para as clientes (sai do horário de atendimento deste dia). Para voltar a atender nele, use "Horário do dia".</p></div>` : ""}
+    ${l.filter(x => !atual || x.dia !== atual.dia || x.ini !== atual.ini).length ? `<p style="margin-bottom:4px"><b>${atual ? "Outros bloqueios" : "Próximos bloqueios"}</b></p>` + l.filter(x => !atual || x.dia !== atual.dia || x.ini !== atual.ini).map(x => `<div class="svc" style="align-items:center;gap:8px"><span>${DS[parse(x.dia).getDay()]}, ${dm(x.dia)} · ${x.ini}–${x.ate}${x.obs ? `<br><span class="st">${esc(x.obs)}</span>` : ""}</span><button class="btn mini d" data-excbloq="${x.dia}|${x.ini}" style="flex:none">Excluir</button></div>`).join("") : atual ? "" : `<p class="st">Nenhum horário bloqueado de hoje em diante.</p>`}
+    <div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
+}
+/** Excluir bloqueio: o período some da agenda e NÃO volta a ficar livre — sai do horário de atendimento daquele dia
+ * (grava dias/{dia}.periodos sem esse pedaço). Para voltar, a Carol muda o "Horário do dia". */
+async function excluirBloqueio(dia, ini) {
+  const tira = new Set(Object.values(ocupDoc).filter(o => o.dia === dia && o.ini === ini && o.st === "bloqueado").map(o => o.hora));
+  const g = grade(cfg, dia, dias[dia] || {}), resto = g.filter(t => !tira.has(t)).map(toM).sort((a, b) => a - b), b = writeBatch(db);
+  Object.entries(ocupDoc).forEach(([id, o]) => { if (o.dia === dia && o.ini === ini && o.st === "bloqueado") b.delete(doc(db, "ocupados", id)); });
+  if (g.some(t => tira.has(t))) {
+    const per = []; resto.forEach(m => { const u = per[per.length - 1]; if (u && u[1] === m) u[1] = m + G; else per.push([m, m + G]); });
+    const l = per.map(([a, z]) => fromM(a) + "-" + fromM(z)), fins = finsPassar(cfg, dia, dias[dia] || {}), passar = [...fins].filter(f => per.some(p => p[1] === f)).map(fromM);
+    b.set(doc(db, "dias", dia), l.length ? { periodos: l, passar, ini: deleteField(), fim: deleteField(), fechado: false } : { fechado: true }, { merge: true });
+  }
+  await b.commit();
 }
 function liberarBloqueio(dia, ini) {
   const b = writeBatch(db);
@@ -783,6 +810,7 @@ function vAgenda() {
   <div class="sum"><h2>${DL[parse(ui.sel).getDay()]}, ${dm(ui.sel)}</h2><div class="chips"><span class="chip">${nAt} agendados</span>${nPe ? `<span class="chip">${nPe} aguardando sinal</span>` : ""}${perEspecial(dd) ? `<span class="chip">Horário do dia: ${textoPerP(perEspecial(dd), finsPassar(cfg, ui.sel, dd))}</span>` : ""}${diaEspecial(ui.sel, dd) ? `<span class="chip">${esc(diaEspecial(ui.sel, dd))} · + ${reais(cfg.acrescimo)}</span>` : ""}</div></div>
   ${lista}
   <div class="row"><button class="btn p w" data-act="novo">+ Agendar</button><button class="btn w" data-act="bloq">Bloquear período</button></div>
+  ${listaBloqueios().length ? `<div class="row" style="margin-top:-4px"><button class="btn mini w" data-act="verbloq">🚫 Ver e excluir bloqueios (${listaBloqueios().length})</button></div>` : ""}
   <div class="row"><button class="btn w" data-act="hdia">Horário do dia</button><button class="btn w" data-act="fechar">${dd.fechado ? "Reabrir dia" : "Fechar dia"}</button></div>`;
 }
 function linhaValores(r) {
@@ -1759,8 +1787,10 @@ function vAjustes() {
   <label style="margin-top:10px">Períodos que podem passar um pouco do fim</label><p class="st" style="margin-top:0">Em cada período (aqui na semana ou numa data em Agenda → Horário do dia), marque "Pode passar um pouco do fim" para liberar às clientes o horário em que o tempo mínimo do procedimento cabe, mesmo que o tempo máximo passe do fim, desde que não tenha atendimento logo depois. Ex.: 09:00 às 12:00 marcado e alongamento de 3h a 3h30 → pode marcar às 09:00 (pode terminar até 12:30). Sem marcar, o tempo máximo precisa caber.</p>
   <label for="passamin">Passar no máximo</label><select id="passamin">${[30, 60, 90].map(m => `<option value="${m}" ${(+c.passarMin || 30) === m ? "selected" : ""}>${m === 30 ? "30 minutos" : m === 60 ? "1 hora" : "1 hora e meia"}</option>`).join("")}</select>
   <div class="g2"><div><label for="acr">Acréscimo domingo/feriado (R$)</label><input id="acr" type="number" min="0" step="0.01" value="${c.acrescimo}"></div><div><label for="dv">Clientes veem quantos dias</label><input id="dv" type="number" min="1" max="60" value="${c.diasVisiveis || 15}"></div></div>
-  <label>Valor a mais por horário <span class="st">(pelo horário de início, ex.: 07:00 às 08:00 + R$ 20)</span></label>
+  <label>Valor a mais por horário <span class="st">(ex.: 21:00 às 24:00 + R$ 20)</span></label>
   <div id="ahlist">${(c.acrHoras || []).map(linhaAh).join("")}</div><button type="button" class="btn mini" data-act="addah">+ Horário com valor a mais</button>
+  <label for="ahtol">Cobra também quando o atendimento começa antes e passa do início em mais de</label><select id="ahtol">${[0, 15, 30, 45, 60, 90].map(m => `<option value="${m}" ${+(c.acrTol ?? 30) === m ? "selected" : ""}>${m ? m + " min" : "qualquer tempo (sem tolerância)"}</option>`).join("")}</select>
+  <p class="st" style="margin:4px 0 0">Ex.: taxa a partir das 21:00 e 30 min: gel de 2h30 às 19:00 (até 21:30) não paga; às 19:05 (até 21:35) paga.</p>
   <p class="note">Domingos e feriados nacionais já são reconhecidos. Feriados da cidade: marque em Agenda → Horário do dia.</p></div>
   <div class="box"><h3>Sinal e Pix</h3>
   <div class="g2"><div><label for="sinal">Valor do sinal (R$)</label><input id="sinal" type="number" min="0" step="0.01" value="${c.sinal}"></div><div><label for="hold">Prazo para pagar (minutos)</label><input id="hold" type="number" min="5" max="1440" step="5" value="${prazoMin(c)}"></div></div>
@@ -1901,8 +1931,8 @@ function atualizarAgendar() {
   if (ca && f.dataset.acrDia !== dia) { f.dataset.acrDia = dia; ca.checked = !!esp; document.getElementById("aacrl").textContent = esp ? `${esp}: + ${reais(cfg.acrescimo)}` : `É feriado: + ${reais(cfg.acrescimo)}`; }
   const acrescimo = ca ? (ca.checked ? +cfg.acrescimo : 0) : undefined;
   // horário com valor a mais: vem marcado quando o início (ou o início de um dos procedimentos, um depois do outro) cai na faixa; a Carol pode desmarcar
-  const fh = faixaAtend(cfg, hIni, servs), chw = document.getElementById("aacrhw"), ch = document.getElementById("aacrh"), chave = hIni + "|" + servs.join("|");
-  if (chw) { chw.hidden = !fh; if (fh && f.dataset.acrH !== chave) { f.dataset.acrH = chave; ch.checked = true; } if (fh) document.getElementById("aacrhl").textContent = `Horário especial (${fh.de}–${fh.ate})${fh.depois ? ` · ${fh.proc} começa por volta das ${fh.inicio}` : ""}: + ${reais(fh.valor)}`; }
+  const fh = faixaAtend(cfg, hIni, servs, +val("adu") || 0), chw = document.getElementById("aacrhw"), ch = document.getElementById("aacrh"), chave = hIni + "|" + servs.join("|") + "|" + val("adu");
+  if (chw) { chw.hidden = !fh; if (fh && f.dataset.acrH !== chave) { f.dataset.acrH = chave; ch.checked = true; } if (fh) document.getElementById("aacrhl").textContent = `Taxa de horário (a partir das ${fh.de})${fh.depois ? ` · vai até ${fh.fim}` : ""}: + ${reais(fh.valor)}`; }
   const acrHora = fh && ch?.checked ? +fh.valor : 0;
   const tab = valores({ servs, adics, extras: lerExtras(f), dia, cid, id: null, itensPac: ip, pacote: pac || null, acrescimo, acrHora });
   // um campo por procedimento pago, começando com o valor da tabela; refaz só quando muda a lista (para não perder o que foi digitado)
@@ -1954,7 +1984,7 @@ function atualizarRemarcar() {
   if (atual !== "__outro" && !ops.some(o => o.t === atual)) { const p = ops.find(o => !o.fora) || ops[0]; if (p) sel.value = p.t; }
   document.getElementById("rmxw").hidden = sel.value !== "__outro";
   const h = sel.value === "__outro" ? val("rmx") : sel.value, n = document.getElementById("rmn");
-  n.textContent = h ? `${DL[parse(dia).getDay()]}, ${dm(dia)} · ${h}–${fromM(Math.min(toM(h) + (r.dur || G), 1440))}${diaEspecial(dia, dias[dia]) ? ` · ${diaEspecial(dia, dias[dia])}` : ""}${acrescimoAtend(cfg, h, r.servs) ? ` · horário com valor a mais (+ ${reais(acrescimoAtend(cfg, h, r.servs))})` : ""}` : "";
+  n.textContent = h ? `${DL[parse(dia).getDay()]}, ${dm(dia)} · ${h}–${fromM(Math.min(toM(h) + (r.dur || G), 1440))}${diaEspecial(dia, dias[dia]) ? ` · ${diaEspecial(dia, dias[dia])}` : ""}${acrescimoAtend(cfg, h, r.servs, r.dur) ? ` · horário com valor a mais (+ ${reais(acrescimoAtend(cfg, h, r.servs, r.dur))})` : ""}` : "";
 }
 async function remarcar(r, dia, hora) {
   if (!dia || !/^\d\d:\d\d$/.test(hora || "")) throw new Error("escolha a data e o horário");
@@ -1968,7 +1998,7 @@ async function remarcar(r, dia, hora) {
     novos.forEach(t => b.set(doc(db, "ocupados", idHorario(dia, t)), { dia, hora: t, ini: hora, st: ref.st || "agendado", criado: ref.criado || serverTimestamp(), ...(ref.pac ? { pac: ref.pac } : {}) }));
   }
   const upd = { dia, hora, horarioAnterior: `${r.dia} ${r.hora}` };
-  if (!r.historico) { upd.acrescimo = acrescimoDia(cfg, dia, dias[dia]); upd.acrHora = acrescimoAtend(cfg, hora, r.servs); }
+  if (!r.historico) { upd.acrescimo = acrescimoDia(cfg, dia, dias[dia]); upd.acrHora = acrescimoAtend(cfg, hora, r.servs, r.dur); }
   b.update(doc(db, "reservas", r.id), upd);
   await b.commit();
 }
@@ -1986,7 +2016,7 @@ function aprovarTroca(t) {
     blocosDe(r.hora, dur).forEach(x => { if (blocoMeu(r, r.dia, x) && !(t.dia === r.dia && novos.includes(x))) b.delete(doc(db, "ocupados", idHorario(r.dia, x))); });
     meus.forEach(id => { if (!novos.some(x => idHorario(t.dia, x) === id)) b.delete(doc(db, "ocupados", id)); });
     novos.forEach(x => b.set(doc(db, "ocupados", idHorario(t.dia, x)), { dia: t.dia, hora: x, ini: t.hora, st: "agendado", criado: serverTimestamp() }));
-    b.update(doc(db, "reservas", r.id), { dia: t.dia, hora: t.hora, acrescimo: acrescimoDia(cfg, t.dia, dias[t.dia]), acrHora: acrescimoAtend(cfg, t.hora, r.servs), horarioAnterior: `${r.dia} ${r.hora}` });
+    b.update(doc(db, "reservas", r.id), { dia: t.dia, hora: t.hora, acrescimo: acrescimoDia(cfg, t.dia, dias[t.dia]), acrHora: acrescimoAtend(cfg, t.hora, r.servs, r.dur), horarioAnterior: `${r.dia} ${r.hora}` });
     b.update(doc(db, "trocas", t.id), { status: "aprovada", resolvido: serverTimestamp() });
     await b.commit();
   }, `Troca aprovada: ${dm(t.dia)} às ${t.hora}.`).then(() => { const y = reservas.find(z => z.id === r.id); if (!erro && y) abrirSheet(vComprovante(y, "📅 Horário alterado")); });
@@ -2132,7 +2162,9 @@ document.addEventListener("click", async ev => {
       // já mostra quanto cobrar, se ainda falta receber (ou se ela deve de antes)
       if ((!y.pgto && restaDe(y) > 0) || dividasDe(y.cid).some(z => z.id !== y.id)) abrirCobrar(y); else abrirReserva(y.id); }); }
   if (d.desconc) return agir(() => updateDoc(doc(db, "reservas", d.desconc), { concluido: deleteField() }), "Voltou para agendado.").then(() => { if (!erro) abrirReserva(d.desconc); });
-  if (d.bloq) return abrirSheet(`<h3>Bloqueio · ${d.bloq}</h3><p>Liberar este período bloqueado?</p><div class="row"><button class="btn p w" data-libbloq="${d.bloq}">Liberar</button><button class="btn w" data-act="close">Fechar</button></div>`);
+  if (d.bloq) return abrirBloqueios(listaBloqueios().find(x => x.dia === dia && x.ini === d.bloq) || { dia, ini: d.bloq, ate: d.bloq, obs: "" });
+  if (d.excbloq) { const [dx, ix] = d.excbloq.split("|"); if (!confirm(`Excluir o bloqueio de ${dm(dx)} às ${ix}?\n\nEle some da agenda e esse período deixa de ser horário de atendimento neste dia (não fica disponível para as clientes).`)) return;
+    return agir(() => excluirBloqueio(dx, ix), "Bloqueio excluído: o período saiu da agenda do dia.").then(() => { if (!erro && listaBloqueios().length) abrirBloqueios(); }); }
   if (d.libbloq) return agir(() => liberarBloqueio(dia, d.libbloq), "Período liberado.");
   if (d.cli) { ui.cli = d.cli; ui.tab = "clientes"; salvaUI(); render(); scrollTo(0, 0); return; }
   if (d.exccli) return abrirExcluirCliente(d.exccli);
@@ -2230,6 +2262,7 @@ document.addEventListener("click", async ev => {
   if (a === "novacli") abrirSheet(`<h3>Nova cliente</h3><form id="ncf"><label for="nn">Nome</label><input id="nn" required><label for="nf">WhatsApp</label><input id="nf" inputmode="tel" placeholder="(11) 91234-5678">
     <label for="nds">Cliente desde (opcional)</label><input id="nds" type="date" max="${hoje()}"><p class="st" style="margin:4px 0 0">Só se ela já era cliente antes do app. Se ficar vazio, vale a data do primeiro atendimento.</p><label for="nob">Observações</label><textarea id="nob"></textarea>
     <div class="row"><button class="btn p w">Cadastrar</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
+  if (a === "verbloq") return abrirBloqueios();
   if (a === "bloq") abrirSheet(`<h3>Bloquear período · ${dm(dia)}</h3><form id="blf"><div class="g2"><div><label for="bde">De</label><input id="bde" type="time" step="300" value="12:00" required></div><div><label for="bat">Até</label><input id="bat" type="time" step="300" value="13:00" required></div></div>
     <label for="bob">Motivo (opcional)</label><input id="bob" placeholder="Compromisso, curso…"><div class="row"><button class="btn p w">Bloquear</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
   if (a === "hdia") abrirHoraDia(dia);
@@ -2309,7 +2342,7 @@ document.addEventListener("submit", async ev => {
       valorFixo: null, valorItens: null,
       acrescimo: document.getElementById("aacr") ? (document.getElementById("aacr").checked ? +cfg.acrescimo : 0) : undefined,
       pagoTudo: !!document.getElementById("apg")?.checked, pagoForma: val("apgf") || "pix",
-      acrHora: !document.getElementById("aacrhw")?.hidden && document.getElementById("aacrh")?.checked ? acrescimoAtend(cfg, hora, servs) : 0 };
+      acrHora: !document.getElementById("aacrhw")?.hidden && document.getElementById("aacrh")?.checked ? acrescimoAtend(cfg, hora, servs, +val("adu") || 0) : 0 };
     if (document.getElementById("avp").checked) { const li = lerItens(document.getElementById("avit"));
       if (!li) { document.getElementById("ares").innerHTML = `<span class="err">Digite o valor de cada procedimento.</span>`; return; }
       Object.assign(dados, { valorFixo: li.soma, valorItens: li.valorItens }); }
@@ -2342,6 +2375,7 @@ document.addEventListener("submit", async ev => {
       encaixe: document.querySelector("[name=encaixe]:checked")?.value || "estrito",
       livreDias: +val("lvd") || 0, sobraAntes: +val("sbA") || 150, sobraDepois: +val("sbD") || 120, livreApos: val("lvap"),
       passarMin: +val("passamin") || 30,
+      acrTol: Math.max(0, +(document.getElementById("ahtol")?.value ?? 30)),
       acrHoras: [...document.querySelectorAll("[data-ah]")].map(el => ({ de: el.querySelector("[data-ahde]").value, ate: el.querySelector("[data-ahate]").value, valor: numBR(el.querySelector("[data-ahv]").value) }))
         .filter(x => /^\d\d:\d\d$/.test(x.de) && /^\d\d:\d\d$/.test(x.ate) && toM(x.ate) > toM(x.de) && x.valor > 0),
       taxasCartao: (() => { const tx = id => { const t = val(id).replace(",", ".").replace("%", ""); if (t === "") return null; const n = Number(t); return isNaN(n) || n < 0 || n >= 50 ? null : Math.round(n * 100) / 100; };

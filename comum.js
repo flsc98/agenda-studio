@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.23";
+import { firebaseConfig } from "./firebase-config.js?v=5.24";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -121,7 +121,7 @@ export const CFG_PADRAO = {
   pixChave: "+5547920014431", pixNome: "Caroline Ronchi Cardoso", pixCidade: "Itajai",
   diasVisiveis: 15,
   encaixe: "estrito", // horários oferecidos às clientes: estrito | sobra | livre
-  sobraAntes: 150, sobraDepois: 120, livreApos: "19:00", livreDias: 2, // livreDias: no modo "inteligente", qualquer horário quando faltam até X dias // livreApos: início a partir dessa hora = qualquer horário (sem regra de encaixe); "" desliga // modo "sobra": tempo livre mínimo que pode ficar antes e depois (ou zero), em minutos
+  acrTol: 30, sobraAntes: 150, sobraDepois: 120, livreApos: "19:00", livreDias: 2, // livreDias: no modo "inteligente", qualquer horário quando faltam até X dias // livreApos: início a partir dessa hora = qualquer horário (sem regra de encaixe); "" desliga // modo "sobra": tempo livre mínimo que pode ficar antes e depois (ou zero), em minutos
   passarSemana: {}, passarMin: 30, // períodos que podem passar um pouco do fim ({"1": ["12:00"]} = fim dos períodos) e quanto
   // taxas do cartão (%) repassadas à cliente; null = não oferece. Padrão: InfinitePay, Link de Pagamento, plano 1 dia útil (print de 05/12/2026; o link não aceita débito)
   taxasCartao: { debito: null, credito: { 1: 4.2, 2: 6.09, 3: 7.01, 4: 7.91, 5: 8.8, 6: 9.67, 7: 12.59, 8: 13.42, 9: 14.25, 10: 15.06, 11: 15.87, 12: 16.66 } }
@@ -399,14 +399,19 @@ export const acrescimoHora = (cfg, hora) => +faixaHora(cfg, hora)?.valor || 0;
 /** Valor a mais por horário de um ATENDIMENTO: confere o início de cada procedimento principal, um depois do outro
  * (pelo tempo máximo). Ex.: Mão + Pé às 19:00 → o Pé começa às 20:30; se 20:30 cai numa faixa, cobra.
  * Vale uma vez por atendimento (a faixa de maior valor). Devolve a faixa + { inicio, proc, depois } ou null. */
-export function faixaAtend(cfg, hora, nomes = []) {
+export function faixaAtend(cfg, hora, nomes = [], dur = 0) {
+  // Regra (07/12/2026): cobra se o atendimento COMEÇA dentro da faixa, ou se começa antes e o fim (pelo tempo máximo)
+  // passa do início da faixa mais que a tolerância (cfg.acrTol, padrão 30 min). Ex.: faixa 21h, gel de 2h30 às 19:00 vai até
+  // 21:30 → não cobra; às 19:05 vai até 21:35 → cobra. Uma vez por atendimento (a faixa de maior valor).
   if (!/^\d\d:\d\d$/.test(hora || "")) return null;
-  const pr = [...new Set(nomes)].map(n => (cfg.servicos || []).find(s => s.nome === nomeAtual(n))).filter(s => s && !s.adicional);
-  let t = toM(hora), melhor = null;
-  (pr.length ? pr : [null]).forEach((s, i) => { if (t < 1440) { const h = fromM(t), f = faixaHora(cfg, h); if (f && (!melhor || +f.valor > +melhor.f.valor)) melhor = { f, h, s, i }; } t += +s?.max || 0; });
-  return melhor ? { ...melhor.f, inicio: melhor.h, proc: melhor.s?.nome || "", depois: melhor.i > 0 } : null;
+  const ini = toM(hora), d = +dur > 0 ? +dur : resumo(cfg, (nomes || []).map(nomeAtual)).max, fim = ini + d, tol = Math.max(0, +(cfg.acrTol ?? 30));
+  let melhor = null;
+  (cfg.acrHoras || []).forEach(f => { if (!f || !(+f.valor > 0) || !/^\d\d:\d\d$/.test(f.de || "")) return; const a = toM(f.de), z = toM(f.ate || "24:00");
+    const dentro = ini >= a && ini < z, passa = ini < a && fim > a + tol;
+    if ((dentro || passa) && (!melhor || +f.valor > +melhor.valor)) melhor = { ...f, inicio: hora, fim: fromM(Math.min(fim, 1440)), depois: !dentro, tol }; });
+  return melhor;
 }
-export const acrescimoAtend = (cfg, hora, nomes) => +faixaAtend(cfg, hora, nomes)?.valor || 0;
+export const acrescimoAtend = (cfg, hora, nomes, dur) => +faixaAtend(cfg, hora, nomes, dur)?.valor || 0;
 
 /**
  * Preço de cada procedimento da reserva, aplicando o valor de retorno quando a cliente
