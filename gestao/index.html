@@ -559,6 +559,16 @@ function textoDivida(c, dv) {
   return `Oi, ${pn}! Tudo bem? 😊\nPassando para lembrar do valor em aberto aqui no ${cfg.nome}:\n${dv.map(r => `• ${dm(r.dia)} · ${r.serv}: ${reais(deveDe(r))}`).join("\n")}${dv.length > 1 ? `\nTotal: ${reais(tot)}` : ""}`
     + (cfg.pixChave ? `\n\nPode fazer o Pix na chave ${cfg.pixChave}${cfg.pixNome ? ` (${cfg.pixNome})` : ""}.` : "") + `\nObrigada! 💅🏻`;
 }
+/** Pagamento que levou junto valores em aberto (ou que foi pago junto com outro atendimento). */
+function juntoHtml(p) {
+  if (p?.dividas?.length) { const tot = p.dividas.reduce((t, x) => t + (+x.valor || 0), 0);
+    return `<div class="box" style="background:var(--okbg);border-color:transparent;margin:8px 0 0"><b>💸 Junto, pagou ${p.dividas.length > 1 ? "valores em aberto" : "um valor em aberto"}:</b>
+      ${p.dividas.map(x => `<div class="svc"><span>${dm(x.dia)}${x.serv ? " · " + esc(x.serv) : ""}</span><b>${reais(x.valor)}</b></div>`).join("")}
+      <div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>Este atendimento</span><b>${reais(+p.valor || 0)}</b></div>
+      <div class="svc"><span><b>Total pago pela cliente</b></span><b>${reais(p.totalRecebido ?? (+p.valor || 0) + tot)}</b></div></div>`; }
+  if (p?.junto) return `<div class="st" style="margin-top:4px">💸 Valor em aberto pago junto com o atendimento de ${dm(p.junto.dia)}.</div>`;
+  return "";
+}
 const pctTxt = t => String(t).replace(".", ",") + "%";
 const pixDe = (r, valor) => cfg.pixChave ? pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor, txid: "AT" + r.id }) : "";
 function textoPixCliente(r, valor, code) {
@@ -598,7 +608,7 @@ function abrirCobrar(r) {
     ${!p && falta > 0 ? `<label class="chk" style="margin-top:8px"><input type="checkbox" data-cobsoma="${rid}" ${soma ? "checked" : ""}> <span><b>Somar ao valor deste atendimento</b> (cobrar ${reais(falta + totAntes)} de uma vez)</span></label>` : `<div class="row">${antes.map(x => `<button class="btn mini w" data-cobrar="${x.id}">Cobrar ${dm(x.dia)}</button>`).join("")}</div>`}</div>`;
   if (soma) h += `<div class="box" style="border:2px solid var(--acc)"><div class="svc"><span>Este atendimento</span><b>${reais(falta)}</b></div><div class="svc"><span>Valor em aberto de antes</span><b>${reais(totAntes)}</b></div>
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;align-items:center"><span><b>Cobrar agora</b></span><span class="areceber">${reais(cobrar)}</span></div></div>`;
-  if (p) return abrirSheet(h + `<div class="box pagobox"><b>✓ Pago</b> · ${esc(pgTxt(p))}<br><span class="st">Registrado em ${dm(chave(new Date(p.em)))} às ${hhmm(p.em)}</span></div>
+  if (p) return abrirSheet(h + `<div class="box pagobox"><b>✓ Pago</b> · ${esc(pgTxt(p))}<br><span class="st">Registrado em ${dm(chave(new Date(p.em)))} às ${hhmm(p.em)}</span>${juntoHtml(p)}</div>
     ${vDevolucoes(r)}
     <div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>
     <div class="row"><button class="btn d w" data-desfpg="${rid}">🗑️ Excluir pagamento</button><button class="btn w" data-res="${rid}">‹ Voltar ao atendimento</button></div>
@@ -637,9 +647,10 @@ function receber(r, forma, soma = false) {
       taxa: deste > v.falta ? Math.round((1 - v.falta / deste) * 10000) / 100 : 0 });
   }
   if (!antes.length) return agir(() => updateDoc(doc(db, "reservas", r.id), { pgto: pg, aPagar: deleteField() }), `Pagamento registrado: ${pgTxt(pg)}.`);
+  pg.dividas = antes.map(x => ({ id: x.id, dia: x.dia, serv: x.serv || "", valor: restaDe(x) })); pg.totalRecebido = r2(pg.valor + totAntes);
   return agir(async () => { const b = writeBatch(db);
     b.update(doc(db, "reservas", r.id), { pgto: pg, aPagar: deleteField() });
-    antes.forEach(x => { const resta = restaDe(x); b.update(doc(db, "reservas", x.id), { pgto: { forma, valor: resta, liquido: resta, em: Date.now(), ...(parciaisDe(x).length ? { resto: true } : {}), ...(forma === "cartao" ? { nome: pg.nome, parcelas: pg.parcelas, taxa: 0 } : {}) }, aPagar: deleteField() }); });
+    antes.forEach(x => { const resta = restaDe(x); b.update(doc(db, "reservas", x.id), { pgto: { forma, valor: resta, liquido: resta, em: Date.now(), junto: { id: r.id, dia: r.dia }, ...(parciaisDe(x).length ? { resto: true } : {}), ...(forma === "cartao" ? { nome: pg.nome, parcelas: pg.parcelas, taxa: 0 } : {}) }, aPagar: deleteField() }); });
     await b.commit(); }, `Recebido ${reais(v.falta + totAntes)}: este atendimento + o valor em aberto (${FORMAS[forma] || forma}).`);
 }
 /** "Pago" direto da dívida (ficha da cliente): escolhe como pagou e registra o resto de cada atendimento. */
@@ -2015,7 +2026,7 @@ function abrirReserva(id) {
   <div class="box"><b>${esc(r.serv)}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${grupoChip(r)}</div>${vFichaBox(r)}
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(i.nome)}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}${v.acrH ? `<div class="svc"><span>Horário especial</span><b>+ ${reais(v.acrH)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
-  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? v.falta : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
+  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? v.falta : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>${juntoHtml(r.pgto)}` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
   ${r.status === "confirmado" && (v.falta > 0 || r.pgto || devsDe(r).length) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : deveDe(r) ? "💸 Deve " + reais(deveDe(r)) + " · cobrar" : r.historico ? "💸 Ficou devendo? Marcar valor a pagar" : "💰 Cobrar " + reais(restaDe(r))}</button></div>` : ""}
   ${!r.historico && ["cancelado", "recusado", "faltou"].includes(r.status) ? `<div class="box" style="margin-top:4px">
     ${r.sinalRetido ? `<p class="st" style="margin-top:0">O sinal de ${reais(cfg.sinal)} ficou retido e entra no Faturamento.</p><div class="row" style="margin-top:0"><button class="btn mini w" data-libsinal="${r.id}">Devolver o sinal (sai do Faturamento)</button></div>` : ""}
@@ -2121,8 +2132,10 @@ document.addEventListener("click", async ev => {
     if (!confirm("Excluir este pagamento parcial? O valor volta para \"a pagar\".")) return;
     return agir(() => updateDoc(doc(db, "reservas", id), { parciais: l.length ? l : deleteField(), aPagar: true }), "Pagamento parcial excluído.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
   if (d.desfpg) { const id = d.desfpg, x = r(id), nd = devsDe(x).length;
-    if (!confirm(`Excluir o pagamento registrado (${x?.pgto ? pgTxt(x.pgto) : ""})?${nd ? `\n\nAs ${nd} devolução(ões) registradas também serão apagadas.` : ""}\n\nO atendimento volta a aparecer como "falta receber".`)) return;
-    return agir(() => updateDoc(doc(db, "reservas", id), { pgto: deleteField(), devolucoes: deleteField() }), "Pagamento excluído.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
+    const dv = (x?.pgto?.dividas || []).filter(y => r(y.id)?.pgto?.junto?.id === id);
+    if (!confirm(`Excluir o pagamento registrado (${x?.pgto ? pgTxt(x.pgto) : ""})?${nd ? `\n\nAs ${nd} devolução(ões) registradas também serão apagadas.` : ""}${dv.length ? `\n\nOs ${dv.length} valor(es) em aberto pagos junto voltam a ficar "a pagar".` : ""}\n\nO atendimento volta a aparecer como "falta receber".`)) return;
+    return agir(async () => { const bt = writeBatch(db); bt.update(doc(db, "reservas", id), { pgto: deleteField(), devolucoes: deleteField() });
+      dv.forEach(y => bt.update(doc(db, "reservas", y.id), { pgto: deleteField(), aPagar: true })); await bt.commit(); }, "Pagamento excluído.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
   if (d.devolver) return abrirDevolver(r(d.devolver));
   if (d.apagdev) { const id = d.apagdev, x = r(id), i = +d.i, l = devsDe(x).filter((_, k) => k !== i);
     if (!confirm(`Excluir esta devolução de ${reais(+devsDe(x)[i]?.valor || 0)}?`)) return;
