@@ -194,7 +194,7 @@ function vTrocaStatus(a, ag, nome) {
 function cartao(a, i, nome) {
   const agc = a.ag || (agd && a === agd ? qAg : null), trPend = agc && trocas[agc]?.status === "pendente" && trocas[agc]?.de === `${a.dia} ${a.hora}`;
   cards[i] = { a, ag: agc, nome }; ouvirTroca(agc);
-  const hrs = horasAte(a), aberto = ui.mudar === i, passou = a.dia < hoje();
+  const hrs = horasAte(a), aberto = ui.mudar === i, passou = a.dia < hoje() || !!a.feito; // feito: o studio marcou como concluído
   const txt = `Oi! Aqui é ${nome}. Tenho horário ${quando(a).toLowerCase()} às ${a.hora} (${a.servs.join(" + ")}).`;
   const st = a.status === "confirmado" ? (passou ? "Atendimento realizado" : "Confirmado ✓") : a.status === "pendente" ? "Aguardando confirmação do studio" : a.status === "faltou" ? "Falta" : "Cancelado";
   const ativo = !passou && (a.status === "confirmado" || a.status === "pendente");
