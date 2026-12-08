@@ -1244,6 +1244,8 @@ const r2 = x => Math.round((+x || 0) * 100) / 100;
 const mesAdd = (m, k) => { const [y, mo] = m.split("-").map(Number); return chave(new Date(y, mo - 1 + k, 1)).slice(0, 7); };
 const nomeMes = m => { const [y, mo] = m.split("-").map(Number); return `${MESES[mo - 1]} ${y}`; };
 const divisao = () => ({ ...DIV_PADRAO, ...(fin.divisao || {}) });
+/** Mês em que a divisão do líquido começou (antes disso não há divisão nem caixinha). Padrão: outubro/2026. */
+const divDesde = () => /^\d{4}-\d{2}$/.test(fin.divisaoDesde || "") ? fin.divisaoDesde : "2026-10";
 /** Parcelas que caem no mês m: [{ c, valor, n, de }] (n/de = parcela n de de; fixo que repete: de = 0). */
 function custosDoMes(m) {
   const out = [];
@@ -1265,7 +1267,8 @@ function brutoMes(m) {
 function resultadoMes(m) {
   const b = brutoMes(m), cm = custosDoMes(m), custo = r2(cm.reduce((t, x) => t + x.valor, 0)), liq = r2(b.bruto - custo), d = divisao();
   const porTipo = {}; cm.forEach(x => porTipo[x.c.tipo || "outros"] = r2((porTipo[x.c.tipo || "outros"] || 0) + x.valor));
-  return { ...b, cm, custo, liq, porTipo, grupos: Object.fromEntries(GRUPOS.map(([k]) => [k, r2(liq * (+d[k] || 0) / 100)])) };
+  const temDiv = m >= divDesde();
+  return { ...b, cm, custo, liq, porTipo, temDiv, grupos: Object.fromEntries(GRUPOS.map(([k]) => [k, temDiv ? r2(liq * (+d[k] || 0) / 100) : 0])) };
 }
 /** Meta de atendimentos do mês (a última definida até esse mês vale para os seguintes). */
 const metaDe = m => { const ms_ = Object.keys(fin.metas || {}).filter(k => k <= m).sort(); return ms_.length ? +fin.metas[ms_[ms_.length - 1]] || 0 : 0; };
@@ -1277,7 +1280,7 @@ function mesInicial() {
 /** Saldo da caixinha até o mês m: saldo inicial + parte da caixinha de cada mês − retiradas. */
 function saldoCaixinha(m = hoje().slice(0, 7)) {
   let s = +fin.caixa?.inicial || 0;
-  for (let k = mesInicial(); k <= m; k = mesAdd(k, 1)) s += resultadoMes(k).grupos.caixinha;
+  for (let k = [mesInicial(), divDesde()].sort()[1]; k <= m; k = mesAdd(k, 1)) s += resultadoMes(k).grupos.caixinha;
   (fin.caixa?.retiradas || []).forEach(x => { if (String(x.data).slice(0, 7) <= m) s -= +x.valor || 0; });
   (fin.caixa?.rendimentos || []).forEach(x => { if (String(x.data).slice(0, 7) <= m) s += +x.valor || 0; }); // rendimentos lançados (CDB, poupança…)
   return r2(s);
@@ -1299,7 +1302,7 @@ function vCustos() {
     <div style="opacity:.85">Bruto ${reais(R.bruto)} − custos ${reais(R.custo)}${R.bruto ? ` · custo ${Math.round(R.custo / R.bruto * 100)}% do bruto` : ""}</div></div>
   <div class="g2" style="margin-bottom:14px">${kpi("Bruto (atendimentos feitos)", reais(R.bruto), `${R.n} atendimento${R.n === 1 ? "" : "s"} · média ${reais(R.n ? R.bruto / R.n : 0)}`)}${kpi("Custos do mês", reais(R.custo), `${R.cm.length} lançamento${R.cm.length === 1 ? "" : "s"}`, "var(--warn)")}</div>
   <div class="box"><h3>Divisão do líquido</h3><p class="st" style="margin-top:0">Calculada sobre o líquido ${m === h ? "de agora (vai mudando durante o mês)" : "do mês"}. Porcentagens em Ajustes.</p>
-    ${GRUPOS.map(([k, t]) => `<div class="svc"><span>${t} <span class="st">(${+d[k] || 0}%)</span></span><b>${reais(R.grupos[k])}</b></div>`).join("")}
+    ${R.temDiv ? GRUPOS.map(([k, t]) => `<div class="svc"><span>${t} <span class="st">(${+d[k] || 0}%)</span></span><b>${reais(R.grupos[k])}</b></div>`).join("") : `<p class="st">A divisão começou em ${nomeMes(divDesde()).toLowerCase()}: neste mês não há divisão.</p>`}
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span>🐷 Saldo da caixinha <span class="st">(acumulado até ${nomeMes(m).toLowerCase()})</span></span><b>${reais(saldoCaixinha(m))}</b></div>
     <div class="row"><button class="btn mini w" data-act="rendimento">+ Rendimento</button><button class="btn mini w" data-act="retirada">− Retirada</button><button class="btn mini w" data-act="cxinicial">Saldo inicial</button></div>
     ${[["rendimentos", "Rendimento", "+"], ["retiradas", "Retirada", "−"]].map(([l, t, sn]) => (fin.caixa?.[l] || []).filter(x => String(x.data).slice(0, 7) === m).map(x => `<div class="svc"><span class="st">${t} ${dm(x.data)}${x.motivo ? " · " + esc(x.motivo) : ""} <button class="btn mini" data-apagret="${esc(x.data + "|" + x.valor + "|" + (x.motivo || ""))}" data-lista="${l}">excluir</button></span><span class="st">${sn} ${reais(x.valor)}</span></div>`).join("")).join("")}
@@ -1492,6 +1495,7 @@ function abrirCxInicial() {
 }
 const vDivisaoAjustes = () => { const d = divisao(); return `<div class="box"><h3>💰 Divisão do valor líquido</h3><p class="st">O líquido do mês (bruto − custos) é repartido nestes grupos. A soma deve dar 100%.</p><form id="divf">
   ${GRUPOS.map(([k, t]) => `<div class="svc" style="align-items:center;gap:10px"><label for="dv_${k}" style="margin:0">${t}</label><input id="dv_${k}" type="number" min="0" max="100" step="1" value="${+d[k] || 0}" style="max-width:90px;text-align:right"></div>`).join("")}
+  <label for="dvdes">A divisão vale a partir de</label><input id="dvdes" type="month" value="${esc(divDesde())}">
   <p class="err" id="diverr"></p><div class="row"><button class="btn p w">Salvar divisão</button></div></form></div>`; };
 
 /* ---------- excluir cliente ---------- */
@@ -2308,7 +2312,7 @@ document.addEventListener("submit", async ev => {
   if (f === "cxf") return salvarFin({ caixa: { ...(fin.caixa || {}), inicial: numBR(val("cxv")), desde: val("cxd") || mesInicial() } }, "Caixinha salva.");
   if (f === "divf") { const dv = Object.fromEntries(GRUPOS.map(([k]) => [k, Math.max(0, +val("dv_" + k) || 0)])), tot = Object.values(dv).reduce((a, b) => a + b, 0);
     if (Math.abs(tot - 100) > 0.01) { document.getElementById("diverr").textContent = `A soma está em ${tot}%. Precisa dar 100%.`; return; }
-    return salvarFin({ divisao: dv }, "Divisão salva."); }
+    return salvarFin({ divisao: dv, divisaoDesde: val("dvdes") || divDesde() }, "Divisão salva."); }
   if (f === "rmf") { const id = ev.target.dataset.id, x = reservas.find(y => y.id === id), dia = val("rmd"), hora = val("rmh") === "__outro" ? val("rmx") : val("rmh");
     if (!x) return;
     try { if (!dia || !hora) throw new Error("escolha a data e o horário"); } catch (e) { document.getElementById("rmerr").textContent = "Não deu: " + e.message + "."; return; }
