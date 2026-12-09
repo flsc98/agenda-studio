@@ -55,9 +55,9 @@ let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{c�
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
-delete ui.cexp; // Custos por mês: ao abrir o app, só o mês atual vem aberto
+delete ui.cexp; delete ui.cOutros; // Custos por mês: ao abrir o app, só o mês atual vem aberto
 if (ui.sel < hoje()) ui.sel = hoje();
-const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify({ ...ui, lkRasc: undefined, cexp: undefined })); } catch (e) {} };
+const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify({ ...ui, lkRasc: undefined, cexp: undefined, cOutros: undefined })); } catch (e) {} };
 const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo centro" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="266"></picture>`;
 const linkCliente = () => new URL("../agendar/", location.href).href;
 let pararOuvir = [], sheetAberta = false, pendRender = false;
@@ -1313,14 +1313,14 @@ function vCustos() {
     <div class="row"><button class="btn mini w" data-act="meta" data-m="${m}">${meta ? "Mudar a meta" : "Definir meta"}</button></div></div>
   <div class="box"><div class="sum" style="margin:0"><h3 style="margin:0">Custos por mês</h3><button class="btn p mini" data-act="novocusto">+ Lançar custo</button></div>
     <p class="st" style="margin:4px 0 6px">Toque no mês para ver os custos dele.</p>
-    <div class="row" style="margin:0 0 8px"><button class="btn mini w" data-act="cexpatual">▴ Recolher os outros meses (deixar só ${nomeMes(h).toLowerCase()})</button></div>
-    ${ult.length ? ult.map(([k, x]) => { const ab = ui.cexp ? !!ui.cexp[k] : k === h;
+        ${ult.length ? ult.filter(([k]) => k === h || ui.cOutros).map(([k, x]) => { const ab = ui.cexp ? !!ui.cexp[k] : k === h;
       return `<button class="slot livre" style="grid-template-columns:1fr auto;min-height:46px${ab ? ";border-color:var(--acc)" : ""}" data-cexp="${k}" aria-expanded="${ab}"><span>${ab ? "▾" : "▸"} <b>${nomeMes(k)}</b>${k === m ? " ◂" : ""}<div class="sv">${x.n} atend.${metaDe(k) ? ` · meta ${metaDe(k)}` : ""} · ${x.cm.length} custo${x.cm.length === 1 ? "" : "s"}</div></span><span style="text-align:right">${reais(x.bruto)} · <span style="color:var(--warn)">${reais(x.custo)}</span><br><b style="color:${x.liq < 0 ? "var(--warn)" : "var(--ok)"}">${reais(x.liq)}</b></span></button>
       ${ab ? `<div style="margin:2px 0 12px 10px;padding-left:10px;border-left:3px solid var(--line)">
         ${Object.keys(x.porTipo).length ? `<div class="chips" style="margin:6px 0">${Object.entries(x.porTipo).map(([t, v]) => `<span class="chip">${TIPOS_C[t] || t} ${reais(v)}</span>`).join("")}</div>` : ""}
         ${x.cm.length ? x.cm.map(c => `<button class="slot livre" style="grid-template-columns:58px 1fr auto;min-height:50px" data-cust="${c.c.id}"><span class="h" style="font-size:15px">${dm(c.c.data)}</span>
           <span><div class="who">${esc(c.c.item)}</div><div class="sv">${(TIPOS_C[c.c.tipo] || "").split(" ")[0]} ${[c.c.local, c.c.forma].filter(Boolean).map(esc).join(" · ")}${c.de > 1 ? ` · parcela ${c.n}/${c.de}` : c.de === 0 ? " · todo mês" : ""}${+c.c.qtd > 1 ? ` · ${c.c.qtd} un. de ${reais((+c.c.total || 0) / c.c.qtd)}` : ""}</div></span><b>${reais(c.valor)}</b></button>`).join("") : `<p class="st">Nenhum custo neste mês.</p>`}
         <div class="row" style="margin-top:4px"><button class="btn mini w" data-cexp="${k}">▴ Recolher ${nomeMes(k).toLowerCase()}</button></div></div>` : ""}`; }).join("") : `<p class="st">Sem dados ainda.</p>`}
+    ${ult.some(([k]) => k !== h) ? `<div class="row" style="margin-top:6px"><button class="btn mini w" data-act="cexpatual" aria-expanded="${!!ui.cOutros}">${ui.cOutros ? "▴ Esconder os outros meses" : `▸ Mostrar outros meses (${ult.filter(([k]) => k !== h).length})`}</button></div>` : ""}
     <p class="note">Equipamentos e parcelas entram no mês em que são pagos. A 1ª parcela fica no mês da compra.</p></div>
   <div class="box sec${ui.cfAberto ? "" : " fech"}"><h3><button type="button" class="sech" data-act="tgficha" aria-expanded="${!!ui.cfAberto}"><span>Custo por procedimento</span><span class="seta" aria-hidden="true"></span></button></h3>
     <div class="dobra"><p class="st">Toque num procedimento para escolher os materiais que ele usa. O custo de cada material por atendimento = valor ÷ rendimento.</p>
@@ -2263,7 +2263,7 @@ document.addEventListener("click", async ev => {
   if (a === "prtab") { const f = document.getElementById("prf"), x = reservas.find(y => y.id === f?.dataset.id); if (!x) return;
     const { servs, adics } = lerServsAdmin(f), tab = {}; valores({ ...x, servs, adics, valorFixo: null, valorItens: null }).pr.itens.forEach(i => tab[i.nome] = +i.preco || 0);
     document.querySelectorAll("#pritw [data-vi]").forEach(el => { if (tab[el.dataset.vi] != null) el.value = tab[el.dataset.vi].toFixed(2); }); return prTotal(); }
-  if (a === "cexpatual") { const h7 = hoje().slice(0, 7); ui.cexp = { [h7]: true }; ui.cmes = h7; return render(); }
+  if (a === "cexpatual") { const h7 = hoje().slice(0, 7); if (ui.cOutros) { ui.cOutros = false; ui.cexp = { [h7]: ui.cexp ? !!ui.cexp[h7] : true }; ui.cmes = h7; } else ui.cOutros = true; return render(); }
   if (a === "tghist") { ui.histFech = !ui.histFech; salvaUI(); return render(); }
   if (a === "voltarcli") { ui.cli = null; salvaUI(); render(); }
   if (a === "novacli") abrirSheet(`<h3>Nova cliente</h3><form id="ncf"><label for="nn">Nome</label><input id="nn" required><label for="nf">WhatsApp</label><input id="nf" inputmode="tel" placeholder="(11) 91234-5678">
