@@ -849,6 +849,13 @@ function grupoChip(r) {
   return `<div class="st" style="font-weight:600">🔗 Horário ${r.parte || "?"} de ${n} do mesmo pedido${outros.length ? " · " + outros.map(x => `${dm(x.dia)} às ${esc(x.hora)} (${esc(servLbl(x))}, ${esc(x.status)})`).join("; ") : ""}${n > 1 && !r.pacote ? ` · sinal pago junto: ${reais(cfg.sinal * n)} num Pix só` : ""}</div>`;
 }
 const fichaChip = r => grupoChip(r) + (r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).includes("Nenhuma dessas") ? "Unhas sem nenhum problema" : (r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "");
+/** Prova do "Li e concordo com as orientações" marcado pela cliente ao pedir o horário. */
+function vOriBox(r) {
+  if (!r.oriAceite) return "";
+  const q = r.criado?.toDate ? r.criado.toDate().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  return `<div class="box"><b>✅ Concordou com as orientações</b>${q ? ` <span class="st">· ${q}</span>` : ""}<div class="st">Marcou "${esc(r.oriAceite.frase || "")}" ao pedir o horário.</div>
+  <details style="margin-top:6px"><summary class="st">Ver o texto que ela leu</summary><div style="white-space:pre-wrap;font-size:14px;margin-top:6px">${esc(r.oriAceite.texto || "").replace(/\*([^*\n]+)\*/g, "<b>$1</b>")}</div></details></div>`;
+}
 function vFichaBox(r, titulo = "📝 Ficha da cliente nova") {
   const f = r.ficha; if (!f) return "";
   return `<div class="box" style="${fichaAlerta(f) ? "background:var(--warnbg);border-color:transparent" : ""}"><b>${titulo}</b> <span class="st">· respondida em ${dma(dataDe(r.criado))}</span>
@@ -2069,7 +2076,7 @@ function abrirReserva(id) {
   const r = reservas.find(x => x.id === id); if (!r) return;
   const v = valores(r), passou = r.dia < hoje() || (r.dia === hoje() && toM(r.hora) < new Date().getHours() * 60 + new Date().getMinutes());
   abrirSheet(`<h3>${esc(r.nome)}</h3><p class="st">${DL[parse(r.dia).getDay()]}, ${dma(r.dia)} · ${r.hora}–${fimDe(r)} · ${statusLbl(r)}</p>
-  <div class="box"><b>${esc(servLbl(r))}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${grupoChip(r)}</div>${vFichaBox(r)}
+  <div class="box"><b>${esc(servLbl(r))}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${grupoChip(r)}</div>${vFichaBox(r)}${vOriBox(r)}
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(rotProc(i.nome))}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}${v.acrH ? `<div class="svc"><span>Horário especial</span><b>+ ${reais(v.acrH)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
   ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? v.falta : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>${juntoHtml(r.pgto)}` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>

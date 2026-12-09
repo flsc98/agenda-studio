@@ -325,9 +325,10 @@ function vHorario() {
   return h + `${sep && ps.length > 1 && falta ? `<p class="st" style="text-align:center">Falta escolher ${falta === 1 ? "1 horário" : falta + " horários"}.</p>` : ""}<div class="row"><button class="btn w" data-act="ir1">Voltar</button><button class="btn p w" data-act="ir3" ${falta ? "disabled" : ""}>Continuar</button></div>`;
 }
 /** Orientações antes de confirmar: a cliente precisa marcar "Li e concordo". */
+const ORI_ACEITE = "Li e concordo com as orientações.";
 const vOriAceite = () => cfg.orientacoes ? `<div class="box" id="oribox" style="margin-top:14px"><h3>Orientações do studio</h3><p class="st" style="margin-top:0">Leia antes de confirmar (role a caixa para ver tudo).</p>
   <div class="ori" style="max-height:280px;overflow:auto;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">${negrito(cfg.orientacoes)}</div>
-  <label class="chk enc" style="margin-top:10px"><input type="checkbox" id="oriok" ${ui.oriOk ? "checked" : ""}><span><b>Li e concordo com as orientações.</b></span></label></div>` : "";
+  <label class="chk enc" style="margin-top:10px"><input type="checkbox" id="oriok" ${ui.oriOk ? "checked" : ""}><span><b>${ORI_ACEITE}</b></span></label></div>` : "";
 function vConfirmar() {
   const ps = partes(), multi = ps.length > 1, p = ui.pac ? pacotes[ui.pac] : null;
   if (p && !ui.nome) { ui.nome = p.nome; ui.fone = p.fone; }
@@ -481,6 +482,7 @@ async function reservar() {
     if (pac) Object.assign(dados, { pacote: pac, itensPac: itensPac(p), pago: true });
     if (conta) dados.uid = conta.uid;
     if (fx && i === 0) dados.ficha = fx; // a ficha vai no 1º horário
+    if (cfg.orientacoes && ui.oriOk) dados.oriAceite = { frase: ORI_ACEITE, texto: String(cfg.orientacoes).slice(0, 8000) }; // prova do "Li e concordo"
     if (grupo) Object.assign(dados, { grupo, parte: i + 1, partes: n });
     return { p, r, v, rref, dados };
   });
@@ -490,7 +492,7 @@ async function reservar() {
   try {
     try { await grava(); }
     catch (e) { // regras antigas (sem ficha, adicionais, horário especial ou grupo): reserva mesmo assim, para não perder o horário
-      const extras = ["ficha", "adics", "acrHora", "grupo", "parte", "partes"];
+      const extras = ["ficha", "adics", "acrHora", "grupo", "parte", "partes", "oriAceite"];
       if (e.code !== "permission-denied" || !itens.some(x => extras.some(k => k in x.dados))) throw e;
       console.warn("campos novos não aceitos pelas regras; reservando sem eles", e); itens.forEach(x => extras.forEach(k => delete x.dados[k])); await grava();
     }
