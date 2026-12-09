@@ -1313,7 +1313,7 @@ function vCustos() {
     <div class="row"><button class="btn mini w" data-act="meta" data-m="${m}">${meta ? "Mudar a meta" : "Definir meta"}</button></div></div>
   <div class="box"><div class="sum" style="margin:0"><h3 style="margin:0">Custos por mês</h3><button class="btn p mini" data-act="novocusto">+ Lançar custo</button></div>
     <p class="st" style="margin:4px 0 6px">Toque no mês para ver os custos dele.</p>
-    ${ui.cexp && Object.entries(ui.cexp).some(([k, v]) => v && k !== h) ? `<div class="row" style="margin:0 0 8px"><button class="btn mini w" data-act="cexpatual">▴ Recolher os outros meses (deixar só ${nomeMes(h).toLowerCase()})</button></div>` : ""}
+    <div class="row" style="margin:0 0 8px"><button class="btn mini w" data-act="cexpatual">▴ Recolher os outros meses (deixar só ${nomeMes(h).toLowerCase()})</button></div>
     ${ult.length ? ult.map(([k, x]) => { const ab = ui.cexp ? !!ui.cexp[k] : k === h;
       return `<button class="slot livre" style="grid-template-columns:1fr auto;min-height:46px${ab ? ";border-color:var(--acc)" : ""}" data-cexp="${k}" aria-expanded="${ab}"><span>${ab ? "▾" : "▸"} <b>${nomeMes(k)}</b>${k === m ? " ◂" : ""}<div class="sv">${x.n} atend.${metaDe(k) ? ` · meta ${metaDe(k)}` : ""} · ${x.cm.length} custo${x.cm.length === 1 ? "" : "s"}</div></span><span style="text-align:right">${reais(x.bruto)} · <span style="color:var(--warn)">${reais(x.custo)}</span><br><b style="color:${x.liq < 0 ? "var(--warn)" : "var(--ok)"}">${reais(x.liq)}</b></span></button>
       ${ab ? `<div style="margin:2px 0 12px 10px;padding-left:10px;border-left:3px solid var(--line)">
