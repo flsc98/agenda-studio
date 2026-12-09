@@ -55,8 +55,9 @@ let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{c�
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
+delete ui.cexp; // Custos por mês: ao abrir o app, só o mês atual vem aberto
 if (ui.sel < hoje()) ui.sel = hoje();
-const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify({ ...ui, lkRasc: undefined })); } catch (e) {} };
+const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify({ ...ui, lkRasc: undefined, cexp: undefined })); } catch (e) {} };
 const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo centro" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="266"></picture>`;
 const linkCliente = () => new URL("../agendar/", location.href).href;
 let pararOuvir = [], sheetAberta = false, pendRender = false;
@@ -762,7 +763,7 @@ function render() {
   app.innerHTML = `<div class="wrap"><h1 class="sr">${esc(cfg.nome)}</h1>${LOGO}<div class="st">Agenda · ${esc(user.email)}</div>
   ${erro ? `<p class="err">${esc(erro)}</p>` : ""}${aviso ? `<p class="note" style="font-weight:600;color:var(--ok)">${esc(aviso)}</p>` : ""}
   <div class="tabs" role="tablist">${[["agenda", "📅", "Agenda"], ["pedidos", "🔔", "Pedidos" + (np ? `<span class="badge">${np}</span>` : "")], ["clientes", "👩", "Clientes"], ["caixa", "💰", "Faturamento"], ["custos", "🧾", "Custos"], ["estat", "📊", "Estatísticas"], ["enviar", "📤", "Enviar"], ["ajustes", "⚙️", "Ajustes"]].map(([id, ic, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.tab === id}"><span class="ti" aria-hidden="true">${ic}</span><span>${l}</span></button>`).join("")}</div>
-  ${vCronoBarra()}${vAvisos()}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, custos: vCustos, estat: vEstat, enviar: vEnviar, ajustes: () => `<div id="ajustes">${vAjustes()}</div>` }[ui.tab]()}</div>
+  ${ui.tab === "agenda" ? vCronoBarra() : ""}${ui.tab === "agenda" || ui.tab === "pedidos" ? vAvisos() : ""}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, custos: vCustos, estat: vEstat, enviar: vEnviar, ajustes: () => `<div id="ajustes">${vAjustes()}</div>` }[ui.tab]()}</div>
   <div class="veil" id="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
   <datalist id="dlc">${listaClientes().map(c => `<option value="${esc(c.nome)}"></option>`).join("")}</datalist>`;
   if (ui.tab === "ajustes") dobrarAjustes();
@@ -847,7 +848,7 @@ function grupoChip(r) {
   const outros = reservas.filter(x => x.grupo === r.grupo && x.id !== r.id).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)), n = r.partes || outros.length + 1;
   return `<div class="st" style="font-weight:600">🔗 Horário ${r.parte || "?"} de ${n} do mesmo pedido${outros.length ? " · " + outros.map(x => `${dm(x.dia)} às ${esc(x.hora)} (${esc(servLbl(x))}, ${esc(x.status)})`).join("; ") : ""}${n > 1 && !r.pacote ? ` · sinal pago junto: ${reais(cfg.sinal * n)} num Pix só` : ""}</div>`;
 }
-const fichaChip = r => grupoChip(r) + (r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "");
+const fichaChip = r => grupoChip(r) + (r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).includes("Nenhuma dessas") ? "Unhas sem nenhum problema" : (r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "");
 function vFichaBox(r, titulo = "📝 Ficha da cliente nova") {
   const f = r.ficha; if (!f) return "";
   return `<div class="box" style="${fichaAlerta(f) ? "background:var(--warnbg);border-color:transparent" : ""}"><b>${titulo}</b> <span class="st">· respondida em ${dma(dataDe(r.criado))}</span>
@@ -1312,7 +1313,7 @@ function vCustos() {
     <div class="row"><button class="btn mini w" data-act="meta" data-m="${m}">${meta ? "Mudar a meta" : "Definir meta"}</button></div></div>
   <div class="box"><div class="sum" style="margin:0"><h3 style="margin:0">Custos por mês</h3><button class="btn p mini" data-act="novocusto">+ Lançar custo</button></div>
     <p class="st" style="margin:4px 0 6px">Toque no mês para ver os custos dele.</p>
-    ${ult.length ? ult.map(([k, x]) => { const ab = ui.cexp ? !!ui.cexp[k] : k === m;
+    ${ult.length ? ult.map(([k, x]) => { const ab = ui.cexp ? !!ui.cexp[k] : k === h;
       return `<button class="slot livre" style="grid-template-columns:1fr auto;min-height:46px${ab ? ";border-color:var(--acc)" : ""}" data-cexp="${k}" aria-expanded="${ab}"><span>${ab ? "▾" : "▸"} <b>${nomeMes(k)}</b>${k === m ? " ◂" : ""}<div class="sv">${x.n} atend.${metaDe(k) ? ` · meta ${metaDe(k)}` : ""} · ${x.cm.length} custo${x.cm.length === 1 ? "" : "s"}</div></span><span style="text-align:right">${reais(x.bruto)} · <span style="color:var(--warn)">${reais(x.custo)}</span><br><b style="color:${x.liq < 0 ? "var(--warn)" : "var(--ok)"}">${reais(x.liq)}</b></span></button>
       ${ab ? `<div style="margin:2px 0 12px 10px;padding-left:10px;border-left:3px solid var(--line)">
         ${Object.keys(x.porTipo).length ? `<div class="chips" style="margin:6px 0">${Object.entries(x.porTipo).map(([t, v]) => `<span class="chip">${TIPOS_C[t] || t} ${reais(v)}</span>`).join("")}</div>` : ""}
@@ -2145,7 +2146,7 @@ document.addEventListener("click", async ev => {
   if (d.act === "meta") return abrirMeta(d.m || hoje().slice(0, 7));
   if (d.act === "retirada") return abrirRetirada();
   if (d.act === "rendimento") return abrirRetirada("rendimentos");
-  if (d.cexp) { const k = d.cexp, atual = ui.cexp ? !!ui.cexp[k] : k === (ui.cmes || hoje().slice(0, 7)); ui.cexp = { ...(ui.cexp || { [ui.cmes || hoje().slice(0, 7)]: true }), [k]: !atual }; if (!atual) ui.cmes = k; salvaUI(); return render(); }
+  if (d.cexp) { const h7 = hoje().slice(0, 7), k = d.cexp, atual = ui.cexp ? !!ui.cexp[k] : k === h7; ui.cexp = { ...(ui.cexp || { [h7]: true }), [k]: !atual }; if (!atual) ui.cmes = k; salvaUI(); return render(); }
   if (d.act === "cxinicial") return abrirCxInicial();
   if (d.act === "tgficha") { ui.cfAberto = !ui.cfAberto; salvaUI(); return render(); }
   if (d.act === "tgmat") { ui.cmAberto = !ui.cmAberto; salvaUI(); return render(); }
