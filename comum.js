@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.26";
+import { firebaseConfig } from "./firebase-config.js?v=5.27";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -16,6 +16,37 @@ const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação t
 /** Filtros da página da cliente, na ordem em que aparecem (as categorias + Pacotes). */
 export const FILTROS = [ALONG, GEL, TRAD, "Pacotes", ADIC];
 export const ORIENTACOES_PADRAO = `📌 *Orientações importantes*
+Para que seu atendimento seja tranquilo e a agenda funcione bem para todas:
+
+🔁 *Cancelamento e troca de horário*
+Se precisar cancelar, trocar o horário ou alterar o procedimento, pedimos que avise com pelo menos *48 horas de antecedência*. Esse prazo nos ajuda a reorganizar a agenda e, quando possível, oferecer o horário a outra cliente.
+
+💸 *Valor da reserva*
+Em caso de cancelamento com menos de 48 horas de antecedência ou não comparecimento, o valor pago para reservar o horário *não será devolvido*. Como nem sempre conseguimos preencher o horário em cima da hora, esse valor ajuda a cobrir parte do impacto da reserva.
+
+✍🏻 *Troca de procedimento*
+Alterações de procedimento também devem ser solicitadas com 48 horas de antecedência. Assim conseguimos avaliar o tempo necessário sem comprometer os atendimentos seguintes. Procedimentos que precisam de mais tempo dependem da disponibilidade da agenda.
+Se a alteração for para um procedimento mais rápido e de menor valor, o valor do procedimento originalmente agendado poderá ser mantido, desde que você concorde. Se não houver acordo e você não quiser realizar o procedimento agendado, o horário será cancelado e o valor da reserva não será devolvido.
+
+👤 *Sem acompanhantes*
+Para proporcionar um atendimento personalizado e confortável, pedimos que venha sem acompanhantes.
+
+⏱️ *Atrasos e saída antes do horário*
+Temos tolerância de até *10 minutos* de atraso. Se o atraso passar de 10 minutos:
+• o resultado do procedimento pode ser afetado, porque o tempo fica menor;
+• o horário pode ser cancelado, e o sinal *não será devolvido* (ele cobre a reserva do seu horário).
+Se você preferir fazer o procedimento mesmo com o tempo reduzido, fica ciente de que o resultado *pode não ser o esperado*.
+O mesmo vale se você precisar *sair antes do fim* do horário reservado.
+
+🚪 *Chegada*
+Pedimos que chegue no máximo *5 minutos antes* do horário marcado, para que possamos preparar o espaço e manter a organização dos atendimentos.
+
+💅🏻 *Esmaltação em gel*
+Nos procedimentos com esmaltação em gel — incluindo Alongamento Soft Gel e Banho de Gel — explicaremos durante o atendimento os cuidados que ajudam a prolongar o resultado.
+
+Agradecemos a compreensão e o carinho com o nosso trabalho. Estamos preparando tudo para receber você! 🥰💅🏻`;
+/** Texto da versão anterior (até a 5.92): se a Carol nunca mudou, passa a usar o novo. */
+const ORIENTACOES_V3 = `📌 *Orientações importantes*
 Para que seu atendimento seja tranquilo e a agenda funcione bem para todas:
 
 🔁 *Cancelamento e troca de horário*
@@ -158,7 +189,7 @@ export function normalizaCfg(c) {
   cfg.servicos = cfg.servicos.map(x => RENOMEADOS[x.nome] ? { ...x, nome: RENOMEADOS[x.nome] } : x);
   if (!Array.isArray(cfg.acrHoras)) cfg.acrHoras = [];
   if (!ENCAIXES[cfg.encaixe]) cfg.encaixe = "estrito";
-  if (!cfg.orientacoes || [ORIENTACOES_V1, ORIENTACOES_V2].some(t => String(cfg.orientacoes).trim() === t.trim())) cfg.orientacoes = ORIENTACOES_PADRAO;
+  if (!cfg.orientacoes || [ORIENTACOES_V1, ORIENTACOES_V2, ORIENTACOES_V3].some(t => String(cfg.orientacoes).trim() === t.trim())) cfg.orientacoes = ORIENTACOES_PADRAO;
   return cfg;
 }
 export const categorias = cfg => { const l = [...new Set(cfg.servicos.map(s => s.cat || "Outros"))]; return l.sort((a, b) => (FILTROS.indexOf(a) + 99) % 99 - (FILTROS.indexOf(b) + 99) % 99); };

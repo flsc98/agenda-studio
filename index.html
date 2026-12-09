@@ -51,7 +51,7 @@ if (location.search || location.hash) location.replace("agendar/" + location.sea
 <script type="module">
 /* WhatsApp do studio vem de Ajustes (config/studio.whatsapp); sem número, o botão não aparece. */
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { db, configurado, normalizaCfg, foneWa } from "./comum.js?v=5.26";
+import { db, configurado, normalizaCfg, foneWa } from "./comum.js?v=5.27";
 if (configurado) getDoc(doc(db, "config", "studio")).then(c => {
   const cfg = normalizaCfg(c.exists() ? c.data() : {}), b = document.getElementById("wa");
   if (cfg.whatsapp) { b.href = "https://api.whatsapp.com/send?phone=" + foneWa(cfg.whatsapp) + "&text=" + encodeURIComponent("Oi! Vim pelo site do studio."); b.hidden = false; }

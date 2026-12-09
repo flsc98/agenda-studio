@@ -50,12 +50,12 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto } from "../comum.js?v=5.26";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto } from "../comum.js?v=5.27";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
-let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
+let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, oriOk: false, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
 // "agendar de novo" vindo da área da cliente: index.html?servs=Mão|Pé
 const qsv = new URLSearchParams(location.search).get("servs");
 if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(Boolean))].slice(0, 12); ls.set("sacolinha", ui.servs); }
@@ -324,6 +324,10 @@ function vHorario() {
   const falta = ps.filter(q => !q.hora).length;
   return h + `${sep && ps.length > 1 && falta ? `<p class="st" style="text-align:center">Falta escolher ${falta === 1 ? "1 horário" : falta + " horários"}.</p>` : ""}<div class="row"><button class="btn w" data-act="ir1">Voltar</button><button class="btn p w" data-act="ir3" ${falta ? "disabled" : ""}>Continuar</button></div>`;
 }
+/** Orientações antes de confirmar: a cliente precisa marcar "Li e concordo". */
+const vOriAceite = () => cfg.orientacoes ? `<div class="box" id="oribox" style="margin-top:14px"><h3>Orientações do studio</h3><p class="st" style="margin-top:0">Leia antes de confirmar (role a caixa para ver tudo).</p>
+  <div class="ori" style="max-height:280px;overflow:auto;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">${negrito(cfg.orientacoes)}</div>
+  <label class="chk enc" style="margin-top:10px"><input type="checkbox" id="oriok" ${ui.oriOk ? "checked" : ""}><span><b>Li e concordo com as orientações.</b></span></label></div>` : "";
 function vConfirmar() {
   const ps = partes(), multi = ps.length > 1, p = ui.pac ? pacotes[ui.pac] : null;
   if (p && !ui.nome) { ui.nome = p.nome; ui.fone = p.fone; }
@@ -339,6 +343,7 @@ function vConfirmar() {
   <form id="f"><label for="nome">Seu nome</label><input id="nome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">
   <label for="fone">Seu WhatsApp</label><input id="fone" required inputmode="tel" autocomplete="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}">
   ${p ? "" : vFicha()}
+  ${vOriAceite()}
   <p class="note">${p ? "Este agendamento usa o saldo do seu pacote, sem sinal. O studio confirma em seguida." :
     `Ao confirmar, ${multi ? "os horários ficam guardados" : "o horário fica guardado"} por <b>${prazoMin(cfg)} minutos</b> para você pagar o sinal de <b>${reais(cfg.sinal * ps.length)}</b> por Pix${multi ? ` (${reais(cfg.sinal)} por horário, descontado do total de cada um)` : " (descontado do total)"}. Se você repetir um procedimento dentro do prazo de retorno, o valor de retorno é aplicado na confirmação.`}</p>
   ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
@@ -458,6 +463,8 @@ async function comprarPacote(ev) {
 async function reservar() {
   ui.nome = document.getElementById("nome").value.trim(); ui.fone = fmtFone(document.getElementById("fone").value.trim());
   if (soDigitos(ui.fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
+  ui.oriOk = !!document.getElementById("oriok")?.checked;
+  if (cfg.orientacoes && !ui.oriOk) { ui.erro = "Para enviar o pedido, leia as orientações e marque \"Li e concordo\"."; render(); return document.getElementById("oribox")?.scrollIntoView({ block: "start" }); }
   if (!ui.pac) { lerFicha(); const ef = erroFicha(); if (ef) { ui.erro = ef; render(); return document.getElementById("ficha")?.scrollIntoView({ block: "start" }); } }
   ui.erro = ""; ui.enviando = true; render();
   // relê a agenda dos dias escolhidos: outra cliente pode ter marcado enquanto esta escolhia (e o encaixe muda)
@@ -489,7 +496,7 @@ async function reservar() {
     }
     const l = itens.map(({ p, r, v, rref, dados }) => ({ rid: rref.id, dia: p.dia, hora: p.hora, dur: r.max, servs: dados.servs, serv: exibTexto(cfg, dados.servs, dados.adics), total: v.total })); // serv aqui é só para mostrar (no aparelho)
     feita = { ...l[0], ...(n > 1 ? { partes: l, grupo } : {}), fotoD: !pac && tipoMarcado("d"), nome: ui.nome, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
-    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.servs = []; ui.adics = {}; ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
+    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.oriOk = false; ui.servs = []; ui.adics = {}; ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
     ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);
   } catch (e) {
     console.error(e);
@@ -551,6 +558,7 @@ document.addEventListener("click", async ev => {
   }
 });
 app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) lerFicha(ev.target);
+  if (ev.target.id === "oriok") ui.oriOk = ev.target.checked;
   if ((ev.target.id === "fone" || ev.target.id === "pfone") && ev.target.value) ev.target.value = fmtFone(ev.target.value); }); // WhatsApp no formato (47) 92001-4431
 app.addEventListener("input", ev => { if (ev.target.id === "fobs") lerFicha(); });
 app.addEventListener("submit", ev => { ev.preventDefault(); if (ev.target.id === "fp") comprarPacote(); else reservar(); });
