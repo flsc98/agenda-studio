@@ -763,7 +763,7 @@ function render() {
   app.innerHTML = `<div class="wrap"><h1 class="sr">${esc(cfg.nome)}</h1>${LOGO}<div class="st">Agenda · ${esc(user.email)}</div>
   ${erro ? `<p class="err">${esc(erro)}</p>` : ""}${aviso ? `<p class="note" style="font-weight:600;color:var(--ok)">${esc(aviso)}</p>` : ""}
   <div class="tabs" role="tablist">${[["agenda", "📅", "Agenda"], ["pedidos", "🔔", "Pedidos" + (np ? `<span class="badge">${np}</span>` : "")], ["clientes", "👩", "Clientes"], ["caixa", "💰", "Faturamento"], ["custos", "🧾", "Custos"], ["estat", "📊", "Estatísticas"], ["enviar", "📤", "Enviar"], ["ajustes", "⚙️", "Ajustes"]].map(([id, ic, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.tab === id}"><span class="ti" aria-hidden="true">${ic}</span><span>${l}</span></button>`).join("")}</div>
-  ${ui.tab === "agenda" ? vCronoBarra() : ""}${ui.tab === "agenda" || ui.tab === "pedidos" ? vAvisos() : ""}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, custos: vCustos, estat: vEstat, enviar: vEnviar, ajustes: () => `<div id="ajustes">${vAjustes()}</div>` }[ui.tab]()}</div>
+  ${ui.tab === "agenda" ? vCronoBarra() : ""}${ui.tab === "pedidos" ? vAvisos() : ""}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, custos: vCustos, estat: vEstat, enviar: vEnviar, ajustes: () => `<div id="ajustes">${vAjustes()}</div>` }[ui.tab]()}</div>
   <div class="veil" id="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
   <datalist id="dlc">${listaClientes().map(c => `<option value="${esc(c.nome)}"></option>`).join("")}</datalist>`;
   if (ui.tab === "ajustes") dobrarAjustes();
