@@ -55,7 +55,7 @@ let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{c�
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
-delete ui.cexp; delete ui.cOutros; delete ui.fatDia; delete ui.custAberto;
+delete ui.cexp; delete ui.cOutros; delete ui.fatDia; delete ui.custAberto; ui.comPac = true; // pacotes sempre nos cálculos (6.06)
 if (ui.tab === "hist" || ui.tab === "custos") ui.tab = "caixa"; // Histórico saiu na 5.99; a tela de custos (6.00) é aberta pelo Faturamento — ao abrir o app volta ao Faturamento
 // Custos por mês: ao abrir o app, só o mês atual vem aberto
 if (ui.sel < hoje()) ui.sel = hoje();
@@ -1630,9 +1630,8 @@ const minTrab = r => r.crono?.fim && cronoMs(r.crono) > 0 ? minDe(cronoMs(r.cron
 /** Procedimentos de um atendimento (principais + outros procedimentos; adicionais não contam). */
 const nProcs = r => (r.servs || []).filter(n => !cfg.servicos.find(s => s.nome === n)?.adicional).length + extrasDe(r).length;
 const horasTxt = m => m ? tempo(Math.round(m)) : "0h";
-/* Venda de pacotes nos cálculos: caixinha "Incluir venda de pacotes" (ui.comPac, salva no aparelho). */
+/* Venda de pacotes: entra sempre nos cálculos (6.06; a caixinha "Incluir venda de pacotes" da 5.97 saiu — ui.comPac fica sempre true). */
 const vendasPac = (de, ate) => pacs.filter(p => p.ativadoEm && dataDe(p.ativadoEm) >= de && dataDe(p.ativadoEm) <= ate);
-const chkPac = (n, v) => `<button type="button" class="btn mini w" data-act="compac" aria-pressed="${!!ui.comPac}" style="margin:0 0 10px">${ui.comPac ? "☑" : "☐"} Incluir venda de pacotes${n ? ` (${n} · ${reais(v)})` : " (nenhuma no período)"}</button>`;
 /* Possíveis duplicados (lista do Realizado no Faturamento) */
 const semAcento = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** Possíveis duplicados: mesmo dia e mesma cliente (mesmo cadastro ou mesmo primeiro nome), confirmados ou faltas. */
@@ -1650,7 +1649,6 @@ function vFatDia() {
   const kp = (t, v) => `<div style="flex:1 1 120px"><div class="st">${t}</div><div style="font-size:22px;font-weight:700;color:var(--plum);white-space:nowrap">${v}</div></div>`;
   return `<div class="box"><h3>📆 Faturamento do dia</h3>
   <div class="row" style="margin:0 0 10px;align-items:center"><button class="btn mini" data-fatdia="${somaDias(d, -1)}" aria-label="Dia anterior">‹</button><input id="fatdia" type="date" value="${d}" style="flex:1"><button class="btn mini" data-fatdia="${somaDias(d, 1)}" aria-label="Próximo dia">›</button>${d !== hoje() ? `<button class="btn mini" data-fatdia="${hoje()}">Hoje</button>` : ""}</div>
-  ${chkPac(pvD.length, vpD)}
   <p class="st" style="margin:0 0 8px"><b>${DL[parse(d).getDay()]}, ${dm(d)}</b>${d > hoje() ? " · agendado" : d === hoje() ? " · realizado + agendado de hoje" : ""}</p>
   <div style="display:flex;flex-wrap:wrap;gap:12px">${kp(ui.comPac && vpD ? "Valor total (com pacotes)" : "Valor total", reais(tot))}${kp("Atendimentos", l.length)}${kp("Procedimentos", np)}${kp("Horas trabalhadas", horasTxt(min))}${kp("Valor por hora", min ? reais(tot / (min / 60)) : "—")}</div>
   ${l.length ? `<p class="st" style="margin:8px 0 0">Horas: ${cron ? `${cron} pelo cronômetro${cron < l.length ? `, ${l.length - cron} pelo tempo reservado` : ""}` : "pelo tempo reservado (sem cronômetro finalizado)"}. ${ui.comPac ? (vpD ? `Inclui ${reais(vpD)} em venda de pacotes.` : "Sem venda de pacotes neste dia.") : "Valor total sem venda de pacotes."}</p>` : `<p class="st" style="margin:8px 0 0">Nenhum atendimento neste dia.</p>`}</div>`;
@@ -1679,6 +1677,17 @@ function vAgendado(futuros, previsto) {
   <p class="st" style="margin:4px 0 8px">Atendimentos confirmados dos próximos dias do mês. Toque para abrir e alterar.</p>
   ${l.length ? l.map(r => `<button class="slot livre" data-res="${r.id}" style="grid-template-columns:76px 1fr auto;min-height:52px"><span class="h" style="font-size:15px">${dma(r.dia)}<br><small>${r.hora || ""}</small></span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(servLbl(r))}${r.pacote ? " · pacote" : ""}</div></span><b style="white-space:nowrap">${reais(totalDe(r))}</b></button>`).join("") : `<p class="st">Nenhum.</p>`}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;margin-top:10px"><span><b>Total ainda agendado</b></span><b>${reais(previsto)}</b></div></div>`;
+}
+/** Clientes com valor em aberto (a pagar / parcial), de todos os meses, do maior para o menor (6.06). */
+const clientesQueDevem = () => { const g = {}; reservas.forEach(r => { const v = deveDe(r); if (v > 0) { const o = g[r.cid] = g[r.cid] || { cid: r.cid, nome: clientes[r.cid]?.nome || r.nome, l: [], tot: 0 }; o.l.push(r); o.tot = r2(o.tot + v); } });
+  return Object.values(g).map(o => ({ ...o, l: o.l.sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)) })).sort((a, b) => b.tot - a.tot); };
+function vAReceber() {
+  const l = clientesQueDevem(), t = r2(l.reduce((x, c) => x + c.tot, 0));
+  return `<div class="box" id="receberbox"><div class="sum" style="margin:0"><h3 style="margin:0">💸 A receber das clientes</h3><button class="btn mini" data-act="tgreceber">Fechar</button></div>
+  <p class="st" style="margin:4px 0 8px">Valores em aberto de hoje, de todos os meses (não muda com o mês). Toque no nome para abrir a ficha (Pago, Cobrar, Lembrar no WhatsApp) ou no atendimento para cobrar.</p>
+  ${l.length ? l.map(o => `<button class="slot livre" data-vercli="${esc(o.cid)}" style="grid-template-columns:1fr auto;min-height:48px;margin-top:10px"><span><div class="who">${esc(o.nome)}</div><div class="sv">${o.l.length} atendimento${o.l.length === 1 ? "" : "s"} em aberto</div></span><b style="color:var(--warn);white-space:nowrap">${reais(o.tot)}</b></button>
+    <div style="margin:2px 0 4px 10px;padding-left:10px;border-left:3px solid var(--line)">${o.l.map(r => `<button type="button" class="svc" data-cobrar="${r.id}" style="width:100%;background:none;border:0;padding:4px 0;font:inherit;color:inherit;text-align:left;cursor:pointer"><span class="st">${dma(r.dia)} · ${esc(servLbl(r))}${recebParc(r) ? ` · já pagou ${reais(recebParc(r))}` : ""}</span><span class="st" style="white-space:nowrap">${reais(deveDe(r))} ›</span></button>`).join("")}</div>`).join("")
+    + `<div class="svc" style="border-top:1px solid var(--line);padding-top:8px;margin-top:10px"><span><b>Total a receber</b></span><b style="color:var(--warn)">${reais(t)}</b></div>` : `<p class="st">Nenhuma cliente devendo agora. ✓</p>`}</div>`;
 }
 /** Clientes com saldo positivo no studio (hoje), do maior para o menor. */
 const clientesComSaldo = () => listaClientes().map(c => ({ c, sd: saldoCli(c.id) })).filter(x => x.sd > 0).sort((a, b) => b.sd - a.sd);
@@ -1724,11 +1733,12 @@ function vCaixa() {
   ${vMetaKpi(m, feitos.length)}${(() => { const R = resultadoMes(m); return kpiBtn("🧾 Custos do mês", reais(R.custo), `${R.cm.length} lançamento${R.cm.length === 1 ? "" : "s"} · ▸ ver custos`, "vercustos", false)
     + `<div class="box" style="margin:0;background:color-mix(in srgb, var(--ok) 14%, var(--bg));border-color:color-mix(in srgb, var(--ok) 45%, var(--bg))"><div class="st">💚 Líquido</div><div style="font-size:clamp(22px,6vw,30px);font-weight:700;color:${R.liq < 0 ? "var(--warn)" : "var(--ok)"};white-space:nowrap">${reais(R.liq)}</div><div class="st">bruto − custos</div></div>`; })()}
   ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? (soma(conf) + (ui.comPac ? vendPac : 0)) / conf.length : 0), ui.comPac ? "por atendimento, com pacotes" : "por atendimento, sem pacotes")}
+  ${(() => { const l = clientesQueDevem(), t = r2(l.reduce((x, c) => x + c.tot, 0)); return kpiBtn("💸 A receber das clientes", `<span style="color:${t > 0 ? "var(--warn)" : "inherit"}">${reais(t)}</span>`, `${l.length} cliente${l.length === 1 ? "" : "s"} · ${ui.receberAberto ? "▴ fechar lista" : "▸ ver quem deve"}`, "tgreceber", ui.receberAberto); })()}
   ${(() => { const l = clientesComSaldo(), t = r2(l.reduce((x, c) => x + c.sd, 0)); return kpiBtn("💚 Saldo das clientes", `<span style="color:var(--ok)">${reais(t)}</span>`, `${l.length} cliente${l.length === 1 ? "" : "s"} · ${ui.saldoCliAberto ? "▴ fechar lista" : "▸ ver de onde vem"}`, "tgsaldocli", ui.saldoCliAberto); })()}</div>
   ${ui.realAberto ? vRealizado(m, { feitos, pv, faltas, doMes, realizado }) : ""}
   ${ui.agAberto ? vAgendado(futuros, previsto) : ""}
+  ${ui.receberAberto ? vAReceber() : ""}
   ${ui.saldoCliAberto ? vSaldosClientes() : ""}
-  ${chkPac(pv.length, vendPac)}
   ${vFatDia()}
   ${vDivisao(m)}
   <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
@@ -1814,7 +1824,6 @@ function vEstat() {
   <div class="g2"><div><label for="estde">De</label><input id="estde" type="date" max="${h}" value="${cal ? ini : ""}"></div><div><label for="estate">Até (opcional)</label><input id="estate" type="date" min="${cal ? ini : ""}" max="${h}" value="${cal && fim !== ini ? fim : ""}"></div></div>
   ${cal ? `<div class="row" style="margin-top:6px"><button type="button" class="btn w" data-act="estlimpa">Limpar datas</button></div>` : ""}</div>
   <p class="st" style="margin:-4px 0 12px"><b>${titPer}</b></p>
-  ${chkPac(pvE.length, vpE)}
   <div class="g2" style="margin-bottom:14px">${kpi("Atendimentos feitos", feitos.length, `${cids.length} cliente${cids.length === 1 ? "" : "s"} atendida${cids.length === 1 ? "" : "s"}`)}${kpi(ui.comPac ? "Faturamento (atendimentos + pacotes)" : "Faturamento dos atendimentos", reais(fat), ui.comPac ? `${reais(fatAt)} + ${reais(vpE)} em pacotes` : "sem a venda de pacotes")}
   ${kpi("Ticket médio", reais(feitos.length ? fat / feitos.length : 0), "por atendimento")}${kpi("Clientes novas", novas, "primeiro atendimento no período")}
   ${(() => { const mt = feitos.reduce((t, r) => t + minTrab(r), 0), nc = feitos.filter(r => r.crono?.fim).length; return kpi("Valor por hora trabalhada", mt ? reais(fat / (mt / 60)) : "—", `${horasTxt(mt)} trabalhadas${feitos.length ? ` · ${nc === feitos.length ? "pelo cronômetro" : nc ? `${nc} de ${feitos.length} pelo cronômetro, resto pelo tempo reservado` : "pelo tempo reservado"}` : ""}`) + kpi("Procedimentos feitos", feitos.reduce((t, r) => t + nProcs(r), 0), "sem contar adicionais"); })()}
@@ -2446,11 +2455,11 @@ document.addEventListener("click", async ev => {
   if (a === "prtab") { const f = document.getElementById("prf"), x = reservas.find(y => y.id === f?.dataset.id); if (!x) return;
     const { servs, adics } = lerServsAdmin(f), tab = {}; valores({ ...x, servs, adics, valorFixo: null, valorItens: null }).pr.itens.forEach(i => tab[i.nome] = +i.preco || 0);
     document.querySelectorAll("#pritw [data-vi]").forEach(el => { if (tab[el.dataset.vi] != null) el.value = tab[el.dataset.vi].toFixed(2); }); return prTotal(); }
+  if (a === "tgreceber") { ui.receberAberto = !ui.receberAberto; render(); if (ui.receberAberto) document.getElementById("receberbox")?.scrollIntoView({ block: "start" }); return; }
   if (a === "tgsaldocli") { ui.saldoCliAberto = !ui.saldoCliAberto; render(); if (ui.saldoCliAberto) document.getElementById("saldobox")?.scrollIntoView({ block: "start" }); return; }
   if (a === "tgagend") { ui.agAberto = !ui.agAberto; render(); if (ui.agAberto) document.getElementById("agbox")?.scrollIntoView({ block: "start" }); return; }
   if (a === "tgreal") { ui.realAberto = !ui.realAberto; render(); if (ui.realAberto) document.getElementById("realbox")?.scrollIntoView({ block: "start" }); return; }
   if (a === "vercustos") { ui.tab = "custos"; ui.cexp = undefined; ui.cOutros = false; aviso = ""; erro = ""; salvaUI(); render(); scrollTo(0, 0); return; }
-  if (a === "compac") { ui.comPac = !ui.comPac; salvaUI(); return render(); }
   if (a === "cexpatual") { if (ui.cOutros) { ui.cOutros = false; ui.cexp = undefined; } else ui.cOutros = true; return render(); }
   if (a === "voltarcli") { ui.cli = null; salvaUI(); render(); }
   if (a === "novacli") abrirSheet(`<h3>Nova cliente</h3><form id="ncf"><label for="nn">Nome</label><input id="nn" required><label for="nf">WhatsApp</label><input id="nf" inputmode="tel" placeholder="(11) 91234-5678">
