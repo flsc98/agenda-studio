@@ -1691,14 +1691,14 @@ function dobrarAjustes() {
 }
 
 /* ---------- estatísticas ---------- */
-const PER_EST = [["30", "30 dias"], ["90", "3 meses"], ["365", "12 meses"], ["tudo", "Tudo"]];
+const PER_EST = [["1", "Hoje"], ["30", "30 dias"], ["90", "3 meses"], ["365", "12 meses"], ["tudo", "Tudo"]];
 const barraEst = (rot, n, max, dir) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${rot}</span><b>${dir}</b></div><div class="barra"><div style="width:${(max ? n / max * 100 : 0).toFixed(1)}%"></div></div></div>`;
 const horaMin = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? pad(m % 60) : ""}`;
 function vEstat() {
   const h = hoje(), cal = !!(ui.estDe && ui.estDe <= h), per = cal ? "" : ui.estPer || "90";
   const ini = cal ? ui.estDe : per === "tudo" ? "0000-00-00" : somaDias(h, -(+per) + 1);
   const fim = cal ? (ui.estAte && ui.estAte >= ini ? (ui.estAte > h ? h : ui.estAte) : ini) : h;
-  const titPer = cal ? (fim === ini ? `${DL[parse(ini).getDay()]}, ${dma(ini)}` : `De ${dma(ini)} a ${dma(fim)}`) : per === "tudo" ? "Desde o início" : `De ${dma(ini)} a ${dma(fim)} (hoje)`;
+  const titPer = cal ? (fim === ini ? `${DL[parse(ini).getDay()]}, ${dma(ini)}` : `De ${dma(ini)} a ${dma(fim)}`) : per === "tudo" ? "Desde o início" : per === "1" ? `Hoje, ${DL[parse(h).getDay()]}, ${dma(h)}` : `De ${dma(ini)} a ${dma(fim)} (hoje)`;
   const noPer = reservas.filter(r => r.dia >= ini && r.dia <= fim), feitos = noPer.filter(r => r.status === "confirmado");
   const faltas = noPer.filter(r => r.status === "faltou").length, canc = noPer.filter(r => r.status === "cancelado").length;
   const pvE = vendasPac(ini, fim), vpE = pvE.reduce((t, p) => t + (+p.valor || 0), 0), fatAt = feitos.reduce((t, r) => t + totalDe(r), 0), fat = fatAt + (ui.comPac ? vpE : 0), cids = [...new Set(feitos.map(r => r.cid))];
