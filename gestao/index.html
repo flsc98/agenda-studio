@@ -233,8 +233,10 @@ function montarArea(cid) {
   const pacotes = pacsDe(cid).filter(p => p.status === "ativo" || p.status === "aguardando").map(p => p.cod).sort();
   // valores em aberto (a pagar / pagamento parcial): a cliente vê na área dela e pode pagar com Pix
   const dividas = dividasDe(cid).map(r => ({ dia: r.dia, serv: [...new Set(r.servs || [])].join(" + "), deve: deveDe(r), pago: recebParc(r) }));
-  if (!ats.length && !pacotes.length && !dividas.length && !clientes[cid]?.area) return null;
-  return { cid, nome: c.nome || "", fone: c.fone || "", desde: statsDe(cid).desde || "", ats, retornos, pacotes, dividas };
+  // saldo da cliente no studio (6.04): valor e últimos lançamentos
+  const sd = saldoCli(cid), movs = creditosDe(cid).slice().sort((a, b) => (b.em || 0) - (a.em || 0)).slice(0, 10).map(x => ({ dia: x.em ? chave(new Date(x.em)) : "", motivo: String(x.motivo || ""), valor: r2(x.valor) }));
+  if (!ats.length && !pacotes.length && !dividas.length && !movs.length && !clientes[cid]?.area) return null;
+  return { cid, nome: c.nome || "", fone: c.fone || "", desde: statsDe(cid).desde || "", ats, retornos, pacotes, dividas, ...(movs.length ? { saldo: sd, movs } : {}) };
 }
 async function sincronizarAreas() {
   if (semAreas || syncando || !user || !["reservas", "pacotes", "clientes", "areas", "contas", "agend"].every(k => carregado[k])) return;
@@ -586,7 +588,7 @@ function cronoAcao(id, act) {
 
 /* ================= cobrança no fim do atendimento ================= */
 // reservas/{id}.pgto = { forma: pix|dinheiro|cartao, valor (o que a cliente pagou), liquido (o que fica para o studio), nome, parcelas, taxa, em (ms) }
-const pgTxt = p => p.forma === "pix" ? `Pix ${reais(p.valor)}` : p.forma === "dinheiro" ? `Dinheiro ${reais(p.valor)}`
+const pgTxt = p => p.forma === "pix" ? `Pix ${reais(p.valor)}` : p.forma === "dinheiro" ? `Dinheiro ${reais(p.valor)}` : p.forma === "saldo" ? `Saldo da cliente ${reais(p.valor)}`
   : `${p.nome || "Cartão"} ${reais(p.valor)}${p.parcelas > 1 ? ` (${p.parcelas}x)` : ""}${p.taxa ? ` · taxa ${String(p.taxa).replace(".", ",")}% repassada` : ""}`;
 /* a pagar / pagamento parcial: reservas/{id}.aPagar = true (ficou devendo) e .parciais = [{ valor, forma, em }] (o que já pagou).
  * Quando paga o resto, vira pgto normal (valor = o resto) e as parciais ficam guardadas. */
@@ -595,7 +597,58 @@ const recebParc = r => Math.round(parciaisDe(r).reduce((t, p) => t + (+p.valor |
 const restaDe = r => Math.max(0, Math.round((valores(r).falta - recebParc(r)) * 100) / 100);
 const deveDe = r => r.status === "confirmado" && !r.pgto && (r.aPagar || parciaisDe(r).length) ? restaDe(r) : 0;
 const dividasDe = cid => histDe(cid).filter(r => deveDe(r) > 0).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora));
-const FORMAS = { pix: "Pix", dinheiro: "Dinheiro", cartao: "Cartão" };
+const FORMAS = { pix: "Pix", dinheiro: "Dinheiro", cartao: "Cartão", saldo: "Saldo da cliente" };
+/* ---------- saldo da cliente no studio (6.03) ----------
+ * clientes/{cid}.creditos = [{ valor (+ entrou / − saiu), em (ms), motivo, forma?, rid? (atendimento), pg? (em do pagamento feito com o saldo) }].
+ * Não entra no Faturamento: o atendimento já conta pelo valor dele; o saldo é só dinheiro da cliente guardado no studio. */
+const creditosDe = cid => Array.isArray(clientes[cid]?.creditos) ? clientes[cid].creditos : [];
+const saldoCli = cid => r2(creditosDe(cid).reduce((t, x) => t + (+x.valor || 0), 0));
+function gravarCreditos(cid, l, b) {
+  const c = listaClientes().find(x => x.id === cid) || {}, dados = { ...clienteDoc(cid, c.nome || "", c.fone || ""), creditos: l };
+  return b ? b.set(doc(db, "clientes", cid), dados, { merge: true }) : setDoc(doc(db, "clientes", cid), dados, { merge: true });
+}
+function vSaldoCli(cid) {
+  const l = creditosDe(cid), sd = saldoCli(cid);
+  if (!l.length) return `<div class="row" style="margin-top:10px"><button class="btn mini w" data-saldo="${esc(cid)}" data-s="+">💚 Adicionar saldo (pagou a mais ou adiantado)</button></div>`;
+  const ult = l.map((x, i) => ({ ...x, i })).sort((a, b) => (b.em || 0) - (a.em || 0)), ver = ui.saldoTudo === cid ? ult : ult.slice(0, 5);
+  return `<div class="box" style="background:var(--okbg);border-color:transparent;margin-top:10px"><div class="svc" style="margin:0"><b>💚 Saldo no studio</b><b style="font-size:20px;color:${sd < 0 ? "var(--warn)" : "var(--ok)"}">${reais(sd)}</b></div>
+    <p class="st" style="margin:2px 0 6px">Valor da cliente guardado para os próximos atendimentos. Use no botão Cobrar.</p>
+    ${ver.map(x => `<div class="svc" style="align-items:center;gap:8px"><span>${x.em ? dm(chave(new Date(x.em))) : ""} · ${esc(x.motivo || (+x.valor >= 0 ? "Entrada" : "Saída"))}${x.forma ? ` <span class="st">· ${esc(FORMAS[x.forma] || x.forma)}</span>` : ""}${x.pg ? "" : ` <button type="button" class="btn mini" data-apagsaldo="${esc(cid)}" data-i="${x.i}">excluir</button>`}</span><b style="white-space:nowrap">${+x.valor >= 0 ? "+ " : "− "}${reais(Math.abs(+x.valor || 0))}</b></div>`).join("")}
+    ${ult.length > 5 ? `<div class="row"><button class="btn mini w" data-saldotudo="${esc(cid)}">${ui.saldoTudo === cid ? "▴ Mostrar menos" : `▸ Ver tudo (${ult.length})`}</button></div>` : ""}
+    <div class="row"><button class="btn mini ok w" data-saldo="${esc(cid)}" data-s="+">+ Adicionar saldo</button>${sd > 0 ? `<button class="btn mini w" data-saldo="${esc(cid)}" data-s="-">− Devolver / tirar saldo</button>` : ""}</div></div>`;
+}
+/** Formulário de saldo: s "+" entrada (pagou a mais, adiantado) ou "-" saída (devolveu, ajuste). rid: veio do Cobrar de um atendimento. */
+function abrirSaldo(cid, s, rid) {
+  const c = listaClientes().find(x => x.id === cid); if (!c) return;
+  const sd = saldoCli(cid), mais = s !== "-", r = rid ? reservas.find(x => x.id === rid) : null;
+  abrirSheet(`<h3>${mais ? "💚 Adicionar saldo" : "− Devolver / tirar saldo"}</h3><p class="st">${esc(c.nome)} · saldo atual ${reais(sd)}${r ? ` · atendimento de ${dm(r.dia)}` : ""}</p>
+  <form id="salf" data-cid="${esc(cid)}" data-s="${mais ? "+" : "-"}" data-rid="${rid || ""}" novalidate>
+  <label for="slv">Valor (R$)</label><input id="slv" type="number" min="0.01" ${mais ? "" : `max="${sd}"`} step="0.01" inputmode="decimal" placeholder="ex.: 20,00">
+  <label for="slf">${mais ? "Como ela pagou" : "Como saiu"}</label><select id="slf">${mais ? `<option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option><option value="">Outro (sem dinheiro: cortesia, compensação…)</option>`
+    : `<option value="pix">Devolvi no Pix</option><option value="dinheiro">Devolvi em dinheiro</option><option value="">Ajuste (lançado errado, perdeu o saldo…)</option>`}</select>
+  <label for="slm">Motivo <span class="st">(opcional)</span></label><input id="slm" maxlength="120" placeholder="${mais ? (r ? "ex.: pagou a mais" : "ex.: pagou adiantado, troco que ficou") : "ex.: devolvido à cliente"}">
+  <p class="err" id="slerr"></p>
+  <div class="row"><button class="btn p w">${mais ? "Adicionar ao saldo" : "Tirar do saldo"}</button><button type="button" class="btn w" ${rid ? `data-cobrar="${rid}"` : `data-act="close"`}>${rid ? "Voltar" : "Cancelar"}</button></div>
+  <p class="note">O saldo não entra no Faturamento: o atendimento já conta pelo valor dele quando é feito.</p></form>`);
+}
+function salvarSaldo(f) {
+  const cid = f.dataset.cid, mais = f.dataset.s !== "-", rid = f.dataset.rid, v = numBR(val("slv")), e = document.getElementById("slerr"), sd = saldoCli(cid), r = rid ? reservas.find(x => x.id === rid) : null;
+  if (!(v > 0)) return e.textContent = "Digite o valor.";
+  if (!mais && v > sd + 0.001) return e.textContent = `O saldo dela é ${reais(sd)}.`;
+  const fo = val("slf"), motivo = val("slm").slice(0, 120) || (mais ? (r ? `Pagou a mais no atendimento de ${dm(r.dia)}` : "Saldo adicionado") : (fo ? "Devolvido à cliente" : "Ajuste"));
+  const nova = { valor: mais ? r2(v) : -r2(v), em: Date.now(), motivo, ...(fo ? { forma: fo } : {}), ...(rid ? { rid } : {}) };
+  return agir(() => gravarCreditos(cid, [...creditosDe(cid), nova]), mais ? `Saldo adicionado: ${reais(v)}. Saldo agora: ${reais(sd + v)}.` : `Tirado do saldo: ${reais(v)}. Saldo agora: ${reais(sd - v)}.`)
+    .then(() => { if (!erro && r) abrirCobrar(reservas.find(x => x.id === rid)); });
+}
+/** Usa o saldo da cliente para pagar este atendimento (tudo ou parte). */
+function usarSaldo(r) {
+  const sd = saldoCli(r.cid), resta = restaDe(r), u = r2(Math.min(sd, resta)); if (!(u > 0)) return;
+  const em = Date.now(), cr = { valor: -u, em, motivo: `Usado no atendimento de ${dm(r.dia)}`, rid: r.id, pg: em };
+  const upd = u >= resta - 0.001 ? { pgto: { forma: "saldo", valor: resta, liquido: resta, em, ...(hoje() < r.dia ? { antecipado: true } : {}), ...(parciaisDe(r).length ? { resto: true } : {}) }, aPagar: deleteField() }
+    : { parciais: [...parciaisDe(r), { valor: u, forma: "saldo", em }] };
+  return agir(async () => { const b = writeBatch(db); b.update(doc(db, "reservas", r.id), upd); gravarCreditos(r.cid, [...creditosDe(r.cid), cr], b); await b.commit(); },
+    u >= resta - 0.001 ? `Pago com o saldo: ${reais(u)}.` : `Usado ${reais(u)} do saldo · falta receber ${reais(resta - u)}.`).then(() => { if (!erro) abrirCobrar(reservas.find(x => x.id === r.id)); });
+}
 function textoDivida(c, dv) {
   const tot = dv.reduce((t, r) => t + deveDe(r), 0), pn = String(c.nome || "").split(" ")[0];
   return `Oi, ${pn}! Tudo bem? 😊\nPassando para lembrar do valor em aberto aqui no ${cfg.nome}:\n${dv.map(r => `• ${dm(r.dia)} · ${servLbl(r)}: ${reais(deveDe(r))}`).join("\n")}${dv.length > 1 ? `\nTotal: ${reais(tot)}` : ""}`
@@ -648,11 +701,15 @@ function abrirCobrar(r) {
   if (antes.length) h += `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>⚠️ ${esc(String(r.nome).split(" ")[0])} também deve ${reais(totAntes)} de antes</b>
     ${antes.map(x => `<div class="svc" style="align-items:center;gap:8px"><span>${dm(x.dia)} · ${esc(servLbl(x))}</span><b>${reais(deveDe(x))}</b></div>`).join("")}
     ${!p && falta > 0 ? `<label class="chk" style="margin-top:8px"><input type="checkbox" data-cobsoma="${rid}" ${soma ? "checked" : ""}> <span><b>Somar ao valor deste atendimento</b> (cobrar ${reais(falta + totAntes)} de uma vez)</span></label>` : `<div class="row">${antes.map(x => `<button class="btn mini w" data-cobrar="${x.id}">Cobrar ${dm(x.dia)}</button>`).join("")}</div>`}</div>`;
+  const sdc = saldoCli(r.cid);
+  if (!p && falta > 0 && sdc > 0) h += `<div class="box" style="background:var(--okbg);border-color:transparent"><b>💚 ${esc(String(r.nome).split(" ")[0])} tem ${reais(sdc)} de saldo no studio</b>
+    <div class="row"><button class="btn ok w" data-usasaldo="${rid}">${sdc >= falta - 0.001 ? `Pagar este atendimento com o saldo (${reais(falta)})` : `Usar o saldo (${reais(sdc)}) e cobrar o resto (${reais(falta - sdc)})`}</button></div></div>`;
   if (soma) h += `<div class="box" style="border:2px solid var(--acc)"><div class="svc"><span>Este atendimento</span><b>${reais(falta)}</b></div><div class="svc"><span>Valor em aberto de antes</span><b>${reais(totAntes)}</b></div>
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;align-items:center"><span><b>Cobrar agora</b></span><span class="areceber">${reais(cobrar)}</span></div></div>`;
   if (p) return abrirSheet(h + `<div class="box pagobox"><b>✓ Pago</b> · ${esc(pgTxt(p))}<br><span class="st">Registrado em ${dm(chave(new Date(p.em)))} às ${hhmm(p.em)}</span>${juntoHtml(p)}</div>
     ${vDevolucoes(r)}
-    <div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>
+    <div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button><button class="btn w" data-saldo="${esc(r.cid)}" data-s="+" data-rid="${rid}">💚 Pagou a mais: guardar saldo</button></div>
+    ${sdc ? `<p class="st">Saldo dela no studio: <b>${reais(sdc)}</b></p>` : ""}
     <div class="row"><button class="btn d w" data-desfpg="${rid}">🗑️ Excluir pagamento</button><button class="btn w" data-res="${rid}">‹ Voltar ao atendimento</button></div>
     <p class="note">Excluir pagamento: para teste ou registro errado (o atendimento volta a "falta receber"). Devolver um valor: quando cobrou a mais ou devolveu parte do dinheiro.</p>`);
   if (falta <= 0) return abrirSheet(h + `<p class="st">Nada a receber neste atendimento${r.pacote ? " (pacote)" : ""}.</p>${vDevolucoes(r)}${v.sinal ? `<div class="row"><button class="btn w" data-devolver="${rid}">↩️ Devolver um valor</button></div>` : ""}<div class="row"><button class="btn w" data-res="${rid}">‹ Voltar ao atendimento</button></div>`);
@@ -983,7 +1040,8 @@ function parecidas(cid) {
     return cur.length >= 2 && cur.every(w => lon.includes(w)); });
 }
 const resumoCli = x => { const n = histDe(x.id).filter(r => r.status === "confirmado").length, dv = dividasDe(x.id).reduce((t, r) => t + deveDe(r), 0);
-  return `${esc(x.fone || "sem telefone")} · ${n} atend.${dv ? ` · <b style="color:var(--warn)">deve ${reais(dv)}</b>` : ""}`; };
+  const sd = saldoCli(x.id);
+  return `${esc(x.fone || "sem telefone")} · ${n} atend.${dv ? ` · <b style="color:var(--warn)">deve ${reais(dv)}</b>` : ""}${sd > 0 ? ` · <b style="color:var(--ok)">saldo ${reais(sd)}</b>` : ""}`; };
 function abrirJuntar(cid) {
   const c = listaClientes().find(x => x.id === cid); if (!c) return;
   const sug = parecidas(cid), outras = listaClientes().filter(x => x.id !== cid && !sug.some(y => y.id === x.id));
@@ -1001,7 +1059,7 @@ function juntarClientes(de, para) {
     const ops = [...rs.map(r => [doc(db, "reservas", r.id), { cid: para, nome: c.nome, ...(c.fone ? { fone: c.fone } : {}) }]), ...ps.map(p => [doc(db, "pacotes", p.cod), { cid: para, nome: c.nome, ...(c.fone ? { fone: c.fone } : {}) }])];
     for (let i = 0; i < ops.length; i += 400) { const b = writeBatch(db); ops.slice(i, i + 400).forEach(([ref, u]) => b.update(ref, u)); await b.commit(); }
     const b = writeBatch(db);
-    b.set(doc(db, "clientes", para), { ...(clientes[para] ? {} : { nome: c.nome, fone: c.fone || "", criado: serverTimestamp() }), ...(area ? { area } : {}), ...(!clientes[para]?.desde && clientes[de]?.desde ? { desde: clientes[de].desde } : {}), atualizado: serverTimestamp() }, { merge: true });
+    b.set(doc(db, "clientes", para), { ...(clientes[para] ? {} : { nome: c.nome, fone: c.fone || "", criado: serverTimestamp() }), ...(area ? { area } : {}), ...(!clientes[para]?.desde && clientes[de]?.desde ? { desde: clientes[de].desde } : {}), ...(creditosDe(de).length ? { creditos: [...creditosDe(para), ...creditosDe(de)] } : {}), atualizado: serverTimestamp() }, { merge: true });
     if (clientes[de]) b.delete(doc(db, "clientes", de));
     await b.commit();
   }, `Cadastros juntados: tudo de ${a.nome} agora está em ${c.nome}.`).then(() => { if (!erro) { ui.cli = para; salvaUI(); render(); } });
@@ -1021,6 +1079,7 @@ function vFicha(cid) {
     ${dv.map(r => `<div class="svc" style="align-items:center;gap:8px"><span>${dm(r.dia)} · ${esc(servLbl(r))} · <b>${reais(deveDe(r))}</b>${recebParc(r) ? ` <span class="st">(já pagou ${reais(recebParc(r))})</span>` : ""}</span><span style="display:flex;gap:6px;flex:none"><button class="btn mini ok" data-pagodivs="${r.id}">✓ Pago</button><button class="btn mini" data-cobrar="${r.id}">Cobrar</button></span></div>`).join("")}
     ${dv.length > 1 ? `<div class="row"><button class="btn ok w" data-pagodivs="${dv.map(r => r.id).join(",")}">✓ Pagou tudo (${reais(tot)})</button></div>` : ""}
     ${c.fone ? `<div class="row"><a class="btn w" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${foneWa(c.fone)}&text=${encodeURIComponent(textoDivida(c, dv))}">💬 Lembrar no WhatsApp</a></div>` : ""}</div>`; })()}
+  ${vSaldoCli(cid)}
   <div class="chips" style="margin:8px 0 14px">${f ? `<span class="chip">${f.ic} cliente ${f.nome.toLowerCase()}${f.media ? ` · a cada ~${f.media} dias` : ""}</span>` : ""}<span class="chip">${s.at.length} atendimento${s.at.length === 1 ? "" : "s"}</span><span class="chip">gastou ${reais(s.gasto)}</span>${s.faltas ? `<span class="chip">${s.faltas} falta${s.faltas > 1 ? "s" : ""}</span>` : ""}${s.desde ? `<span class="chip">cliente desde ${dma(s.desde)}</span>` : ""}${s.ultimo ? `<span class="chip">último ${dma(s.ultimo)}</span>` : ""}</div>
   ${retornos.length ? `<div class="box" style="background:var(--okbg);border-color:transparent"><b>Valor de retorno:</b><br>${retornos.map(esc).join("<br>")}</div>` : ""}
   ${(() => { const rf = ultimaFicha(cid); return rf ? vFichaBox(rf, "📝 Ficha das unhas") : ""; })()}
@@ -1621,6 +1680,18 @@ function vAgendado(futuros, previsto) {
   ${l.length ? l.map(r => `<button class="slot livre" data-res="${r.id}" style="grid-template-columns:76px 1fr auto;min-height:52px"><span class="h" style="font-size:15px">${dma(r.dia)}<br><small>${r.hora || ""}</small></span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(servLbl(r))}${r.pacote ? " · pacote" : ""}</div></span><b style="white-space:nowrap">${reais(totalDe(r))}</b></button>`).join("") : `<p class="st">Nenhum.</p>`}
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;margin-top:10px"><span><b>Total ainda agendado</b></span><b>${reais(previsto)}</b></div></div>`;
 }
+/** Clientes com saldo positivo no studio (hoje), do maior para o menor. */
+const clientesComSaldo = () => listaClientes().map(c => ({ c, sd: saldoCli(c.id) })).filter(x => x.sd > 0).sort((a, b) => b.sd - a.sd);
+/** Lista do kpi "Saldo das clientes" (6.05): cada cliente com o saldo e os lançamentos que formam o saldo. */
+function vSaldosClientes() {
+  const l = clientesComSaldo(), t = r2(l.reduce((x, c) => x + c.sd, 0));
+  return `<div class="box" id="saldobox"><div class="sum" style="margin:0"><h3 style="margin:0">💚 De onde vem o saldo das clientes</h3><button class="btn mini" data-act="tgsaldocli">Fechar</button></div>
+  <p class="st" style="margin:4px 0 8px">Saldo de hoje (não muda com o mês). Não entra no Faturamento: é dinheiro das clientes guardado para os próximos atendimentos. Toque no nome para abrir a ficha.</p>
+  ${l.length ? l.map(({ c, sd }) => { const mv = creditosDe(c.id).slice().sort((a, b) => (b.em || 0) - (a.em || 0));
+    return `<button class="slot livre" data-vercli="${esc(c.id)}" style="grid-template-columns:1fr auto;min-height:48px;margin-top:10px"><span><div class="who">${esc(c.nome)}</div><div class="sv">${mv.length} lançamento${mv.length === 1 ? "" : "s"}</div></span><b style="color:var(--ok);white-space:nowrap">${reais(sd)}</b></button>
+    <div style="margin:2px 0 4px 10px;padding-left:10px;border-left:3px solid var(--line)">${mv.map(x => `<div class="svc"><span class="st">${x.em ? dm(chave(new Date(x.em))) + " · " : ""}${esc(x.motivo || (+x.valor >= 0 ? "Entrada" : "Saída"))}${x.forma ? " · " + esc(FORMAS[x.forma] || x.forma) : ""}</span><span class="st" style="white-space:nowrap">${+x.valor >= 0 ? "+ " : "− "}${reais(Math.abs(+x.valor || 0))}</span></div>`).join("")}</div>`; }).join("")
+    + `<div class="svc" style="border-top:1px solid var(--line);padding-top:8px;margin-top:10px"><span><b>Total do saldo das clientes</b></span><b>${reais(t)}</b></div>` : `<p class="st">Nenhuma cliente com saldo agora. Para lançar, abra a ficha da cliente → "Adicionar saldo", ou no Cobrar → "Pagou a mais: guardar saldo".</p>`}</div>`;
+}
 /** Kpi da meta de atendimentos com anel de progresso (cores do tema). */
 function vMetaKpi(m, feitos) {
   const mt = metaDe(m), btn = `<button class="btn mini" data-act="meta" data-m="${m}">${mt ? "mudar" : "definir meta"}</button>`;
@@ -1652,22 +1723,24 @@ function vCaixa() {
   <div class="g2" style="margin-bottom:14px">${kpiBtn("Realizado", reais(realizado), `${feitos.length} atendimento${feitos.length === 1 ? "" : "s"} · ${ui.realAberto ? "▴ fechar lista" : "▸ ver o que entra"}`, "tgreal", ui.realAberto)}${kpiBtn("Ainda agendado", reais(previsto), `${futuros.length} atendimento${futuros.length === 1 ? "" : "s"} · ${ui.agAberto ? "▴ fechar lista" : "▸ ver o que entra"}`, "tgagend", ui.agAberto)}
   ${vMetaKpi(m, feitos.length)}${(() => { const R = resultadoMes(m); return kpiBtn("🧾 Custos do mês", reais(R.custo), `${R.cm.length} lançamento${R.cm.length === 1 ? "" : "s"} · ▸ ver custos`, "vercustos", false)
     + `<div class="box" style="margin:0;background:color-mix(in srgb, var(--ok) 14%, var(--bg));border-color:color-mix(in srgb, var(--ok) 45%, var(--bg))"><div class="st">💚 Líquido</div><div style="font-size:clamp(22px,6vw,30px);font-weight:700;color:${R.liq < 0 ? "var(--warn)" : "var(--ok)"};white-space:nowrap">${reais(R.liq)}</div><div class="st">bruto − custos</div></div>`; })()}
-  ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? (soma(conf) + (ui.comPac ? vendPac : 0)) / conf.length : 0), ui.comPac ? "por atendimento, com pacotes" : "por atendimento, sem pacotes")}</div>
+  ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? (soma(conf) + (ui.comPac ? vendPac : 0)) / conf.length : 0), ui.comPac ? "por atendimento, com pacotes" : "por atendimento, sem pacotes")}
+  ${(() => { const l = clientesComSaldo(), t = r2(l.reduce((x, c) => x + c.sd, 0)); return kpiBtn("💚 Saldo das clientes", `<span style="color:var(--ok)">${reais(t)}</span>`, `${l.length} cliente${l.length === 1 ? "" : "s"} · ${ui.saldoCliAberto ? "▴ fechar lista" : "▸ ver de onde vem"}`, "tgsaldocli", ui.saldoCliAberto); })()}</div>
   ${ui.realAberto ? vRealizado(m, { feitos, pv, faltas, doMes, realizado }) : ""}
   ${ui.agAberto ? vAgendado(futuros, previsto) : ""}
+  ${ui.saldoCliAberto ? vSaldosClientes() : ""}
   ${chkPac(pv.length, vendPac)}
   ${vFatDia()}
   ${vDivisao(m)}
   <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
     <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div></div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
   ${(() => { const at = feitos.filter(r => !r.historico && !r.pacote), comPg = at.filter(r => r.pgto), sem = at.filter(r => !r.pgto && valores(r).falta > 0 && !deveDe(r)), dev = feitos.filter(r => deveDe(r) > 0);
-    const f = { pix: 0, dinheiro: 0, cartao: 0 }, n = { pix: 0, dinheiro: 0, cartao: 0 }; let taxas = 0;
+    const f = { pix: 0, dinheiro: 0, cartao: 0, saldo: 0 }, n = { pix: 0, dinheiro: 0, cartao: 0, saldo: 0 }; let taxas = 0;
     comPg.forEach(r => { const k = r.pgto.forma in f ? r.pgto.forma : "cartao"; f[k] += +r.pgto.liquido || 0; n[k]++; if (k === "cartao") taxas += (+r.pgto.valor || 0) - (+r.pgto.liquido || 0); });
     feitos.forEach(r => parciaisDe(r).forEach(x => { const k = x.forma in f ? x.forma : "cartao"; f[k] += +x.valor || 0; n[k]++; })); // pagamentos parciais
     if (!comPg.length && !sem.length && !dev.length && !feitos.some(r => parciaisDe(r).length)) return "";
     const li = (rot, k) => `<div class="svc"><span>${rot} <span class="st">· ${n[k]}x</span></span><b>${reais(f[k])}</b></div>`;
     return `<div class="box"><h3>Recebido pelo atendimento (no dia ou antecipado)</h3><p class="st" style="margin-top:0">O que a cliente pagou depois do sinal, pela forma registrada no botão Cobrar.</p>
-    ${li("💠 Pix", "pix")}${li("💵 Dinheiro", "dinheiro")}${li("💳 Cartão", "cartao")}${taxas > 0 ? `<div class="svc"><span class="st">Taxas do cartão pagas pelas clientes</span><span class="st">${reais(taxas)}</span></div>` : ""}
+    ${li("💠 Pix", "pix")}${li("💵 Dinheiro", "dinheiro")}${li("💳 Cartão", "cartao")}${n.saldo ? li("💚 Saldo da cliente (já estava no studio)", "saldo") : ""}${taxas > 0 ? `<div class="svc"><span class="st">Taxas do cartão pagas pelas clientes</span><span class="st">${reais(taxas)}</span></div>` : ""}
     ${sem.length ? `<div class="svc"><span>Sem pagamento registrado <span class="st">· ${sem.length}x</span></span><b>${reais(sem.reduce((t, r) => t + valores(r).falta, 0))}</b></div>` : ""}
     ${dev.length ? `<div class="svc" style="color:var(--warn)"><span>💸 A receber (a pagar / parcial) <span class="st">· ${dev.length}x</span></span><b>${reais(dev.reduce((t, r) => t + deveDe(r), 0))}</b></div>` : ""}</div>`; })()}
   <div class="box"><h3>Outros números</h3><div class="svc"><span>Faltas</span><b>${faltas.length}</b></div><div class="svc"><span>Sinais retidos (faltas e cancelamentos)</span><b>${reais(retidos)}</b></div>${retidos ? `<details style="margin:-2px 0 8px"><summary class="st">Ver quais (toque para abrir e corrigir)</summary>${[...faltas.filter(r => r.sinalPago && !r.pacote), ...doMes.filter(r => r.status === "cancelado" && r.sinalRetido)].map(r => `<button class="btn mini w" style="margin-top:6px" data-res="${r.id}">${dm(r.dia)} ${r.hora} · ${esc(r.nome)} · ${r.status === "faltou" ? "faltou" : "cancelado"}</button>`).join("")}</details>` : ""}
@@ -2286,15 +2359,23 @@ document.addEventListener("click", async ev => {
   if (d.pagodiv) return pagarDividas(d.pagodiv.split(","), d.forma);
   if (d.fiado) { const id = d.fiado; return agir(() => updateDoc(doc(db, "reservas", id), { aPagar: true }), `Ficou a pagar: ${reais(restaDe(r(id)))}.`); }
   if (d.tirafiado) { const id = d.tirafiado; return agir(() => updateDoc(doc(db, "reservas", id), { aPagar: deleteField() }), "Tirado de \"a pagar\".").then(() => { if (!erro) abrirCobrar(r(id)); }); }
-  if (d.apagparc) { const id = d.apagparc, x = r(id), l = parciaisDe(x).filter((_, i) => i !== +d.i);
-    if (!confirm("Excluir este pagamento parcial? O valor volta para \"a pagar\".")) return;
-    return agir(() => updateDoc(doc(db, "reservas", id), { parciais: l.length ? l : deleteField(), aPagar: true }), "Pagamento parcial excluído.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
+  if (d.apagparc) { const id = d.apagparc, x = r(id), px = parciaisDe(x)[+d.i], l = parciaisDe(x).filter((_, i) => i !== +d.i), dsal = px?.forma === "saldo";
+    if (!confirm(`Excluir este pagamento parcial? O valor volta para "a pagar".${dsal ? "\n\nO valor volta para o saldo da cliente." : ""}`)) return;
+    return agir(async () => { const bt = writeBatch(db); bt.update(doc(db, "reservas", id), { parciais: l.length ? l : deleteField(), aPagar: true });
+      if (dsal) gravarCreditos(x.cid, creditosDe(x.cid).filter(c => !(c.rid === id && c.pg === px.em)), bt); await bt.commit(); }, "Pagamento parcial excluído.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
   if (d.desfpg) { const id = d.desfpg, x = r(id), nd = devsDe(x).length;
     const dv = (x?.pgto?.dividas || []).filter(y => r(y.id)?.pgto?.junto?.id === id);
     if (!confirm(`Excluir o pagamento registrado (${x?.pgto ? pgTxt(x.pgto) : ""})?${nd ? `\n\nAs ${nd} devolução(ões) registradas também serão apagadas.` : ""}${dv.length ? `\n\nOs ${dv.length} valor(es) em aberto pagos junto voltam a ficar "a pagar".` : ""}\n\nO atendimento volta a aparecer como "falta receber".`)) return;
     return agir(async () => { const bt = writeBatch(db); bt.update(doc(db, "reservas", id), { pgto: deleteField(), devolucoes: deleteField() });
+      if (x?.pgto?.forma === "saldo") gravarCreditos(x.cid, creditosDe(x.cid).filter(c => !(c.rid === id && c.pg === x.pgto.em)), bt);
       dv.forEach(y => bt.update(doc(db, "reservas", y.id), { pgto: deleteField(), aPagar: true })); await bt.commit(); }, "Pagamento excluído.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
   if (d.devolver) return abrirDevolver(r(d.devolver));
+  if (d.saldo) return abrirSaldo(d.saldo, d.s, d.rid);
+  if (d.usasaldo) return usarSaldo(r(d.usasaldo));
+  if (d.saldotudo) { ui.saldoTudo = ui.saldoTudo === d.saldotudo ? null : d.saldotudo; return render(); }
+  if (d.apagsaldo) { const cid = d.apagsaldo, i = +d.i, x = creditosDe(cid)[i]; if (!x) return;
+    if (!confirm(`Excluir este lançamento do saldo (${+x.valor >= 0 ? "+" : "−"} ${reais(Math.abs(+x.valor || 0))})?`)) return;
+    return agir(() => gravarCreditos(cid, creditosDe(cid).filter((_, k) => k !== i)), "Lançamento do saldo excluído."); }
   if (d.apagdev) { const id = d.apagdev, x = r(id), i = +d.i, l = devsDe(x).filter((_, k) => k !== i);
     if (!confirm(`Excluir esta devolução de ${reais(+devsDe(x)[i]?.valor || 0)}?`)) return;
     return agir(() => updateDoc(doc(db, "reservas", id), { devolucoes: l.length ? l : deleteField() }), "Devolução excluída.").then(() => { if (!erro) abrirCobrar(r(id)); }); }
@@ -2365,6 +2446,7 @@ document.addEventListener("click", async ev => {
   if (a === "prtab") { const f = document.getElementById("prf"), x = reservas.find(y => y.id === f?.dataset.id); if (!x) return;
     const { servs, adics } = lerServsAdmin(f), tab = {}; valores({ ...x, servs, adics, valorFixo: null, valorItens: null }).pr.itens.forEach(i => tab[i.nome] = +i.preco || 0);
     document.querySelectorAll("#pritw [data-vi]").forEach(el => { if (tab[el.dataset.vi] != null) el.value = tab[el.dataset.vi].toFixed(2); }); return prTotal(); }
+  if (a === "tgsaldocli") { ui.saldoCliAberto = !ui.saldoCliAberto; render(); if (ui.saldoCliAberto) document.getElementById("saldobox")?.scrollIntoView({ block: "start" }); return; }
   if (a === "tgagend") { ui.agAberto = !ui.agAberto; render(); if (ui.agAberto) document.getElementById("agbox")?.scrollIntoView({ block: "start" }); return; }
   if (a === "tgreal") { ui.realAberto = !ui.realAberto; render(); if (ui.realAberto) document.getElementById("realbox")?.scrollIntoView({ block: "start" }); return; }
   if (a === "vercustos") { ui.tab = "custos"; ui.cexp = undefined; ui.cOutros = false; aviso = ""; erro = ""; salvaUI(); render(); scrollTo(0, 0); return; }
@@ -2399,6 +2481,7 @@ document.addEventListener("submit", async ev => {
     catch (e) { erro = /invalid|wrong|not-found/.test(e.code) ? "E-mail ou senha incorretos." : "Não foi possível entrar: " + e.code; render(); }
   }
   if (f === "rhf") return registrarHist();
+  if (f === "salf") return salvarSaldo(ev.target);
   if (f === "devf") { const id = ev.target.dataset.id, x = reservas.find(y => y.id === id), n = numBR(val("dvv")), mx = +document.getElementById("dvv").max;
     if (!n) { document.getElementById("dverr").textContent = "Digite o valor devolvido."; return; }
     if (n > mx + 0.001) { document.getElementById("dverr").textContent = `O valor passa do que a cliente pagou (máximo ${reais(mx)}).`; return; }

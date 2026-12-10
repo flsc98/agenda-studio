@@ -256,6 +256,21 @@ function vAdicsDe(s) {
   ${ads.some(a => notaAdic(cfg, a.nome, s.nome)) ? `<p class="st" style="margin:0 0 6px">Remoção de gel: se a sua última esmaltação em gel foi feita aqui no studio e você vai fazer gel de novo, a remoção não é cobrada (não precisa marcar).</p>` : ""}` : ""}
   <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">${aberto ? "Pronto" : meus.length ? "✚ Mudar adicionais" : "✚ Escolher adicional"}</button></div>`;
 }
+/** Horários marcados com o pacote (gravados pelo app da Carol em pacotes/{cod}.ats). */
+function vHorariosPac(p) {
+  const l = p?.ats || [], h = hoje();
+  const itens = Object.entries(p?.itens || {}).map(([k, v]) => `${exib(cfg, k)}: ${v}`).join(" · ");
+  const linha = a => { const fut = a.dia >= h && !a.feito && a.status !== "faltou";
+    const st = a.status === "pendente" ? "⏳ aguardando confirmação" : a.status === "faltou" ? "🚫 não compareceu" : fut ? "📅 agendado" : "✓ realizado";
+    return `<div class="svc" style="align-items:flex-start;gap:8px"><span><b>${DL[parse(a.dia).getDay()]}, ${dm(a.dia)} às ${esc(a.hora)}</b><br><small>${esc((a.servs || []).map(n => exib(cfg, n)).join(" + "))}</small></span>
+      <span style="text-align:right;flex:none"><small>${st}</small>${fut && a.ag ? `<br><a class="btn mini" href="cliente.html?ag=${esc(a.ag)}">Ver / trocar</a>` : ""}</span></div>`; };
+  const prox = l.filter(a => a.dia >= h && !a.feito && a.status !== "faltou"), pas = l.filter(a => !prox.includes(a)).reverse();
+  return `<div style="margin-top:10px;text-align:left">${itens ? `<small>No pacote: ${esc(itens)}</small>` : ""}
+    <div style="margin-top:8px"><b>Seus horários com este pacote</b></div>
+    ${prox.length ? prox.map(linha).join("") : `<p class="st" style="margin:4px 0">Nenhum horário agendado.</p>`}
+    ${pas.length ? `<details style="margin-top:6px"><summary><b>Histórico (${pas.length})</b></summary>${pas.map(linha).join("")}</details>` : ""}
+    ${prox.some(a => a.ag) ? `<p class="st" style="margin:6px 0 0">Para trocar um horário, toque em "Ver / trocar" (com mais de 48 h de antecedência).</p>` : ""}</div>`;
+}
 function vMeusPacotes() {
   const l = Object.values(pacotes).filter(p => p.status !== "recusado");
   if (!l.length) return "";
@@ -263,6 +278,7 @@ function vMeusPacotes() {
     if (p.status === "aguardando") return `<div class="box"><h3>${esc(p.tipo)}</h3><p class="st">${p.pago ? "Pagamento informado — aguardando aprovação do studio." : "Aguardando pagamento."}</p><div class="row"><button class="btn w" data-verpac="${p.cod}">Ver pagamento</button></div></div>`;
     const ativo = pacAtivo(p), total = Object.values(p.saldo || {}).reduce((a, b) => a + b, 0);
     return `<div class="banner"><b>${esc(p.tipo)}</b><br>${ativo ? `Saldo: ${esc(saldoTxt(p))}<br>Válido até ${dm(chaveData(ms(p.validade)))}` : "Pacote vencido ou encerrado"}
+    ${vHorariosPac(p)}
     ${ativo && total ? `<div class="row"><button class="btn w" data-usarpac="${p.cod}">Agendar com o pacote</button></div>` : ""}</div>`;
   }).join("");
 }
@@ -273,7 +289,7 @@ function vCatalogo() {
   if (feita) h += `<div class="box"><h3>Você tem um agendamento</h3><p>${PF().map(quando).join("<br>")}</p><div class="row"><button class="btn p w" data-act="verpix">Ver meu agendamento</button></div></div>`;
   if (ui.pac) {
     const p = pacotes[ui.pac];
-    h += `<div class="banner"><b>Agendando com o ${esc(p?.tipo || "pacote")}</b><br>Saldo: ${esc(saldoTxt(p || {}))}<div class="row"><button class="btn w" data-act="sairpac">Sair do modo pacote</button></div></div>
+    h += `<div class="banner"><b>Agendando com o ${esc(p?.tipo || "pacote")}</b><br>Saldo: ${esc(saldoTxt(p || {}))}${vHorariosPac(p)}<div class="row"><button class="btn w" data-act="sairpac">Sair do modo pacote</button></div></div>
     <h2>Escolha os itens do pacote</h2><p class="st">Se quiser, toque em "Escolher adicional" no procedimento (adicionais são pagos no dia).</p>`;
     const pc = itensPac();
     cfg.servicos.filter(s => (p?.saldo?.[s.nome] || 0) > 0).forEach(s => { h += cartaoItem(s, (p.saldo[s.nome] || 0) - (pc[s.nome] || 0)); });
