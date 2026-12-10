@@ -603,6 +603,16 @@ const FORMAS = { pix: "Pix", dinheiro: "Dinheiro", cartao: "Cartão", saldo: "Sa
  * Não entra no Faturamento: o atendimento já conta pelo valor dele; o saldo é só dinheiro da cliente guardado no studio. */
 const creditosDe = cid => Array.isArray(clientes[cid]?.creditos) ? clientes[cid].creditos : [];
 const saldoCli = cid => r2(creditosDe(cid).reduce((t, x) => t + (+x.valor || 0), 0));
+/** 6.08: o que a cliente pagou a mais num atendimento e foi para o saldo (lançamentos com rid, positivos, que não são uso de saldo). */
+const sobraDe = r => r2(creditosDe(r.cid).filter(c => c.rid === r.id && !c.pg && +c.valor > 0).reduce((t, c) => t + (+c.valor || 0), 0));
+/** 6.08: linha do histórico da ficha: quanto pagou de verdade e se ficou saldo ou dívida. */
+function pagoLinha(r) {
+  if (r.status !== "confirmado" || r.pacote) return "";
+  const pago = pagoAte(r), sb = sobraDe(r), dv = deveDe(r);
+  if (r.pgto) return `<div class="sv" style="color:var(--ok)">✓ Pagou ${reais(r2(pago + sb))}${r.pgto.forma === "saldo" ? " (com saldo)" : ""}${sb > 0 ? ` · ${reais(sb)} a mais foi para o saldo` : ""}</div>`;
+  if (dv > 0) return `<div class="sv" style="color:var(--warn)">${pago > 0 ? `Pagou ${reais(pago)} · ` : ""}ficou devendo ${reais(dv)}</div>`;
+  return "";
+}
 function gravarCreditos(cid, l, b) {
   const c = listaClientes().find(x => x.id === cid) || {}, dados = { ...clienteDoc(cid, c.nome || "", c.fone || ""), creditos: l };
   return b ? b.set(doc(db, "clientes", cid), dados, { merge: true }) : setDoc(doc(db, "clientes", cid), dados, { merge: true });
@@ -1137,7 +1147,7 @@ function vFicha(cid) {
   <div class="row" style="margin:-4px 0 6px"><button class="btn w" data-juntarcli="${esc(cid)}">🔗 Juntar com outro cadastro dela</button></div>
   <div class="row" style="margin:0 0 14px"><button class="btn d w" data-exccli="${esc(cid)}">Excluir cliente</button></div>
   <h2 style="margin-top:8px">Histórico</h2>
-  ${hist.length ? hist.map(r => `<button class="slot ${r.status === "confirmado" ? "livre" : r.status === "pendente" ? "pendente" : "bloqueado"}" style="grid-template-columns:76px 1fr auto" data-res="${r.id}"><span class="h" style="font-size:17px">${dma(r.dia)}<br>${r.hora}</span><span><div class="who">${esc(servLbl(r))}</div><div class="sv">${reais(totalDe(r))}${valores(r).desc ? " (retorno)" : ""}${r.pacote ? " · pacote" : ""}${r.crono?.fim ? " · ⏱ " + tempo(minDe(cronoMs(r.crono))) : ""}${r.obs ? " · " + esc(r.obs) : ""}</div></span><span class="tag">${statusLbl(r)}</span></button>`).join("") : `<div class="empty">Sem atendimentos ainda.</div>`}`;
+  ${hist.length ? hist.map(r => `<button class="slot ${r.status === "confirmado" ? "livre" : r.status === "pendente" ? "pendente" : "bloqueado"}" style="grid-template-columns:76px 1fr auto" data-res="${r.id}"><span class="h" style="font-size:17px">${dma(r.dia)}<br>${r.hora}</span><span><div class="who">${esc(servLbl(r))}</div><div class="sv">${reais(totalDe(r))}${valores(r).desc ? " (retorno)" : ""}${r.pacote ? " · pacote" : ""}${r.crono?.fim ? " · ⏱ " + tempo(minDe(cronoMs(r.crono))) : ""}${r.obs ? " · " + esc(r.obs) : ""}</div>${pagoLinha(r)}</span><span class="tag">${statusLbl(r)}</span></button>`).join("") : `<div class="empty">Sem atendimentos ainda.</div>`}`;
 }
 
 function vAreaCliente(cid, c) {
@@ -2291,7 +2301,7 @@ function abrirReserva(id) {
   <div class="box"><b>${esc(servLbl(r))}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${grupoChip(r)}</div>${vFichaBox(r)}${vOriBox(r)}
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(rotProc(i.nome))}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}${v.acrH ? `<div class="svc"><span>Horário especial</span><b>+ ${reais(v.acrH)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
-  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? v.falta : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>${juntoHtml(r.pgto)}` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
+  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? v.falta : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(r.pgto))}</div>${juntoHtml(r.pgto)}` : ""}${r.pgto && !r.pacote && sobraDe(r) > 0 ? `<div class="svc"><span>💚 Pagou a mais (foi para o saldo)</span><b>+ ${reais(sobraDe(r))}</b></div><div class="svc"><span><b>Pagou ao todo</b></span><b>${reais(r2(pagoAte(r) + sobraDe(r)))}</b></div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
   ${r.status === "confirmado" && (v.falta > 0 || r.pgto || devsDe(r).length) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : deveDe(r) ? "💸 Deve " + reais(deveDe(r)) + " · cobrar" : r.historico ? "💸 Ficou devendo? Marcar valor a pagar" : "💰 Cobrar " + reais(restaDe(r))}</button></div>` : ""}
   ${!r.historico && ["cancelado", "recusado", "faltou"].includes(r.status) ? `<div class="box" style="margin-top:4px">
     ${r.sinalRetido ? `<p class="st" style="margin-top:0">O sinal de ${reais(cfg.sinal)} ficou retido e entra no Faturamento.</p><div class="row" style="margin-top:0"><button class="btn mini w" data-libsinal="${r.id}">Devolver o sinal (sai do Faturamento)</button></div>` : ""}
