@@ -55,9 +55,9 @@ let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{c�
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
-delete ui.cexp; delete ui.cOutros; // Custos por mês: ao abrir o app, só o mês atual vem aberto
+delete ui.cexp; delete ui.cOutros; delete ui.fatDia; // Custos por mês: ao abrir o app, só o mês atual vem aberto
 if (ui.sel < hoje()) ui.sel = hoje();
-const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify({ ...ui, lkRasc: undefined, cexp: undefined, cOutros: undefined })); } catch (e) {} };
+const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify({ ...ui, lkRasc: undefined, cexp: undefined, cOutros: undefined, fatDia: undefined })); } catch (e) {} };
 const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo centro" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="266"></picture>`;
 const linkCliente = () => new URL("../agendar/", location.href).href;
 let pararOuvir = [], sheetAberta = false, pendRender = false;
@@ -249,6 +249,14 @@ async function sincronizarAreas() {
       new Set([...histDe(c.id), ...pacsDe(c.id)].map(x => x.uid).filter(Boolean)).forEach(uid => { if (contas[uid]?.cod !== cod) ops.push(b => b.set(doc(db, "contas", uid), { cod, criado: serverTimestamp() })); });
       // o link do pacote também serve para a cliente ligar a conta Google à área
       pacsDe(c.id).filter(p => (p.status === "ativo" || p.status === "aguardando") && p.area !== cod).forEach(p => ops.push(b => b.update(doc(db, "pacotes", p.cod), { area: cod })));
+    });
+    // pacote: horários marcados com ele (a cliente vê no link do pacote, sem login)
+    pacs.forEach(p => {
+      if (excluidas.has(p.cid) || p.status === "recusado") return;
+      const ats = reservas.filter(r => r.pacote === p.cod && ["confirmado", "pendente", "faltou"].includes(r.status)).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)).slice(-40)
+        .map(r => ({ dia: r.dia, hora: r.hora, servs: [...new Set(r.servs || [])], status: r.status, ...(concluido(r) && r.status === "confirmado" ? { feito: true } : {}), ...(r.status === "confirmado" && r.dia >= hoje() ? { ag: agCod(r) } : {}) }));
+      if (!ats.length && !p.ats) return;
+      if (estavel(ats) !== estavel(p.ats || [])) ops.push(b => b.update(doc(db, "pacotes", p.cod), { ats }));
     });
     // link de cada agendamento: todo confirmado de hoje em diante ganha um; os que já têm são atualizados (ex.: cancelado)
     reservas.forEach(r => {
@@ -1540,6 +1548,23 @@ const excluirCliente = cid => agir(async () => {
 
 /* ---------- faturamento ---------- */
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+/** Minutos trabalhados num atendimento: o do cronômetro (finalizado) ou, sem ele, o tempo reservado. */
+const minTrab = r => r.crono?.fim && cronoMs(r.crono) > 0 ? minDe(cronoMs(r.crono)) : (+r.dur || 0);
+/** Procedimentos de um atendimento (principais + outros procedimentos; adicionais não contam). */
+const nProcs = r => (r.servs || []).filter(n => !cfg.servicos.find(s => s.nome === n)?.adicional).length + extrasDe(r).length;
+const horasTxt = m => m ? tempo(Math.round(m)) : "0h";
+/** Quadro "Faturamento do dia" (aba Faturamento). */
+function vFatDia() {
+  const d = ui.fatDia || hoje(), l = reservas.filter(r => r.dia === d && r.status === "confirmado");
+  const tot = l.reduce((t, r) => t + totalDe(r), 0), min = l.reduce((t, r) => t + minTrab(r), 0), np = l.reduce((t, r) => t + nProcs(r), 0);
+  const cron = l.filter(r => r.crono?.fim).length;
+  const kp = (t, v) => `<div style="flex:1 1 120px"><div class="st">${t}</div><div style="font-size:22px;font-weight:700;color:var(--plum);white-space:nowrap">${v}</div></div>`;
+  return `<div class="box"><h3>📆 Faturamento do dia</h3>
+  <div class="row" style="margin:0 0 10px;align-items:center"><button class="btn mini" data-fatdia="${somaDias(d, -1)}" aria-label="Dia anterior">‹</button><input id="fatdia" type="date" value="${d}" style="flex:1"><button class="btn mini" data-fatdia="${somaDias(d, 1)}" aria-label="Próximo dia">›</button>${d !== hoje() ? `<button class="btn mini" data-fatdia="${hoje()}">Hoje</button>` : ""}</div>
+  <p class="st" style="margin:0 0 8px"><b>${DL[parse(d).getDay()]}, ${dm(d)}</b>${d > hoje() ? " · agendado" : d === hoje() ? " · realizado + agendado de hoje" : ""}</p>
+  <div style="display:flex;flex-wrap:wrap;gap:12px">${kp("Valor total", reais(tot))}${kp("Atendimentos", l.length)}${kp("Procedimentos", np)}${kp("Horas trabalhadas", horasTxt(min))}${kp("Valor por hora", min ? reais(tot / (min / 60)) : "—")}</div>
+  ${l.length ? `<p class="st" style="margin:8px 0 0">Horas: ${cron ? `${cron} pelo cronômetro${cron < l.length ? `, ${l.length - cron} pelo tempo reservado` : ""}` : "pelo tempo reservado (sem cronômetro finalizado)"}. Valor total sem venda de pacotes.</p>` : `<p class="st" style="margin:8px 0 0">Nenhum atendimento neste dia.</p>`}</div>`;
+}
 function vCaixa() {
   const m = ui.mes, [y, mo] = m.split("-").map(Number), h = hoje();
   const doMes = reservas.filter(r => r.dia.slice(0, 7) === m);
@@ -1560,6 +1585,7 @@ function vCaixa() {
   <div class="g2" style="margin-bottom:14px">${kpi("Realizado", reais(realizado), `${feitos.length} atendimento${feitos.length === 1 ? "" : "s"}`)}${kpi("Ainda agendado", reais(previsto), `${futuros.length} atendimento${futuros.length === 1 ? "" : "s"}`)}
   ${(() => { const mt = metaDe(m); return kpi("🎯 Meta de atendimentos", mt ? `${feitos.length} de ${mt}` : "—", `<button class="btn mini" data-act="meta" data-m="${m}">${mt ? "mudar" : "definir meta"}</button>`); })()}${kpi("Líquido (bruto − custos)", reais(resultadoMes(m).liq), `<button class="btn mini" data-tab="custos">ver custos</button>`)}
   ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? soma(conf) / conf.length : 0), "por atendimento")}</div>
+  ${vFatDia()}
   <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
     <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div></div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
   ${(() => { const at = feitos.filter(r => !r.historico && !r.pacote), comPg = at.filter(r => r.pgto), sem = at.filter(r => !r.pgto && valores(r).falta > 0 && !deveDe(r)), dev = feitos.filter(r => deveDe(r) > 0);
@@ -1650,6 +1676,7 @@ function vEstat() {
   <p class="st" style="margin:-4px 0 12px"><b>${titPer}</b></p>
   <div class="g2" style="margin-bottom:14px">${kpi("Atendimentos feitos", feitos.length, `${cids.length} cliente${cids.length === 1 ? "" : "s"} atendida${cids.length === 1 ? "" : "s"}`)}${kpi("Faturamento dos atendimentos", reais(fat), "sem a venda de pacotes")}
   ${kpi("Ticket médio", reais(feitos.length ? fat / feitos.length : 0), "por atendimento")}${kpi("Clientes novas", novas, "primeiro atendimento no período")}
+  ${(() => { const mt = feitos.reduce((t, r) => t + minTrab(r), 0), nc = feitos.filter(r => r.crono?.fim).length; return kpi("Valor por hora trabalhada", mt ? reais(fat / (mt / 60)) : "—", `${horasTxt(mt)} trabalhadas${feitos.length ? ` · ${nc === feitos.length ? "pelo cronômetro" : nc ? `${nc} de ${feitos.length} pelo cronômetro, resto pelo tempo reservado` : "pelo tempo reservado"}` : ""}`) + kpi("Procedimentos feitos", feitos.reduce((t, r) => t + nProcs(r), 0), "sem contar adicionais"); })()}
   ${kpi("Faltas", faltas, feitos.length + faltas ? `${Math.round(faltas / (feitos.length + faltas) * 100)}% dos horários` : "")}${kpi("Cancelamentos", canc, "")}</div>
 
   <div class="box"><h3>Procedimentos mais feitos</h3>${lp.length ? lp.map(([n, o]) => barraEst(`${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${reais(o.v)}</span>`, o.n, maxP, `${o.n}x`)).join("") : `<p class="st">Sem atendimentos no período.</p>`}</div>
@@ -2230,6 +2257,7 @@ document.addEventListener("click", async ev => {
     return agir(() => { const b = writeBatch(db); b.delete(doc(db, "pacotes", pk.cod)); return b.commit(); }, "Pacote apagado."); }
   if (d.msgpac) return abrirSheet(vMsgPacote(pacs.find(x => x.cod === d.msgpac)));
   if (d.mes) { ui.mes = d.mes; salvaUI(); return render(); }
+  if (d.fatdia) { ui.fatDia = d.fatdia; return render(); }
   if (d.copytxt) { const t = textoComprovante(r(d.copytxt)); try { await navigator.clipboard.writeText(t); b.textContent = "Copiado!"; } catch (e) { b.textContent = "Não foi possível copiar"; } return; }
   if (d.rmpk) { const l = lerPacs(); l.splice(+d.rmpk, 1); document.getElementById("pked").innerHTML = l.map(linhaPac).join(""); return; }
   if (d.comp) { const rc = r(d.comp); fecharSheet(); return abrirSheet(vComprovante(rc)); }
@@ -2435,6 +2463,7 @@ document.addEventListener("change", ev => {
   if (ev.target.closest("#rmf")) atualizarRemarcar();
   if (ev.target.id === "rpt") { document.getElementById("rpsaldo").innerHTML = camposSaldo(+ev.target.value); document.getElementById("rpv").value = cfg.pacotes[+ev.target.value]?.preco ?? 0; }
   if (ev.target.id === "rpt" || ev.target.id === "rpd") notaRegistrar();
+  if (ev.target.id === "fatdia") { ui.fatDia = ev.target.value || ""; ev.target.blur(); return render(); }
   if (ev.target.id === "estde" || ev.target.id === "estate") { // calendário das Estatísticas
     if (ev.target.id === "estde") { ui.estDe = ev.target.value || ""; if (ui.estAte && ui.estAte < ui.estDe) ui.estAte = ""; } else { ui.estAte = ev.target.value; if (!ui.estDe && ui.estAte) ui.estDe = ui.estAte; }
     salvaUI(); ev.target.blur(); return render();
