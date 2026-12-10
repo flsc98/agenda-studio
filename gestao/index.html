@@ -55,7 +55,9 @@ let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{c�
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
-delete ui.cexp; delete ui.cOutros; delete ui.fatDia; // Custos por mês: ao abrir o app, só o mês atual vem aberto
+delete ui.cexp; delete ui.cOutros; delete ui.fatDia;
+if (ui.tab === "hist" || ui.tab === "custos") ui.tab = "caixa"; // abas que saíram na 5.99
+// Custos por mês: ao abrir o app, só o mês atual vem aberto
 if (ui.sel < hoje()) ui.sel = hoje();
 const salvaUI = () => { try { localStorage.setItem("agenda-ui", JSON.stringify({ ...ui, lkRasc: undefined, cexp: undefined, cOutros: undefined, fatDia: undefined })); } catch (e) {} };
 const LOGO = `<picture><source srcset="../img/logo-branco.png" media="(prefers-color-scheme: dark)"><img class="logo centro" src="../img/logo.png" alt="Studio Caroline Cardoso" width="900" height="266"></picture>`;
@@ -770,8 +772,8 @@ function render() {
   document.title = (np ? `(${np}) ` : "") + "Agenda do Studio";
   app.innerHTML = `<div class="wrap"><h1 class="sr">${esc(cfg.nome)}</h1>${LOGO}<div class="st">Agenda · ${esc(user.email)}</div>
   ${erro ? `<p class="err">${esc(erro)}</p>` : ""}${aviso ? `<p class="note" style="font-weight:600;color:var(--ok)">${esc(aviso)}</p>` : ""}
-  <div class="tabs" role="tablist">${[["agenda", "📅", "Agenda"], ["pedidos", "🔔", "Pedidos" + (np ? `<span class="badge">${np}</span>` : "")], ["hist", "🗂️", "Histórico"], ["clientes", "👩", "Clientes"], ["caixa", "💰", "Faturamento"], ["custos", "🧾", "Custos"], ["estat", "📊", "Estatísticas"], ["enviar", "📤", "Enviar"], ["ajustes", "⚙️", "Ajustes"]].map(([id, ic, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.tab === id}"><span class="ti" aria-hidden="true">${ic}</span><span>${l}</span></button>`).join("")}</div>
-  ${ui.tab === "agenda" ? vCronoBarra() : ""}${ui.tab === "pedidos" ? vAvisos() : ""}${{ agenda: vAgenda, pedidos: vPedidos, hist: vHist, clientes: vClientes, caixa: vCaixa, custos: vCustos, estat: vEstat, enviar: vEnviar, ajustes: () => `<div id="ajustes">${vAjustes()}</div>` }[ui.tab]()}</div>
+  <div class="tabs" role="tablist">${[["agenda", "📅", "Agenda"], ["pedidos", "🔔", "Pedidos" + (np ? `<span class="badge">${np}</span>` : "")], ["clientes", "👩", "Clientes"], ["caixa", "💰", "Faturamento"], ["estat", "📊", "Estatísticas"], ["enviar", "📤", "Enviar"], ["ajustes", "⚙️", "Ajustes"]].map(([id, ic, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.tab === id}"><span class="ti" aria-hidden="true">${ic}</span><span>${l}</span></button>`).join("")}</div>
+  ${ui.tab === "agenda" ? vCronoBarra() : ""}${ui.tab === "pedidos" ? vAvisos() : ""}${{ agenda: vAgenda, pedidos: vPedidos, clientes: vClientes, caixa: vCaixa, estat: vEstat, enviar: vEnviar, ajustes: () => `<div id="ajustes">${vAjustes()}</div>${vImportar()}` }[ui.tab]()}</div>
   <div class="veil" id="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
   <datalist id="dlc">${listaClientes().map(c => `<option value="${esc(c.nome)}"></option>`).join("")}</datalist>`;
   if (ui.tab === "ajustes") dobrarAjustes();
@@ -1308,24 +1310,23 @@ const custoMatProc = nome => r2((fichaDe(nome).mats || []).reduce((t, id) => t +
 const precoSugerido = nome => { const f = fichaDe(nome); return f.mo != null && f.mo !== "" ? r2(((+f.mo || 0) + custoMatProc(nome)) * (+f.margem || 1)) : null; };
 const salvarFin = (dados, ok) => agir(() => setDoc(doc(db, "financeiro", "geral"), { ...dados, atualizado: serverTimestamp() }, { merge: true }), ok);
 
-function vCustos() {
-  const m = ui.cmes || hoje().slice(0, 7), R = resultadoMes(m), d = divisao(), meta = metaDe(m), h = hoje().slice(0, 7);
-  const kpi = (t, v, sub, cor) => `<div class="box" style="margin:0"><div class="st">${t}</div><div style="font-size:clamp(20px,5.5vw,28px);font-weight:700;color:${cor || "var(--plum)"};white-space:nowrap">${v}</div>${sub ? `<div class="st">${sub}</div>` : ""}</div>`;
-  const ult = Array.from({ length: 12 }, (_, i) => mesAdd(h, -i)).filter(k => k >= mesInicial()).map(k => [k, resultadoMes(k)]);
-  const procs = cfg.servicos.filter(s => !s.adicional), adics = cfg.servicos.filter(s => s.adicional);
-  return `<div class="sum"><button class="btn" data-cmes="${mesAdd(m, -1)}" aria-label="Mês anterior">‹</button><h2>${nomeMes(m)}</h2><button class="btn" data-cmes="${mesAdd(m, 1)}" aria-label="Próximo mês">›</button></div>
-  <div class="box" style="background:var(--plum);color:var(--bg);border-color:transparent"><div style="opacity:.8">Valor líquido do mês${m === h ? " (até agora)" : ""}</div><div style="font-size:clamp(32px,9vw,46px);font-weight:700">${reais(R.liq)}</div>
-    <div style="opacity:.85">Bruto ${reais(R.bruto)} − custos ${reais(R.custo)}${R.bruto ? ` · custo ${Math.round(R.custo / R.bruto * 100)}% do bruto` : ""}</div></div>
-  <div class="g2" style="margin-bottom:14px">${kpi("Bruto (atendimentos feitos)", reais(R.bruto), `${R.n} atendimento${R.n === 1 ? "" : "s"} · média ${reais(R.n ? R.bruto / R.n : 0)}`)}${kpi("Custos do mês", reais(R.custo), `${R.cm.length} lançamento${R.cm.length === 1 ? "" : "s"}`, "var(--warn)")}</div>
-  <div class="box"><h3>Divisão do líquido</h3><p class="st" style="margin-top:0">Calculada sobre o líquido ${m === h ? "de agora (vai mudando durante o mês)" : "do mês"}. Porcentagens em Ajustes.</p>
+/* ---------- Custos, divisão do líquido e caixinha (dentro do Faturamento; a aba Custos saiu na 5.99) ---------- */
+function vDivisao(m) {
+  const R = resultadoMes(m), d = divisao(), h = hoje().slice(0, 7);
+  return `<div class="box"><h3>Divisão do líquido</h3><p class="st" style="margin-top:0">Calculada sobre o líquido ${m === h ? "de agora (vai mudando durante o mês)" : "do mês"}. Porcentagens em Ajustes.</p>
     ${R.temDiv ? GRUPOS.map(([k, t]) => `<div class="svc"><span>${t} <span class="st">(${+d[k] || 0}%)</span></span><b>${reais(R.grupos[k])}</b></div>`).join("") : `<p class="st">A divisão começou em ${nomeMes(divDesde()).toLowerCase()}: neste mês não há divisão.</p>`}
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span>🐷 Saldo da caixinha <span class="st">(acumulado até ${nomeMes(m).toLowerCase()})</span></span><b>${reais(saldoCaixinha(m))}</b></div>
     <div class="row"><button class="btn mini w" data-act="rendimento">+ Rendimento</button><button class="btn mini w" data-act="retirada">− Retirada</button><button class="btn mini w" data-act="cxinicial">Saldo inicial</button></div>
     ${[["rendimentos", "Rendimento", "+"], ["retiradas", "Retirada", "−"]].map(([l, t, sn]) => (fin.caixa?.[l] || []).filter(x => String(x.data).slice(0, 7) === m).map(x => `<div class="svc"><span class="st">${t} ${dm(x.data)}${x.motivo ? " · " + esc(x.motivo) : ""} <button class="btn mini" data-apagret="${esc(x.data + "|" + x.valor + "|" + (x.motivo || ""))}" data-lista="${l}">excluir</button></span><span class="st">${sn} ${reais(x.valor)}</span></div>`).join("")).join("")}
-    <p class="note" style="margin-bottom:0">⚠️ O saldo da caixinha é calculado pelo app e <b>pode não bater exatamente</b> com o do banco por causa dos rendimentos (CDB, poupança…). Lance os rendimentos em "+ Rendimento" conferindo com o extrato${(fin.caixa?.rendimentos || []).length ? ` (último lançado: ${dm([...fin.caixa.rendimentos].sort((a, b) => String(b.data).localeCompare(String(a.data)))[0].data)})` : ""}.</p></div>
-  <div class="box"><h3>🎯 Meta do mês</h3>${meta ? `<div class="svc"><span>${R.n} de ${meta} atendimentos</span><b>${Math.round(R.n / meta * 100)}%</b></div>
-    <div style="height:10px;border-radius:9px;background:var(--line)"><div style="height:10px;border-radius:9px;background:var(--acc);width:${Math.min(100, R.n / meta * 100).toFixed(1)}%"></div></div>` : `<p class="st">Sem meta definida.</p>`}
-    <div class="row"><button class="btn mini w" data-act="meta" data-m="${m}">${meta ? "Mudar a meta" : "Definir meta"}</button></div></div>
+    <p class="note" style="margin-bottom:0">⚠️ O saldo da caixinha é calculado pelo app e <b>pode não bater exatamente</b> com o do banco por causa dos rendimentos (CDB, poupança…). Lance os rendimentos em "+ Rendimento" conferindo com o extrato${(fin.caixa?.rendimentos || []).length ? ` (último lançado: ${dm([...fin.caixa.rendimentos].sort((a, b) => String(b.data).localeCompare(String(a.data)))[0].data)})` : ""}.</p></div>`;
+}
+function vCustosBox(m) {
+  const R = resultadoMes(m), h = hoje().slice(0, 7), ab = !!ui.custAberto;
+  const ult = Array.from({ length: 12 }, (_, i) => mesAdd(h, -i)).filter(k => k >= mesInicial()).map(k => [k, resultadoMes(k)]);
+  const procs = cfg.servicos.filter(s => !s.adicional), adics = cfg.servicos.filter(s => s.adicional);
+  const topo = `<button type="button" class="slot livre" id="custtopo" style="grid-template-columns:1fr auto;min-height:56px${ab ? ";border-color:var(--acc)" : ""}" data-act="tgcustos" aria-expanded="${ab}"><span>${ab ? "▾" : "▸"} <b>🧾 Custos de ${nomeMes(m).toLowerCase()}</b><div class="sv">${R.cm.length} lançamento${R.cm.length === 1 ? "" : "s"} · toque para ${ab ? "fechar" : "ver, alterar e lançar custos"}</div></span><b style="color:var(--warn)">${reais(R.custo)}</b></button>`;
+  if (!ab) return topo;
+  return topo + `<div style="margin:4px 0 14px">
   <div class="box"><div class="sum" style="margin:0"><h3 style="margin:0">Custos por mês</h3><button class="btn p mini" data-act="novocusto">+ Lançar custo</button></div>
     <p class="st" style="margin:4px 0 6px">Toque no mês para ver os custos dele.</p>
         ${ult.length ? ult.filter(([k]) => k === h || ui.cOutros).map(([k, x]) => { const ab = ui.cexp ? !!ui.cexp[k] : k === h;
@@ -1346,10 +1347,14 @@ function vCustos() {
     <div class="dobra"><p class="st">Rendimento = quantos atendimentos a unidade comprada rende (estimativa; ajuste com o tempo).</p>
     ${mats.slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")).map(x => `<button class="slot livre" style="grid-template-columns:1fr auto;min-height:46px" data-mat="${x.id}"><span><div class="who">${esc(x.nome)}</div><div class="sv">${reais(x.custo)} · rende ${+x.rendimento || "?"} atend.</div></span><b>${+x.rendimento > 0 ? reais(matPorAt(x)) : "—"}</b></button>`).join("")}
     <div class="row"><button class="btn w" data-act="novomat">+ Material</button></div></div></div>
-  <div class="box"><h3>Importar planilha antiga</h3><p class="st" style="margin-top:0">Escolha o arquivo <b>importar-planilha.json</b> (fica na pasta do projeto no computador). Antes de gravar, o app mostra as clientes encontradas para você conferir.</p>
+  </div>`;
+}
+function vImportar() {
+  return `<div class="box"><h3>Importar planilha antiga</h3><p class="st" style="margin-top:0">Escolha o arquivo <b>importar-planilha.json</b> (fica na pasta do projeto no computador). Antes de gravar, o app mostra as clientes encontradas para você conferir.</p>
     <input type="file" id="impf" accept=".json,application/json">
     ${fin.ultimaImport ? `<p class="st">Última importação: ${esc(fin.ultimaImport.resumo || "")} em ${dma(chave(new Date(fin.ultimaImport.em)))}.</p><div class="row"><button class="btn mini d w" data-act="impdesfazer">Desfazer a última importação</button></div>` : ""}</div>`;
 }
+const kpiBtn = (t, v, sub, act, on) => `<button type="button" class="box" data-act="${act}" aria-expanded="${!!on}" style="margin:0;text-align:left;font:inherit;color:inherit;cursor:pointer${on ? ";border-color:var(--acc)" : ""}"><div class="st">${t}</div><div style="font-size:clamp(22px,6vw,30px);font-weight:700;color:var(--plum);white-space:nowrap">${v}</div>${sub ? `<div class="st">${sub}</div>` : ""}</button>`;
 /* ---------- formulários ---------- */
 function abrirCusto(id) {
   const c = id ? custos.find(x => x.id === id) : { data: hoje(), qtd: 1, parcelas: 1, tipo: "material" }; if (!c) return;
@@ -1556,34 +1561,14 @@ const horasTxt = m => m ? tempo(Math.round(m)) : "0h";
 /* Venda de pacotes nos cálculos: caixinha "Incluir venda de pacotes" (ui.comPac, salva no aparelho). */
 const vendasPac = (de, ate) => pacs.filter(p => p.ativadoEm && dataDe(p.ativadoEm) >= de && dataDe(p.ativadoEm) <= ate);
 const chkPac = (n, v) => `<button type="button" class="btn mini w" data-act="compac" aria-pressed="${!!ui.comPac}" style="margin:0 0 10px">${ui.comPac ? "☑" : "☐"} Incluir venda de pacotes${n ? ` (${n} · ${reais(v)})` : " (nenhuma no período)"}</button>`;
-/* ---------- Histórico de atendimentos (atendimentos que já passaram, para consultar e alterar) ---------- */
-const H_FILTROS = [["todos", "Todos"], ["feitos", "Concluídos"], ["deve", "💸 A receber"], ["faltou", "Faltas"], ["cancelado", "Cancelados"]];
+/* Possíveis duplicados (lista do Realizado no Faturamento) */
 const semAcento = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-function listaHist() {
-  const h = hoje(), q = semAcento(ui.hBusca || "").trim(), qd = q.replace(/\D/g, ""), f = ui.hFiltro || "todos";
-  return reservas.filter(r => (r.dia < h || (r.dia === h && concluido(r))) && ["confirmado", "faltou", "cancelado"].includes(r.status))
-    .filter(r => q ? (semAcento(r.nome).includes(q) || semAcento(servLbl(r)).includes(q) || (qd.length >= 4 && String(r.fone || "").replace(/\D/g, "").includes(qd))) : r.dia.slice(0, 7) === (ui.hMes || h.slice(0, 7)))
-    .filter(r => f === "todos" ? true : f === "feitos" ? r.status === "confirmado" : f === "deve" ? deveDe(r) > 0 : r.status === f)
-    .sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora));
-}
-function itensHist() {
-  const l = listaHist(); if (!l.length) return `<p class="st">Nenhum atendimento encontrado.</p>`;
-  const tot = l.filter(r => r.status === "confirmado").reduce((t, r) => t + totalDe(r), 0);
-  let dia = "", out = `<p class="st" style="margin:0 0 6px">${l.length} atendimento${l.length === 1 ? "" : "s"} · ${reais(tot)} em atendimentos feitos</p>`;
-  l.slice(0, 300).forEach(r => {
-    if (r.dia !== dia) { dia = r.dia; out += `<h3 class="cat" style="margin:14px 0 6px">${DL[parse(r.dia).getDay()]}, ${dma(r.dia)}</h3>`; }
-    const tag = r.status === "faltou" ? "🚫 Faltou" : r.status === "cancelado" ? "Cancelado" : deveDe(r) > 0 ? `💸 deve ${reais(deveDe(r))}` : r.pgto ? "✓ Pago" : r.pacote ? "Pacote" : "Concluído";
-    out += `<button class="slot passado" data-res="${r.id}"><span class="h">${esc(r.hora)}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(servLbl(r))} · ${reais(totalDe(r))}${r.crono?.fim ? ` · ⏱ ${tempo(minDe(cronoMs(r.crono)))}` : ""}${r.historico ? " · registro antigo" : ""}</div></span><span class="tag">${tag}</span></button>`;
-  });
-  return out + (l.length > 300 ? `<p class="st">Mostrando os 300 mais recentes. Use a busca para achar os outros.</p>` : "");
-}
-function vHist() {
-  const m = ui.hMes || hoje().slice(0, 7), busca = !!(ui.hBusca || "").trim();
-  return `<h2>🗂️ Histórico de atendimentos</h2><p class="st" style="margin-top:-6px">Toque num atendimento para ver os detalhes e alterar (procedimentos, valor, pagamento, data, falta…).</p>
-  <input id="hbusca" type="search" placeholder="Buscar por cliente, procedimento ou telefone" value="${esc(ui.hBusca || "")}" autocomplete="off">
-  ${busca ? `<p class="st" style="margin:6px 0">Buscando em todos os meses.</p>` : `<div class="sum" style="margin:10px 0"><button class="btn" data-hmes="${mesAdd(m, -1)}" aria-label="Mês anterior">‹</button><h3 style="margin:0">${nomeMes(m)}</h3><button class="btn" data-hmes="${mesAdd(m, 1)}" aria-label="Próximo mês" ${m >= hoje().slice(0, 7) ? "disabled" : ""}>›</button></div>`}
-  <div class="pills" role="group" aria-label="Filtrar" style="margin:8px 0">${H_FILTROS.map(([k, t]) => `<button data-hfiltro="${k}" aria-pressed="${(ui.hFiltro || "todos") === k}">${t}</button>`).join("")}</div>
-  <div id="hlist">${itensHist()}</div>`;
+/** Possíveis duplicados: mesmo dia e mesma cliente (mesmo cadastro ou mesmo primeiro nome), confirmados ou faltas. */
+function gruposDup() {
+  const g = {};
+  reservas.filter(r => r.status === "confirmado" || r.status === "faltou").forEach(r => {
+    const k = r.dia + "|" + (semAcento(r.nome).trim().split(/\s+/)[0] || r.cid); (g[k] = g[k] || []).push(r); });
+  return Object.values(g).filter(l => l.length > 1).map(l => l.sort((a, b) => a.hora.localeCompare(b.hora))).sort((a, b) => b[0].dia.localeCompare(a[0].dia));
 }
 /** Quadro "Faturamento do dia" (aba Faturamento). */
 function vFatDia() {
@@ -1597,6 +1582,22 @@ function vFatDia() {
   <p class="st" style="margin:0 0 8px"><b>${DL[parse(d).getDay()]}, ${dm(d)}</b>${d > hoje() ? " · agendado" : d === hoje() ? " · realizado + agendado de hoje" : ""}</p>
   <div style="display:flex;flex-wrap:wrap;gap:12px">${kp(ui.comPac && vpD ? "Valor total (com pacotes)" : "Valor total", reais(tot))}${kp("Atendimentos", l.length)}${kp("Procedimentos", np)}${kp("Horas trabalhadas", horasTxt(min))}${kp("Valor por hora", min ? reais(tot / (min / 60)) : "—")}</div>
   ${l.length ? `<p class="st" style="margin:8px 0 0">Horas: ${cron ? `${cron} pelo cronômetro${cron < l.length ? `, ${l.length - cron} pelo tempo reservado` : ""}` : "pelo tempo reservado (sem cronômetro finalizado)"}. ${ui.comPac ? (vpD ? `Inclui ${reais(vpD)} em venda de pacotes.` : "Sem venda de pacotes neste dia.") : "Valor total sem venda de pacotes."}</p>` : `<p class="st" style="margin:8px 0 0">Nenhum atendimento neste dia.</p>`}</div>`;
+}
+/** Lista de tudo o que entra no "Realizado" do mês (para conferir e apagar duplicados). */
+function vRealizado(m, { feitos, pv, faltas, doMes, realizado }) {
+  const dup = new Set(); gruposDup().forEach(l => { if (l[0].dia.slice(0, 7) === m) l.forEach(r => dup.add(r.id)); });
+  const ret = [...faltas.filter(r => r.sinalPago && !r.pacote), ...doMes.filter(r => r.status === "cancelado" && r.sinalRetido)];
+  const dev = doMes.filter(r => devolvidoDe(r) > 0);
+  const linha = (dt, hr, quem, sv, v, attr, cor) => `<button class="slot passado" ${attr} style="grid-template-columns:76px 1fr auto;min-height:52px${cor ? ";border-color:var(--warn)" : ""}"><span class="h" style="font-size:15px">${dt}<br><small>${hr || ""}</small></span><span><div class="who">${quem}</div><div class="sv">${sv}</div></span><b style="white-space:nowrap">${v}</b></button>`;
+  const at = feitos.slice().sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora));
+  return `<div class="box" id="realbox"><div class="sum" style="margin:0"><h3 style="margin:0">O que entra no Realizado</h3><button class="btn mini" data-act="tgreal">Fechar</button></div>
+  <p class="st" style="margin:4px 0 8px">Toque para abrir e alterar. ${dup.size ? `<b style="color:var(--warn)">⚠️ ${dup.size} atendimentos marcados como possível duplicado</b> (mesma cliente no mesmo dia): confira e apague o que sobrar.` : "Nenhum possível duplicado. ✓"}</p>
+  <h3 class="cat" style="margin:10px 0 4px">💅 Atendimentos feitos (${at.length})</h3>
+  ${at.length ? at.map(r => linha(dma(r.dia), r.hora, `${dup.has(r.id) ? "⚠️ " : ""}${esc(r.nome)}`, `${esc(servLbl(r))}${r.historico ? ` · ${r.lote ? "importado da planilha" : "registrado à mão"}` : ""}${r.pacote ? " · pacote" : ""}${dup.has(r.id) ? ` · <b style="color:var(--warn)">possível duplicado</b>` : ""}`, reais(totalDe(r)), `data-res="${r.id}"`, dup.has(r.id))).join("") : `<p class="st">Nenhum.</p>`}
+  ${pv.length ? `<h3 class="cat" style="margin:14px 0 4px">🎁 Pacotes vendidos (${pv.length})</h3>${pv.map(p => linha(dma(dataDe(p.ativadoEm)), "", esc(p.nome), esc(p.tipo || "Pacote"), reais(+p.valor || 0), p.cid ? `data-vercli="${esc(p.cid)}"` : "")).join("")}` : ""}
+  ${ret.length ? `<h3 class="cat" style="margin:14px 0 4px">🔒 Sinais retidos (${ret.length})</h3>${ret.map(r => linha(dma(r.dia), r.hora, esc(r.nome), `${r.status === "faltou" ? "faltou" : "cancelado"} · ${esc(servLbl(r))}`, "+ " + reais(+cfg.sinal), `data-res="${r.id}"`)).join("")}` : ""}
+  ${dev.length ? `<h3 class="cat" style="margin:14px 0 4px">↩️ Devolvido às clientes (${dev.length})</h3>${dev.map(r => linha(dma(r.dia), r.hora, esc(r.nome), esc(servLbl(r)), "− " + reais(devolvidoDe(r)), `data-res="${r.id}"`)).join("")}` : ""}
+  <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;margin-top:10px"><span><b>Total do Realizado</b></span><b>${reais(realizado)}</b></div></div>`;
 }
 function vCaixa() {
   const m = ui.mes, [y, mo] = m.split("-").map(Number), h = hoje();
@@ -1615,11 +1616,14 @@ function vCaixa() {
   const kpi = (t, v, sub) => `<div class="box" style="margin:0"><div class="st">${t}</div><div style="font-size:clamp(22px,6vw,30px);font-weight:700;color:var(--plum);white-space:nowrap">${v}</div>${sub ? `<div class="st">${sub}</div>` : ""}</div>`;
   return `<div class="sum"><button class="btn" data-mes="${prev}" aria-label="Mês anterior">‹</button><h2>${MESES[mo - 1]} ${y}</h2><button class="btn" data-mes="${prox}" aria-label="Próximo mês">›</button></div>
   <div class="box" style="background:var(--plum);color:var(--bg);border-color:transparent"><div style="opacity:.8">Faturamento do mês (realizado + agendado)</div><div style="font-size:clamp(32px,9vw,46px);font-weight:700">${reais(realizado + previsto)}</div></div>
-  <div class="g2" style="margin-bottom:14px">${kpi("Realizado", reais(realizado), `${feitos.length} atendimento${feitos.length === 1 ? "" : "s"}`)}${kpi("Ainda agendado", reais(previsto), `${futuros.length} atendimento${futuros.length === 1 ? "" : "s"}`)}
-  ${(() => { const mt = metaDe(m); return kpi("🎯 Meta de atendimentos", mt ? `${feitos.length} de ${mt}` : "—", `<button class="btn mini" data-act="meta" data-m="${m}">${mt ? "mudar" : "definir meta"}</button>`); })()}${kpi("Líquido (bruto − custos)", reais(resultadoMes(m).liq), `<button class="btn mini" data-tab="custos">ver custos</button>`)}
+  <div class="g2" style="margin-bottom:14px">${kpiBtn("Realizado", reais(realizado), `${feitos.length} atendimento${feitos.length === 1 ? "" : "s"} · ${ui.realAberto ? "▴ fechar lista" : "▸ ver o que entra"}`, "tgreal", ui.realAberto)}${kpi("Ainda agendado", reais(previsto), `${futuros.length} atendimento${futuros.length === 1 ? "" : "s"}`)}
+  ${(() => { const mt = metaDe(m); return kpi("🎯 Meta de atendimentos", mt ? `${feitos.length} de ${mt}` : "—", `<button class="btn mini" data-act="meta" data-m="${m}">${mt ? "mudar" : "definir meta"}</button>`); })()}${kpi("Líquido (bruto − custos)", reais(resultadoMes(m).liq), `custos ${reais(resultadoMes(m).custo)} · <button class="btn mini" data-act="vercustos">ver custos</button>`)}
   ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? (soma(conf) + (ui.comPac ? vendPac : 0)) / conf.length : 0), ui.comPac ? "por atendimento, com pacotes" : "por atendimento, sem pacotes")}</div>
+  ${ui.realAberto ? vRealizado(m, { feitos, pv, faltas, doMes, realizado }) : ""}
   ${chkPac(pv.length, vendPac)}
   ${vFatDia()}
+  ${vDivisao(m)}
+  ${vCustosBox(m)}
   <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
     <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div></div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
   ${(() => { const at = feitos.filter(r => !r.historico && !r.pacote), comPg = at.filter(r => r.pgto), sem = at.filter(r => !r.pgto && valores(r).falta > 0 && !deveDe(r)), dev = feitos.filter(r => deveDe(r) > 0);
@@ -2201,7 +2205,6 @@ document.addEventListener("click", async ev => {
     if (!confirm(`Mudar o pedido de ${x.nome} para ${dm(dia2)} às ${h2} e aprovar?`)) return; return confirmar(x, { dia: dia2, hora: h2 }); }
   if (d.res) return abrirReserva(d.res);
   if (d.procs) return abrirProcs(reservas.find(x => x.id === d.procs));
-  if (d.cmes) { ui.cmes = d.cmes; salvaUI(); return render(); }
   if (d.cust) return abrirCusto(d.cust);
   if (d.mat) return abrirMaterial(d.mat);
   if (d.ficha) return abrirFicha(d.ficha);
@@ -2216,7 +2219,7 @@ document.addEventListener("click", async ev => {
   if (d.act === "meta") return abrirMeta(d.m || hoje().slice(0, 7));
   if (d.act === "retirada") return abrirRetirada();
   if (d.act === "rendimento") return abrirRetirada("rendimentos");
-  if (d.cexp) { const h7 = hoje().slice(0, 7), k = d.cexp, atual = ui.cexp ? !!ui.cexp[k] : k === h7; ui.cexp = { ...(ui.cexp || { [h7]: true }), [k]: !atual }; if (!atual) ui.cmes = k; salvaUI(); return render(); }
+  if (d.cexp) { const h7 = hoje().slice(0, 7), k = d.cexp, atual = ui.cexp ? !!ui.cexp[k] : k === h7; ui.cexp = { ...(ui.cexp || { [h7]: true }), [k]: !atual }; if (!atual) ui.mes = k; salvaUI(); return render(); }
   if (d.act === "cxinicial") return abrirCxInicial();
   if (d.act === "tgficha") { ui.cfAberto = !ui.cfAberto; salvaUI(); return render(); }
   if (d.act === "tgmat") { ui.cmAberto = !ui.cmAberto; salvaUI(); return render(); }
@@ -2293,8 +2296,6 @@ document.addEventListener("click", async ev => {
   if (d.msgpac) return abrirSheet(vMsgPacote(pacs.find(x => x.cod === d.msgpac)));
   if (d.mes) { ui.mes = d.mes; salvaUI(); return render(); }
   if (d.fatdia) { ui.fatDia = d.fatdia; return render(); }
-  if (d.hmes) { ui.hMes = d.hmes; return render(); }
-  if (d.hfiltro) { ui.hFiltro = d.hfiltro; return render(); }
   if (d.copytxt) { const t = textoComprovante(r(d.copytxt)); try { await navigator.clipboard.writeText(t); b.textContent = "Copiado!"; } catch (e) { b.textContent = "Não foi possível copiar"; } return; }
   if (d.rmpk) { const l = lerPacs(); l.splice(+d.rmpk, 1); document.getElementById("pked").innerHTML = l.map(linhaPac).join(""); return; }
   if (d.comp) { const rc = r(d.comp); fecharSheet(); return abrirSheet(vComprovante(rc)); }
@@ -2335,8 +2336,10 @@ document.addEventListener("click", async ev => {
   if (a === "prtab") { const f = document.getElementById("prf"), x = reservas.find(y => y.id === f?.dataset.id); if (!x) return;
     const { servs, adics } = lerServsAdmin(f), tab = {}; valores({ ...x, servs, adics, valorFixo: null, valorItens: null }).pr.itens.forEach(i => tab[i.nome] = +i.preco || 0);
     document.querySelectorAll("#pritw [data-vi]").forEach(el => { if (tab[el.dataset.vi] != null) el.value = tab[el.dataset.vi].toFixed(2); }); return prTotal(); }
+  if (a === "tgreal") { ui.realAberto = !ui.realAberto; render(); if (ui.realAberto) document.getElementById("realbox")?.scrollIntoView({ block: "start" }); return; }
+  if (a === "tgcustos" || a === "vercustos") { ui.custAberto = a === "vercustos" ? true : !ui.custAberto; render(); if (a === "vercustos") document.getElementById("custtopo")?.scrollIntoView({ block: "start" }); return; }
   if (a === "compac") { ui.comPac = !ui.comPac; salvaUI(); return render(); }
-  if (a === "cexpatual") { const h7 = hoje().slice(0, 7); if (ui.cOutros) { ui.cOutros = false; ui.cexp = { [h7]: ui.cexp ? !!ui.cexp[h7] : true }; ui.cmes = h7; } else ui.cOutros = true; return render(); }
+  if (a === "cexpatual") { const h7 = hoje().slice(0, 7); if (ui.cOutros) { ui.cOutros = false; ui.cexp = { [h7]: ui.cexp ? !!ui.cexp[h7] : true }; } else ui.cOutros = true; return render(); }
   if (a === "tghist") { ui.histFech = !ui.histFech; salvaUI(); return render(); }
   if (a === "voltarcli") { ui.cli = null; salvaUI(); render(); }
   if (a === "novacli") abrirSheet(`<h3>Nova cliente</h3><form id="ncf"><label for="nn">Nome</label><input id="nn" required><label for="nf">WhatsApp</label><input id="nf" inputmode="tel" placeholder="(11) 91234-5678">
@@ -2483,7 +2486,6 @@ document.addEventListener("input", ev => {
     else if (!c && fo && fo.dataset.auto === "1") { fo.value = ""; fo.dataset.auto = ""; } }
   if (id === "rhfo") ev.target.dataset.auto = "";
   if (id === "rhn" || id === "rhfo" || id === "rhnpv" || id === "rhpv") atualizarHist();
-  if (id === "hbusca") { ui.hBusca = ev.target.value; const hl = document.getElementById("hlist"); if (hl) hl.innerHTML = itensHist(); return; }
   if (id === "busca") { ui.busca = ev.target.value; salvaUI(); document.getElementById("clist").innerHTML = itensClientes(); }
   if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarAgendar(); }
 });
