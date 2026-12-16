@@ -356,8 +356,15 @@ const vOfertaUrgente = () => podeUrgente() ? `<div class="box" style="margin-top
 function totalUrgente() { const v = valores(null); return { v, total: v.soma + valorUrg() }; }
 function linkUrgente() {
   const { v, total } = totalUrgente(), proc = exibTexto(cfg, FIN().servs, FIN().adics);
-  const txt = `Olá! Gostaria de agendar um *horário urgente* (adicional de ${reais(valorUrg())}), no horário mais rápido possível.\nProcedimentos: ${proc}\nValor: ${reais(v.soma)} + ${reais(valorUrg())} de urgência = *${reais(total)}*${ui.nome.trim() ? `\nNome: ${ui.nome.trim()}` : ""}\nQual o horário mais próximo disponível?`;
+  const txt = `Olá! Gostaria de agendar um *horário urgente* (adicional de ${reais(valorUrg())}), no horário mais rápido possível.\nProcedimentos: ${proc}\nValor: ${reais(v.soma)} + ${reais(valorUrg())} de urgência = *${reais(total)}*${ui.nome.trim() ? `\nNome: ${ui.nome.trim()}` : ""}${fichaTexto()}\nQual o horário mais próximo disponível?`;
   return `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(txt)}`;
+}
+/** Respostas da ficha para a mensagem do horário urgente. */
+function fichaTexto() {
+  const f = ui.ficha; if (!f.nova) return "";
+  if (f.nova !== "sim") return "\nJá sou cliente do studio.";
+  const d = dadosFicha();
+  return `\nPrimeira vez no studio.\nSobre as unhas: ${d.marcadas.join("; ") || "-"}${d.obs ? `\nObservação: ${d.obs}` : ""}${d.avisos.length && f.aceite ? `\n${ACEITE}` : ""}${tipoMarcado("d") ? "\nVou enviar fotos das unhas para avaliação." : ""}`;
 }
 function vUrgente() {
   const { v, total } = totalUrgente();
@@ -367,7 +374,9 @@ function vUrgente() {
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;margin-top:4px"><span><b>Total</b></span><b>${reais(total)}</b></div>
   <p class="st" style="margin:8px 0 0">Domingo, feriado ou horário com valor a mais podem somar a taxa do horário, conforme o horário oferecido.</p></div>
   <p class="note"><b>Não precisa pagar o sinal agora.</b> Primeiro o studio responde com o horário mais próximo disponível. Se você concordar com o horário, o agendamento é confirmado com você pelo WhatsApp.</p>
+  ${vFicha()}
   <label for="unome">Seu nome</label><input id="unome" autocomplete="name" value="${esc(ui.nome)}" placeholder="Nome e sobrenome">
+  <p class="err" id="uerr" hidden></p>
   <div class="row"><a class="btn p w" id="uwa" href="${esc(linkUrgente())}" target="_blank" rel="noopener">💬 Falar com o studio no WhatsApp</a></div>
   <div class="row"><button class="btn w" data-act="urgsair">Voltar aos horários</button></div>`;
 }
@@ -609,10 +618,14 @@ document.addEventListener("click", async ev => {
     catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById("pixc")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); n.textContent = "Código selecionado — toque em Copiar."; }
   }
 });
-app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) lerFicha(ev.target);
+app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) { lerFicha(ev.target); const u = document.getElementById("uwa"); if (u) u.href = linkUrgente(); }
   if (ev.target.id === "oriok") ui.oriOk = ev.target.checked;
   if ((ev.target.id === "fone" || ev.target.id === "pfone") && ev.target.value) ev.target.value = fmtFone(ev.target.value); }); // WhatsApp no formato (47) 92001-4431
-app.addEventListener("input", ev => { if (ev.target.id === "fobs") lerFicha();
+// horário urgente: só abre o WhatsApp com a ficha respondida (cliente nova ou não, e como estão as unhas)
+app.addEventListener("click", ev => { const a = ev.target.closest?.("#uwa"); if (!a) return; lerFicha(); const e = erroFicha(), el = document.getElementById("uerr");
+  if (e) { ev.preventDefault(); if (el) { el.textContent = e; el.hidden = false; } document.getElementById("ficha")?.scrollIntoView({ block: "start" }); return; }
+  if (el) el.hidden = true; a.href = linkUrgente(); });
+app.addEventListener("input", ev => { if (ev.target.id === "fobs") { lerFicha(); const u = document.getElementById("uwa"); if (u) u.href = linkUrgente(); }
   if (ev.target.id === "unome") { ui.nome = ev.target.value; const a = document.getElementById("uwa"); if (a) a.href = linkUrgente(); } });
 app.addEventListener("submit", ev => { ev.preventDefault(); if (ev.target.id === "fp") comprarPacote(); else reservar(); });
 
