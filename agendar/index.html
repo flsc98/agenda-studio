@@ -138,7 +138,10 @@ const atual = () => ehSep() ? (ui.ph[ui.pAt] = ui.ph[ui.pAt] || { dia: null, hor
 const parteAtual = () => { const ps = partes(); return ps.find(p => p.k === (ehSep() ? ui.pAt : 0)) || ps[0]; };
 /** Blocos ocupados do dia + os horários já escolhidos nas outras partes (para não marcar duas partes juntas). */
 const ocupCom = (k, p) => { const o = { ...(ocup[k] || {}) }; if (ehSep()) partes().forEach(q => { if (q.k !== p?.k && q.dia === k && q.hora) blocosDe(q.hora, R(q).max).forEach(t => o[t] = { st: "agendado" }); }); return o; };
-const inicios = (k, p) => iniciosLivres(cfg, k, dias[k], ocupCom(k, p), R(p).max, new Date(), cfg.encaixe || "estrito", R(p).min);
+/** Antecedência mínima para agendar (16/12/2026): horários que começam em menos de 12 h não aparecem. */
+const antecH = () => Math.max(0, +(cfg.antecH ?? 12));
+const cedoDemais = (k, t) => parse(k).getTime() + toM(t) * 6e4 < Date.now() + antecH() * 36e5;
+const inicios = (k, p) => iniciosLivres(cfg, k, dias[k], ocupCom(k, p), R(p).max, new Date(), cfg.encaixe || "estrito", R(p).min).filter(t => !cedoDemais(k, t));
 /** Tira o horário de uma parte que deixou de valer (outra cliente marcou, ou bate com outra parte). */
 function conferePartes() {
   partes().forEach(p => { if (p.hora && !(p.dia && inicios(p.dia, p).includes(p.hora))) { if (ehSep()) ui.ph[p.k].hora = null; else ui.hora = null; } });
@@ -326,7 +329,7 @@ function vHorario() {
   if (c.hora && !(c.dia && inicios(c.dia, p).includes(c.hora))) c.hora = null; // horário deixou de valer (alguém marcou antes)
   let h = passos(2) + `<h2>Escolha o dia e o horário</h2>` + vSeparar();
   if (sep && ps.length > 1) h += `<div class="row" role="group" aria-label="Horários">${ps.map((q, i) => `<button class="btn w ${q.k === p.k ? "p" : ""}" data-parte="${q.k}" aria-pressed="${q.k === p.k}" style="flex-direction:column;line-height:1.25">${esc(nomeParte(q))}<small style="display:block;font-weight:500">${q.hora ? `${DS[parse(q.dia).getDay()]} ${dm(q.dia)} às ${q.hora} ✓` : "escolher horário"}</small></button>`).join("")}</div>`;
-  h += `<p class="st">${sep && ps.length > 1 ? "Horário para: " : ""}<b>${esc(exibTexto(cfg, FIN(p).servs, FIN(p).adics))}</b> · reservamos ${tempo(r.max)}</p>
+  h += `<p class="st">${sep && ps.length > 1 ? "Horário para: " : ""}<b>${esc(exibTexto(cfg, FIN(p).servs, FIN(p).adics))}</b> · reservamos ${tempo(r.max)}${antecH() ? `<br>Agendamentos com pelo menos ${antecH()} horas de antecedência.` : ""}</p>
   <div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent;padding:10px 14px">⏳ <b>Os horários são limitados</b> e podem ser reservados por outra cliente a qualquer momento. O horário só fica garantido para você depois que você confirmar a reserva.</div>${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}`;
   if (!ks.length) h += `<div class="empty">Não há horário livre com esse tempo nos próximos dias.${!sep && principais().length > 1 ? `<br>Tente <b>"Em horários separados"</b> acima.` : ""}${cfg.whatsapp ? `<br><a href="https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}" target="_blank" rel="noopener">Fale com o studio no WhatsApp</a>` : ""}</div>`;
   else {
