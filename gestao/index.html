@@ -2028,6 +2028,10 @@ function vAjustes() {
   <label style="margin-top:10px">Períodos que podem passar um pouco do fim</label><p class="st" style="margin-top:0">Em cada período (aqui na semana ou numa data em Agenda → Horário do dia), marque "Pode passar um pouco do fim" para liberar às clientes o horário em que o tempo mínimo do procedimento cabe, mesmo que o tempo máximo passe do fim, desde que não tenha atendimento logo depois. Ex.: 09:00 às 12:00 marcado e alongamento de 3h a 3h30 → pode marcar às 09:00 (pode terminar até 12:30). Sem marcar, o tempo máximo precisa caber.</p>
   <label for="passamin">Passar no máximo</label><select id="passamin">${[30, 60, 90].map(m => `<option value="${m}" ${(+c.passarMin || 30) === m ? "selected" : ""}>${m === 30 ? "30 minutos" : m === 60 ? "1 hora" : "1 hora e meia"}</option>`).join("")}</select>
   <div class="g2"><div><label for="acr">Acréscimo domingo/feriado (R$)</label><input id="acr" type="number" min="0" step="0.01" value="${c.acrescimo}"></div><div><label for="dv">Clientes veem quantos dias</label><input id="dv" type="number" min="1" max="60" value="${c.diasVisiveis || 15}"></div></div>
+  <label for="antec">Antecedência mínima para a cliente agendar</label><select id="antec">${[0, 1, 2, 3, 4, 6, 8, 12, 24, 48, 72].map(h => `<option value="${h}" ${+(c.antecH ?? 12) === h ? "selected" : ""}>${h ? h + (h === 1 ? " hora" : " horas") : "sem limite (qualquer horário livre)"}</option>`).join("")}</select>
+  <p class="st" style="margin:4px 0 0">Horários que começam antes disso não aparecem na página de agendamento. Aqui no app você continua podendo agendar em cima da hora.</p>
+  <label for="urg">Adicional do horário urgente (R$) <span class="st">(0 = não oferece)</span></label><input id="urg" type="number" min="0" step="0.01" inputmode="decimal" value="${c.urgente ?? 40}">
+  <p class="st" style="margin:4px 0 0">Na escolha do horário, a cliente pode pedir o horário mais rápido possível com esse valor a mais. Ela não paga sinal: vê os valores e manda uma mensagem pronta no WhatsApp do studio. Você responde com o horário e agenda pelo + Agendar.</p>
   <label>Valor a mais por horário <span class="st">(ex.: 21:00 às 24:00 + R$ 20)</span></label>
   <div id="ahlist">${(c.acrHoras || []).map(linhaAh).join("")}</div><button type="button" class="btn mini" data-act="addah">+ Horário com valor a mais</button>
   <label for="ahtol">Cobra também quando o atendimento começa antes e passa do início em mais de</label><select id="ahtol">${[0, 15, 30, 45, 60, 90].map(m => `<option value="${m}" ${+(c.acrTol ?? 30) === m ? "selected" : ""}>${m ? m + " min" : "qualquer tempo (sem tolerância)"}</option>`).join("")}</select>
@@ -2627,7 +2631,7 @@ document.addEventListener("submit", async ev => {
     const novo = { nome: v("nome") || cfg.nome, dias: [...document.querySelectorAll("[data-wd]")].filter(x => x.checked).map(x => +x.dataset.wd),
       semana: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, limpaPer(lerPer("w" + i))])),
       passarSemana: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, lerPassa("w" + i)])),
-      diasVisiveis: Math.min(60, Math.max(1, Math.round(num("dv", 15)))), sinal: Math.max(0, num("sinal", 25)),
+      diasVisiveis: Math.min(60, Math.max(1, Math.round(num("dv", 15)))), antecH: Math.min(168, Math.max(0, Math.round(num("antec", 12)))), urgente: Math.max(0, num("urg", 40)), sinal: Math.max(0, num("sinal", 25)),
       holdMin: Math.min(1440, Math.max(5, Math.round(num("hold", 30)))), endereco: v("end"), acrescimo: Math.max(0, num("acr", 20)), orientacoes: document.getElementById("ori").value.trim(),
       msgSaudade: (t => t === MSG_SAUDADE_PADRAO.trim() ? "" : t)(document.getElementById("msgsd").value.trim()),
       pixChave: v("pk"), pixNome: v("pn"), pixCidade: v("pc"), whatsapp: v("wz"),

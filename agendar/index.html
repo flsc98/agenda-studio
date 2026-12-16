@@ -224,7 +224,7 @@ function render() {
   if (ui.passo === 4 && feita) { app.innerHTML = topo + vPagamento(); barra(); return; }
   let h = topo;
   if (ui.passo === 1) h += vCatalogo();
-  else if (ui.passo === 2) h += vHorario();
+  else if (ui.passo === 2) h += ui.urgente && podeUrgente() ? vUrgente() : vHorario();
   else if (ui.passo === 3) h += vConfirmar();
   app.innerHTML = h; barra();
   const fb = document.querySelector(".filtro [aria-pressed=true]"); if (fb) fb.parentElement.scrollLeft = fb.offsetLeft - 16;
@@ -342,7 +342,34 @@ function vHorario() {
     ${c.hora ? `<p class="note">Das ${c.hora} até no máximo ${fromM(toM(c.hora) + r.max)}.</p>` : ""}`;
   }
   const falta = ps.filter(q => !q.hora).length;
+  h += vOfertaUrgente();
   return h + `${sep && ps.length > 1 && falta ? `<p class="st" style="text-align:center">Falta escolher ${falta === 1 ? "1 horário" : falta + " horários"}.</p>` : ""}<div class="row"><button class="btn w" data-act="ir1">Voltar</button><button class="btn p w" data-act="ir3" ${falta ? "disabled" : ""}>Continuar</button></div>`;
+}
+/* ---------- horário urgente (16/12/2026) ----------
+ * A cliente pede o horário mais rápido possível com um valor a mais (cfg.urgente, padrão R$ 40). Não reserva nem paga sinal:
+ * só mostra os valores e abre o WhatsApp do studio com a mensagem pronta. A Carol responde com o horário e agenda pelo app dela. */
+const valorUrg = () => Math.max(0, +(cfg.urgente ?? 40));
+const podeUrgente = () => !ui.pac && valorUrg() > 0 && !!cfg.whatsapp;
+const vOfertaUrgente = () => podeUrgente() ? `<div class="box" style="margin-top:14px"><b>⚡ Precisa com urgência?</b>
+  <p class="st" style="margin:4px 0 8px">Horário urgente: <b>+ ${reais(valorUrg())}</b> para fazer no horário mais rápido possível. O studio responde pelo WhatsApp com o horário disponível.</p>
+  <button class="btn w" data-act="urgente">⚡ Quero horário urgente</button></div>` : "";
+function totalUrgente() { const v = valores(null); return { v, total: v.soma + valorUrg() }; }
+function linkUrgente() {
+  const { v, total } = totalUrgente(), proc = exibTexto(cfg, FIN().servs, FIN().adics);
+  const txt = `Olá! Gostaria de agendar um *horário urgente* (adicional de ${reais(valorUrg())}), no horário mais rápido possível.\nProcedimentos: ${proc}\nValor: ${reais(v.soma)} + ${reais(valorUrg())} de urgência = *${reais(total)}*${ui.nome.trim() ? `\nNome: ${ui.nome.trim()}` : ""}\nQual o horário mais próximo disponível?`;
+  return `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(txt)}`;
+}
+function vUrgente() {
+  const { v, total } = totalUrgente();
+  return passos(2) + `<h2>⚡ Horário urgente</h2><p class="st">Confira os valores. Você fala com o studio e recebe o horário mais próximo disponível.</p>
+  <div class="box">${v.itens.map(s => `<div class="svc"><span>${esc(exib(cfg, s.nome))}</span><b>${reais(s.pago)}</b></div>`).join("")}
+  <div class="svc"><span>Adicional de urgência</span><b>+ ${reais(valorUrg())}</b></div>
+  <div class="svc" style="border-top:1px solid var(--line);padding-top:8px;margin-top:4px"><span><b>Total</b></span><b>${reais(total)}</b></div>
+  <p class="st" style="margin:8px 0 0">Domingo, feriado ou horário com valor a mais podem somar a taxa do horário, conforme o horário oferecido.</p></div>
+  <p class="note"><b>Não precisa pagar o sinal agora.</b> Primeiro o studio responde com o horário mais próximo disponível. Se você concordar com o horário, o agendamento é confirmado com você pelo WhatsApp.</p>
+  <label for="unome">Seu nome</label><input id="unome" autocomplete="name" value="${esc(ui.nome)}" placeholder="Nome e sobrenome">
+  <div class="row"><a class="btn p w" id="uwa" href="${esc(linkUrgente())}" target="_blank" rel="noopener">💬 Falar com o studio no WhatsApp</a></div>
+  <div class="row"><button class="btn w" data-act="urgsair">Voltar aos horários</button></div>`;
 }
 /** Orientações antes de confirmar: a cliente precisa marcar "Li e concordo". */
 const ORI_ACEITE = "Li e concordo com as orientações.";
@@ -562,7 +589,9 @@ document.addEventListener("click", async ev => {
   if (d.verpac) { const p = pacotes[d.verpac]; const pk = cfg.pacotes.find(x => x.nome === p.tipo); ui.compra = { cod: d.verpac, tipo: p.tipo, valor: p.valor, validade: p.validadeDias || pk?.validade, nome: p.nome }; render(); return scrollTo(0, 0); }
   if (d.usarpac) { ui.compra = null; ui.pac = d.usarpac; ui.servs = []; ui.adics = {}; ui.passo = 1; ui.nome = pacotes[d.usarpac]?.nome || ui.nome; ui.fone = pacotes[d.usarpac]?.fone || ui.fone; render(); return scrollTo(0, 0); }
   const a = d.act;
-  if (a === "ir1") { ui.passo = 1; render(); scrollTo(0, 0); }
+  if (a === "ir1") { ui.passo = 1; ui.urgente = false; render(); scrollTo(0, 0); }
+  if (a === "urgente") { ui.urgente = true; render(); scrollTo(0, 0); }
+  if (a === "urgsair") { ui.urgente = false; render(); scrollTo(0, 0); }
   if (a === "ir2" && podeSeguir()) { ui.passo = 2; ui.erro = ""; render(); scrollTo(0, 0); }
   if (a === "juntos") { ui.sep = false; ui.erro = ""; return render(); }
   if (a === "separar") { ui.sep = true; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ui.erro = ""; return render(); }
@@ -583,7 +612,8 @@ document.addEventListener("click", async ev => {
 app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) lerFicha(ev.target);
   if (ev.target.id === "oriok") ui.oriOk = ev.target.checked;
   if ((ev.target.id === "fone" || ev.target.id === "pfone") && ev.target.value) ev.target.value = fmtFone(ev.target.value); }); // WhatsApp no formato (47) 92001-4431
-app.addEventListener("input", ev => { if (ev.target.id === "fobs") lerFicha(); });
+app.addEventListener("input", ev => { if (ev.target.id === "fobs") lerFicha();
+  if (ev.target.id === "unome") { ui.nome = ev.target.value; const a = document.getElementById("uwa"); if (a) a.href = linkUrgente(); } });
 app.addEventListener("submit", ev => { ev.preventDefault(); if (ev.target.id === "fp") comprarPacote(); else reservar(); });
 
 if (!configurado) app.innerHTML = `<h1>Quase pronto</h1><p>Falta colar a configuração do Firebase no arquivo <b>firebase-config.js</b>.</p>`;
