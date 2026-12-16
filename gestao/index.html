@@ -45,9 +45,9 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 <script type="module">
 import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, fmtFone, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
+import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, migrarReconstrucao, unhasDe, qtdUnhas, precoTxt, fmtFone, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.27";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.28";
 
 const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
@@ -76,8 +76,10 @@ function ouvir() {
       // "O que inclui" padrão: preenche só onde está vazio, uma vez (se a Carol apagar um texto, não volta)
       else { const nd = migrarDescricoes(s.data()); if (nd) setDoc(doc(db, "config", "studio"), { ...(Array.isArray(nd.servicos) ? { servicos: nd.servicos } : {}), ...(Array.isArray(nd.pacotes) ? { pacotes: nd.pacotes } : {}), migr: { ...(s.data().migr || {}), descricoes: true } }, { merge: true }).catch(e => console.warn("descrições:", e));
         // cromado e magnético não vão na esmaltação tradicional (uma vez)
-        else { const nt = migrarAdicTrad(s.data()); if (nt) setDoc(doc(db, "config", "studio"), { servicos: nt, migr: { ...(s.data().migr || {}), adicTrad: true } }, { merge: true }).catch(e => console.warn("adicionais:", e)); } } }
-    else setDoc(doc(db, "config", "studio"), { ...CFG_PADRAO, migr: { gelPes: true, descricoes: true, adicTrad: true } }).catch(falha);
+        else { const nt = migrarAdicTrad(s.data()); if (nt) setDoc(doc(db, "config", "studio"), { servicos: nt, migr: { ...(s.data().migr || {}), adicTrad: true } }, { merge: true }).catch(e => console.warn("adicionais:", e));
+          // reconstrução de unha avulsa e adicional (16/12/2026), uma vez
+          else { const nr = migrarReconstrucao(s.data()); if (nr) setDoc(doc(db, "config", "studio"), { servicos: nr, migr: { ...(s.data().migr || {}), reconst: true } }, { merge: true }).catch(e => console.warn("reconstrução:", e)); } } } }
+    else setDoc(doc(db, "config", "studio"), { ...CFG_PADRAO, migr: { gelPes: true, descricoes: true, adicTrad: true, reconst: true } }).catch(falha);
     render();
   }, falha));
   pararOuvir.push(onSnapshot(query(collection(db, "dias"), where(documentId(), ">=", ini)), s => { dias = {}; s.forEach(d => dias[d.id] = d.data()); render(); }, falha));
@@ -108,6 +110,8 @@ const extrasDe = r => (Array.isArray(r?.extras) ? r.extras : []).filter(e => e &
 const servLbl = r => { const l = r?.servs || []; if (!l.length) return r?.serv || ""; const ad = {}; Object.entries(r.adics || {}).forEach(([k, v]) => ad[k] = (v || []).map(rotProc)); return servCompleto(l.map(rotProc), ad, extrasDe(r)); };
 const servCompleto = (servs, adics, extras) => [servTexto(servs, adics), ...(extras || []).map(e => e.nome)].filter(Boolean).join(" + ");
 const linhaExtra = (e = {}) => `<div class="svc" data-ex style="align-items:center;gap:6px"><input data-exn value="${esc(e.nome || "")}" placeholder="ex.: Reconstrução de unha" maxlength="80" style="flex:1"><input data-exv type="number" min="0" step="0.01" inputmode="decimal" value="${e.valor != null ? (+e.valor).toFixed(2) : ""}" placeholder="R$" style="max-width:100px;text-align:right"><button type="button" class="x" data-rmextra aria-label="Remover">✕</button></div>`;
+/** Quantas unhas (procedimentos cobrados por unha, como a reconstrução). Só aparece se algum procedimento é por unha. */
+const vUnhas = (n = 1) => cfg.servicos.some(s => s.porUnha) ? `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:12px">🩹 Unhas (procedimentos por unha) <select name="unhas" style="width:auto">${Array.from({ length: 10 }, (_, i) => `<option ${i + 1 === qtdUnhas(n) ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>` : "";
 const vExtras = (lista = []) => `<div class="exw" style="margin-top:12px"><label style="margin-top:0">✚ Outros procedimentos <span class="st">(fora da tabela, com o valor)</span></label><div class="exl">${lista.map(linhaExtra).join("")}</div>
   <div class="row" style="margin-top:6px"><button type="button" class="btn mini w" data-act="addextra">+ Outro procedimento</button></div></div>`;
 const lerExtras = f => [...(f?.querySelectorAll("[data-ex]") || [])].map(el => ({ nome: el.querySelector("[data-exn]").value.trim(), valor: numBR(el.querySelector("[data-exv]").value) })).filter(e => e.nome);
@@ -1052,7 +1056,7 @@ const LEGENDA_FREQ = Object.values(FREQ).map(f => `${f.ic} ${f.nome} <span style
 /** Ícone de cada categoria de procedimento. */
 function icCat(cat) {
   const c = String(cat || "").toLowerCase();
-  return c.includes("along") ? "💅" : c.includes("gel") ? "✨" : c.includes("tradic") ? "🌸" : c.includes("adicion") || c.includes("remo") ? "➕" : c.includes("pacote") ? "🎁" : "🏷️";
+  return c.includes("along") ? "💅" : c.includes("gel") ? "✨" : c.includes("tradic") ? "🌸" : c.includes("adicion") || c.includes("remo") ? "➕" : c.includes("pacote") ? "🎁" : c.includes("reconstr") ? "🩹" : "🏷️";
 }
 /** Nome para listas (Estatísticas, Faturamento): procedimentos da esmaltação tradicional ganham "(tradicional)". */
 const rotProc = n => /tradicional/i.test(cfg.servicos.find(x => x.nome === n)?.cat || "") && !/tradicional/i.test(n) ? `${n} (tradicional)` : n;
@@ -1210,9 +1214,9 @@ function abrirProcs(r) {
   const fora = princ.filter(n => !cfg.servicos.some(s => s.nome === n && !s.adicional));
   abrirSheet(`<h3>✏️ Procedimentos do atendimento</h3><p class="st">${esc(r.nome)} · ${dm(r.dia)} às ${r.hora}</p>
   <form id="prf" data-id="${r.id}">
-  ${categorias(cfg).filter(cat => cfg.servicos.some(x => x.cat === cat && !x.adicional)).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat && !x.adicional).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(x.nome)}" ${tem.has(x.nome) ? "checked" : ""} style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${reais(x.preco)}</label>`).join("")).join("")}
+  ${categorias(cfg).filter(cat => cfg.servicos.some(x => x.cat === cat && !x.adicional)).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat && !x.adicional).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(x.nome)}" ${tem.has(x.nome) ? "checked" : ""} style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${precoTxt(x)}</label>`).join("")).join("")}
   ${fora.map(n => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(n)}" checked style="width:22px;min-height:22px;flex:none"> ${esc(n)}</label>`).join("")}
-  <div id="aadw" data-sel="${esc(JSON.stringify(sel))}"></div>${vExtras(extrasDe(r))}
+  ${vUnhas(unhasDe(cfg, r.servs, r.adics))}<div id="aadw" data-sel="${esc(JSON.stringify(sel))}"></div>${vExtras(extrasDe(r))}
   <div id="prinfo"></div><p class="err" id="prerr"></p>
   <div class="row"><button class="btn p w">Salvar</button><button type="button" class="btn w" data-res="${r.id}">Voltar</button></div></form>`);
   atualizarProcs(); prTotal();
@@ -1282,8 +1286,8 @@ function abrirRegistrarHist() {
   <label for="rhfo">WhatsApp</label><input id="rhfo" inputmode="tel" placeholder="(11) 91234-5678">
   <div id="rhpw"></div>
   <div class="g2"><div><label for="rhd">Data</label><input id="rhd" type="date" max="${hoje()}" value="${padrao}" required></div><div><label for="rhh">Horário (opcional)</label><input id="rhh" type="time" step="300"></div></div>
-  ${categorias(cfg).filter(cat => cfg.servicos.some(x => x.cat === cat && !x.adicional)).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat && !x.adicional).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(x.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${reais(x.preco)}</label>`).join("")).join("")}
-  <div id="aadw"></div>${vExtras()}
+  ${categorias(cfg).filter(cat => cfg.servicos.some(x => x.cat === cat && !x.adicional)).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat && !x.adicional).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(x.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${precoTxt(x)}</label>`).join("")).join("")}
+  ${vUnhas()}<div id="aadw"></div>${vExtras()}
   <label for="rhv">Valor do atendimento (R$)</label><input id="rhv" type="number" min="0" step="0.01" inputmode="decimal" required>
   <p class="st" id="rhvn" style="margin:4px 0 0">Marque os procedimentos: o valor da tabela aparece aqui e pode ser mudado.</p>
   <label for="rhst">Pagamento</label><select id="rhst"><option value="pago">Pagou tudo</option><option value="parcial">Pagou uma parte (o resto fica a pagar)</option><option value="faltou">A cliente não veio (sinal de ${reais(cfg.sinal)} retido)</option><option value="sinal">Pagou só o sinal (${reais(cfg.sinal)}): o resto fica a pagar</option><option value="apagar">Não pagou: fica tudo a pagar</option></select>
@@ -1980,11 +1984,13 @@ const linhaServ = (s, i) => `<div class="box" style="padding:10px 12px" data-sv=
   <label>O que inclui <span class="st">(opcional, aparece para as clientes)</span></label><textarea data-f="desc" rows="2" maxlength="400" placeholder="ex.: Inclui cuticulagem, lixamento, base, esmalte e top coat.">${esc(s.desc || "")}</textarea>
   <div class="g2"><div><label>Tempo mín.</label><select data-f="min">${opTempo(s.min)}</select></div><div><label>Tempo máx.</label><select data-f="max">${opTempo(s.max)}</select></div></div>
   <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input data-f="adicional" type="checkbox" ${s.adicional ? "checked" : ""} style="width:22px;min-height:22px"> Adicional (só junto com outro procedimento)</label>
+  <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input data-f="porUnha" type="checkbox" ${s.porUnha ? "checked" : ""} style="width:22px;min-height:22px"> Valor e tempo por unha (a cliente escolhe quantas unhas)</label>
   ${s.adicional ? `<label>Não oferecer junto com <span class="st">(categorias, separadas por vírgula)</span></label><input data-f="semCat" value="${esc((s.semCat || []).join(", "))}" placeholder="ex.: Esmaltação em gel">` : ""}</div>`;
 const lerServs = () => [...document.querySelectorAll("[data-sv]")].map(el => { const q = f => el.querySelector(`[data-f=${f}]`), g = f => q(f).value.trim(); const mi = +g("min"), ma = +g("max");
   const o = { cat: g("cat") || "Outros", nome: g("nome"), preco: Math.max(0, Number(g("preco").replace(",", ".")) || 0), min: Math.min(mi, ma), max: Math.max(mi, ma) };
   if (g("precoRet") !== "" && +g("diasRet") > 0) { o.precoRet = Math.max(0, Number(g("precoRet").replace(",", ".")) || 0); o.diasRet = +g("diasRet"); }
   if (g("desc")) o.desc = g("desc");
+  if (q("porUnha")?.checked) o.porUnha = true;
   if (q("adicional").checked) { o.adicional = true; const sc = q("semCat")?.value.split(",").map(x => x.trim()).filter(Boolean) || []; if (sc.length) o.semCat = sc; } return o; });
 const linhaPac = (p, i) => `<div class="box" style="padding:10px 12px" data-pk="${i}"><div class="svc"><input data-f="nome" value="${esc(p.nome)}" placeholder="Nome do pacote"><button type="button" class="x" data-rmpk="${i}" aria-label="Remover">✕</button></div>
   <div class="g2"><div><label>Valor à vista (R$)</label><input data-f="preco" type="number" min="0" step="0.01" value="${p.preco}"></div><div><label>Validade (dias)</label><input data-f="validade" type="number" min="1" value="${p.validade}"></div></div>
@@ -2092,7 +2098,7 @@ function abrirAgendar(p = {}) {
   <label for="afo">WhatsApp</label><input id="afo" inputmode="tel" value="${esc(c?.fone || "")}">
   <div id="apacw"></div>
   ${categorias(cfg).filter(cat => cfg.servicos.some(s => s.cat === cat && !s.adicional)).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(s => s.cat === cat && !s.adicional).map(s => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(s.nome)}" style="width:22px;min-height:22px;flex:none"> ${esc(s.nome)} · ${reais(s.preco)}</label>`).join("")).join("")}
-  <div id="aadw"></div>${vExtras()}
+  ${vUnhas()}<div id="aadw"></div>${vExtras()}
   <div class="g2"><div><label for="ad">Dia</label><input id="ad" type="date" min="${hoje()}" value="${p.dia || ui.sel}"></div><div><label for="ah">Início</label><select id="ah"></select></div></div>
   <div id="ahxw" hidden><label for="ahx">Horário de início</label><input id="ahx" type="time" step="300"></div>
   <label for="adu">Duração reservada</label><select id="adu"></select>
@@ -2123,8 +2129,8 @@ function lerServsAdmin(f) {
   if (w && w.dataset.k !== princ.join("|")) { w.dataset.k = princ.join("|");
     const blocos = princ.map(p => ({ p, ads: adicsPara(cfg, p) })).filter(x => x.ads.length);
     w.innerHTML = blocos.length ? `<div class="box" style="margin:12px 0 0;padding:10px 12px"><b>✚ Adicionais</b> <span class="st">(dentro de cada procedimento)</span>
-      ${blocos.map(({ p, ads }) => `<div style="margin-top:8px"><div class="st">${esc(p)}</div><div class="pills">${ads.map(a => `<button type="button" data-aalvo="${esc(a.nome)}" data-alvo="${esc(p)}" aria-pressed="${(limpo[a.nome] || []).includes(p)}">${esc(a.nome)} · ${reais(a.preco)}${notaAdic(cfg, a.nome, p) ? ` <small>(${esc(notaAdic(cfg, a.nome, p))})</small>` : ""}</button>`).join("")}</div></div>`).join("")}</div>` : ""; }
-  return servsComAdics(cfg, [...princ, ...Object.keys(limpo)], limpo);
+      ${blocos.map(({ p, ads }) => `<div style="margin-top:8px"><div class="st">${esc(p)}</div><div class="pills">${ads.map(a => `<button type="button" data-aalvo="${esc(a.nome)}" data-alvo="${esc(p)}" aria-pressed="${(limpo[a.nome] || []).includes(p)}">${esc(a.nome)} · ${precoTxt(a)}${notaAdic(cfg, a.nome, p) ? ` <small>(${esc(notaAdic(cfg, a.nome, p))})</small>` : ""}</button>`).join("")}</div></div>`).join("")}</div>` : ""; }
+  return servsComAdics(cfg, [...princ, ...Object.keys(limpo)], limpo, +f.querySelector("[name=unhas]")?.value || 1);
 }
 function atualizarAgendar() {
   const f = document.getElementById("agf"); if (!f) return;

@@ -50,12 +50,12 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto } from "../comum.js?v=5.27";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.28";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
-let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, oriOk: false, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
+let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, oriOk: false, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), unhas: qtdUnhas(ls.get("sacolinha-unhas", 1)), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
 // "agendar de novo" vindo da área da cliente: index.html?servs=Mão|Pé
 const qsv = new URLSearchParams(location.search).get("servs");
 if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(Boolean))].slice(0, 12); ls.set("sacolinha", ui.servs); }
@@ -99,8 +99,8 @@ const saldoTxt = p => Object.entries(p.saldo || {}).map(([k, v]) => `${exib(cfg,
 
 /* ---------- cálculo da sacolinha ---------- */
 /** Sacolinha final: cada adicional repetido para cada procedimento onde vai. */
-const FIN = p => servsComAdics(cfg, p ? p.nomes : ui.servs, p ? p.adics : ui.adics);
-const salvaSacola = () => { if (!ui.pac) { ls.set("sacolinha", ui.servs); ls.set("sacolinha-adics", ui.adics); } };
+const FIN = p => servsComAdics(cfg, p ? p.nomes : ui.servs, p ? p.adics : ui.adics, ui.unhas);
+const salvaSacola = () => { if (!ui.pac) { ls.set("sacolinha", ui.servs); ls.set("sacolinha-adics", ui.adics); ls.set("sacolinha-unhas", ui.unhas); } };
 const R = p => resumo(cfg, FIN(p).servs);
 /** itens da sacolinha pagos pelo pacote (no modo pacote) */
 const itensPac = pt => { if (!ui.pac) return {}; const p = pacotes[ui.pac], o = {}; FIN(pt).servs.forEach(n => { if ((p?.saldo?.[n] || 0) > (o[n] || 0)) o[n] = (o[n] || 0) + 1; }); return o; };
@@ -228,14 +228,16 @@ function render() {
   document.getElementById("strip")?.querySelector("[aria-current=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
 }
 /** "O que inclui" do procedimento/pacote (texto pequeno embaixo do nome). */
+/** Quantas unhas (procedimentos cobrados por unha, como a reconstrução). Vale para todos eles na sacolinha. */
+const vUnhas = () => `<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:8px 0 2px"><span>Quantas unhas?</span><button type="button" class="btn mini" data-unhas="-1" ${ui.unhas <= 1 ? "disabled" : ""} aria-label="Menos uma unha">−</button><b>${ui.unhas}</b><button type="button" class="btn mini" data-unhas="1" ${ui.unhas >= 10 ? "disabled" : ""} aria-label="Mais uma unha">+</button></div>`;
 const vDesc = x => x?.desc ? `<div class="st" style="margin:2px 0 4px">${esc(x.desc)}</div>` : "";
 function cartaoItem(s, limite) {
   const on = ui.servs.includes(s.nome), ret = s.precoRet != null && s.precoRet !== "" && s.diasRet;
   const naoPode = !on && limite != null && limite <= 0;
   return `<div class="item ${on ? "on" : ""}"><div><div style="font-weight:600">${esc(exib(cfg, s.nome))}</div>
   ${vDesc(s)}
-  <div class="st">${+s.max ? faixa(s) + " · " : ""}<span class="pr">${ui.pac && limite != null ? "no pacote" : reais(s.preco)}</span>${ret && !(ui.pac && limite != null) ? ` · retorno em até ${s.diasRet} dias: ${reais(s.precoRet)}` : ""}</div></div>
-  <button class="btn ${on ? "" : "p"}" data-serv="${esc(s.nome)}" aria-pressed="${on}" ${naoPode ? "disabled" : ""}>${on ? "Remover" : "Adicionar"}</button>${on ? vAdicsDe(s) : ""}</div>`;
+  <div class="st">${+s.max ? faixa(s) + " · " : ""}<span class="pr">${ui.pac && limite != null ? "no pacote" : precoTxt(s)}</span>${ret && !(ui.pac && limite != null) ? ` · retorno em até ${s.diasRet} dias: ${reais(s.precoRet)}` : ""}</div></div>
+  <button class="btn ${on ? "" : "p"}" data-serv="${esc(s.nome)}" aria-pressed="${on}" ${naoPode ? "disabled" : ""}>${on ? "Remover" : "Adicionar"}</button>${on && s.porUnha ? vUnhas() : ""}${on ? vAdicsDe(s) : ""}</div>`;
 }
 const ehAd = n => !!cfg.servicos.find(x => x.nome === n)?.adicional;
 const principais = () => ui.servs.filter(n => !ehAd(n));
@@ -251,8 +253,8 @@ function vAdicsDe(s) {
   if (s.adicional) return "";
   const ads = adicsPara(cfg, s.nome); if (!ads.length) return "";
   const meus = ads.filter(a => temAd(a.nome, s.nome)), aberto = ui.abrirAd === s.nome;
-  return `<div style="grid-column:1/-1">${meus.length ? `<div class="st" style="margin-bottom:4px">✚ ${meus.map(a => `${esc(a.nome)} (${reais(a.preco)})`).join(" · ")}</div>` : ""}
-  ${aberto ? `<div class="pills" style="margin:6px 0">${ads.map(a => `<button type="button" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${temAd(a.nome, s.nome)}">${esc(a.nome)} · ${reais(a.preco)}${notaAdic(cfg, a.nome, s.nome) ? `<br><small style="font-weight:500">(${esc(notaAdic(cfg, a.nome, s.nome))})</small>` : ""}</button>`).join("")}</div>
+  return `<div style="grid-column:1/-1">${meus.length ? `<div class="st" style="margin-bottom:4px">✚ ${meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`).join(" · ")}</div>` : ""}${meus.some(a => a.porUnha) ? vUnhas() : ""}
+  ${aberto ? `<div class="pills" style="margin:6px 0">${ads.map(a => `<button type="button" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${temAd(a.nome, s.nome)}">${esc(a.nome)} · ${precoTxt(a)}${notaAdic(cfg, a.nome, s.nome) ? `<br><small style="font-weight:500">(${esc(notaAdic(cfg, a.nome, s.nome))})</small>` : ""}</button>`).join("")}</div>
   ${ads.some(a => notaAdic(cfg, a.nome, s.nome)) ? `<p class="st" style="margin:0 0 6px">Remoção de gel: se a sua última esmaltação em gel foi feita aqui no studio e você vai fazer gel de novo, a remoção não é cobrada (não precisa marcar).</p>` : ""}` : ""}
   <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">${aberto ? "Pronto" : meus.length ? "✚ Mudar adicionais" : "✚ Escolher adicional"}</button></div>`;
 }
@@ -296,7 +298,7 @@ function vCatalogo() {
     return h;
   }
   h += vMeusPacotes() + `<h2>Monte sua sacolinha</h2><p class="st">Adicione um ou mais procedimentos.</p>`;
-  const cats = categorias(cfg).filter(c => cfg.servicos.some(s => (s.cat || "Outros") === c && !s.adicional)), opcoes = ["Todos", ...FILTROS.filter(f => f === "Pacotes" ? cfg.pacotes.length : cats.includes(f)), ...cats.filter(c => !FILTROS.includes(c))];
+  const cats = categorias(cfg).filter(c => cfg.servicos.some(s => (s.cat || "Outros") === c && !s.adicional)), opcoes = ["Todos", ...FILTROS.filter(f => cats.includes(f)), ...cats.filter(c => !FILTROS.includes(c))];
   if (!opcoes.includes(ui.filtro)) ui.filtro = "Todos";
   h += `<div class="filtro" role="group" aria-label="Filtrar por tipo de procedimento">${opcoes.map(f => `<button data-filtro="${esc(f)}" aria-pressed="${ui.filtro === f}">${esc(f)}</button>`).join("")}</div>`;
   const ver = c => ui.filtro === "Todos" || ui.filtro === c;
@@ -304,8 +306,7 @@ function vCatalogo() {
     const l = cfg.servicos.filter(s => (s.cat || "Outros") === c && !s.adicional); // adicionais aparecem dentro de cada procedimento escolhido
     h += `<h3 class="cat">${esc(c)}</h3>` + l.map(s => cartaoItem(s)).join("");
   });
-  if (cfg.pacotes.length && ver("Pacotes")) h += `<h3 class="cat">Pacotes</h3><p class="st" style="margin-top:-4px">Pagamento total antecipado. Você agenda cada atendimento quando quiser, dentro da validade.</p>` +
-    cfg.pacotes.map((p, i) => `<div class="item"><div><div style="font-weight:600">${esc(p.nome)}</div>${vDesc(p)}<div class="st"><span class="pr">${reais(p.preco)}</span> · validade de ${p.validade} dias</div></div><button class="btn p" data-comprar="${i}">Comprar</button></div>`).join("");
+  // 16/12/2026: pacotes não são mais vendidos aqui (os já comprados continuam em "Seus pacotes" e no link do pacote)
   h += `<p class="note">Adicionais e remoções: escolha dentro do procedimento, depois de adicioná-lo. Valores de retorno: aplicados na confirmação quando você repete o mesmo procedimento dentro do prazo. Domingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.</p>`;
   if (ui.servs.length && !podeSeguir()) h += `<p class="err">Adicionais e remoções precisam de um procedimento principal.</p>`;
   return h + avisoAlong();
@@ -514,7 +515,7 @@ async function reservar() {
     }
     const l = itens.map(({ p, r, v, rref, dados }) => ({ rid: rref.id, dia: p.dia, hora: p.hora, dur: r.max, servs: dados.servs, serv: exibTexto(cfg, dados.servs, dados.adics), total: v.total })); // serv aqui é só para mostrar (no aparelho)
     feita = { ...l[0], ...(n > 1 ? { partes: l, grupo } : {}), fotoD: !pac && tipoMarcado("d"), nome: ui.nome, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
-    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.oriOk = false; ui.servs = []; ui.adics = {}; ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
+    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.oriOk = false; ui.servs = []; ui.adics = {}; ui.unhas = 1; ls.set("sacolinha-unhas", 1); ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
     ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);
   } catch (e) {
     console.error(e);
@@ -542,6 +543,7 @@ document.addEventListener("click", async ev => {
   if (d.serv) { const n = d.serv; ui.servs = ui.servs.includes(n) ? ui.servs.filter(x => x !== n) : [...ui.servs, n];
     if (!ui.servs.includes(n)) { delete ui.adics[n]; Object.keys(ui.adics).forEach(a => { ui.adics[a] = (ui.adics[a] || []).filter(p => p !== n); if (!ui.adics[a].length) { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } }); if (ui.abrirAd === n) ui.abrirAd = null; }
     ui.hora = null; ui.ph = {}; ui.grp = {}; salvaSacola(); return render(); }
+  if (d.unhas) { ui.unhas = qtdUnhas(ui.unhas + +d.unhas); ui.hora = null; ui.ph = {}; salvaSacola(); return render(); }
   if (d.abrirad) { ui.abrirAd = ui.abrirAd === d.abrirad ? null : d.abrirad; return render(); }
   if (d.adalvo) { const a = d.adalvo, p = d.alvo, l = (ui.adics[a] || []).filter(x => principais().includes(x)), novo = l.includes(p) ? l.filter(x => x !== p) : [...l, p];
     if (novo.length) { ui.adics[a] = novo; if (!ui.servs.includes(a)) ui.servs = [...ui.servs, a]; } else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); }

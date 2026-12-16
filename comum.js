@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js?v=5.27";
+import { firebaseConfig } from "./firebase-config.js?v=5.28";
 
 export const configurado = !String(firebaseConfig.apiKey).includes("COLE_AQUI");
 export const app = configurado ? initializeApp(firebaseConfig) : null;
@@ -12,9 +12,11 @@ export const auth = app ? getAuth(app) : null;
 export const G = 30;
 
 // Configuração padrão do studio (usada até a Carol salvar os Ajustes)
-const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação tradicional", ADIC = "Adicionais";
+const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação tradicional", ADIC = "Adicionais", RECON = "Reconstrução";
+/** Reconstrução de unha (16/12/2026): avulsa R$25 ou adicional R$15, por unha (até 30 min cada). */
+const REC = "Reconstrução de unha", REC_AD = "Reconstrução de unha (adicional)";
 /** Filtros da página da cliente, na ordem em que aparecem (as categorias + Pacotes). */
-export const FILTROS = [ALONG, GEL, TRAD, "Pacotes", ADIC];
+export const FILTROS = [ALONG, GEL, TRAD, RECON, ADIC]; // 16/12/2026: pacotes não são mais vendidos na página das clientes
 export const ORIENTACOES_PADRAO = `📌 *Orientações importantes*
 Para que seu atendimento seja tranquilo e a agenda funcione bem para todas:
 
@@ -99,6 +101,8 @@ export const DESC_PADRAO = {
   "Esmaltação em gel com blindagem nos pés": "Inclui cuticulagem, lixamento, preparação da unha, blindagem com duas camadas de gel base, esmalte em gel e top coat.",
   "Pé": "Inclui cuticulagem, lixamento, base, esmalte e top coat.",
   "Mão": "Inclui cuticulagem, lixamento, base, esmalte e top coat.",
+  [REC]: "Valor por unha (até 30 min cada). Se for fazer junto com outro procedimento, escolha a reconstrução como adicional dentro dele: sai R$ 15,00 por unha.",
+  [REC_AD]: "Valor por unha (até 30 min cada), junto com outro procedimento.",
   "Pacote 4 mãos e 2 pés": "Pacote com quatro procedimentos de mão e dois de pé (esmaltação tradicional).",
   "Pacote 2 mãos e 2 pés": "Pacote com dois procedimentos de mão e dois de pé (esmaltação tradicional)."
 };
@@ -117,6 +121,16 @@ export function migrarAdicTrad(c) {
   if (c?.migr?.adicTrad || !Array.isArray(c?.servicos)) return null;
   return c.servicos.map(x => x && SEM_TRAD.includes(x.nome) && !(x.semCat || []).includes(TRAD) ? { ...x, semCat: [...(x.semCat || []), TRAD] } : x);
 }
+/** Inclui a reconstrução de unha (avulsa e adicional) nos procedimentos salvos, uma vez. Devolve a lista nova ou null.
+ * O app da Carol grava (migr.reconst: true), então se ela apagar ou mudar em Ajustes depois, não volta. */
+export function migrarReconstrucao(c) {
+  if (c?.migr?.reconst || !Array.isArray(c?.servicos)) return null;
+  let l = [...c.servicos];
+  const pad = n => CFG_PADRAO.servicos.find(x => x.nome === n);
+  if (!l.some(x => x?.nome === REC)) { let i = -1; l.forEach((x, k) => { if (x?.cat === TRAD) i = k; }); const ix = i >= 0 ? i + 1 : l.findIndex(x => x?.adicional); l.splice(ix >= 0 ? ix : l.length, 0, { ...pad(REC) }); }
+  if (!l.some(x => x?.nome === REC_AD)) { const i = l.findIndex(x => /^Remoção/.test(x?.nome || "")); l.splice(i >= 0 ? i : l.length, 0, { ...pad(REC_AD) }); }
+  return l;
+}
 export const CFG_PADRAO = {
   nome: "Studio Carol Cardoso",
   dias: [1, 2, 3, 4, 5, 6],
@@ -131,9 +145,11 @@ export const CFG_PADRAO = {
     { cat: GEL, nome: "Esmaltação em gel com blindagem nos pés", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Esmaltação em gel com blindagem nos pés"] },
     { cat: TRAD, nome: "Pé", preco: 50, precoRet: 45, diasRet: 7, min: 60, max: 90, desc: DESC_PADRAO["Pé"] },
     { cat: TRAD, nome: "Mão", preco: 40, precoRet: 35, diasRet: 7, min: 60, max: 90, desc: DESC_PADRAO["Mão"] },
+    { cat: RECON, nome: REC, preco: 25, min: 0, max: 30, porUnha: true, desc: DESC_PADRAO[REC] },
     { cat: ADIC, nome: "Desenhos simples, traços ou francesinha", preco: 10, min: 0, max: 15, adicional: true },
     { cat: ADIC, nome: "Acabamento cromado", preco: 10, min: 0, max: 15, adicional: true, semCat: [TRAD] },
     { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true, semCat: [TRAD] },
+    { cat: ADIC, nome: REC_AD, preco: 15, min: 0, max: 30, adicional: true, porUnha: true, semCat: [RECON], desc: DESC_PADRAO[REC_AD] },
     { cat: ADIC, nome: "Remoção de alongamento feito por outra profissional", preco: 30, min: 30, max: 30, adicional: true },
     { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true },
     { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true }
@@ -179,6 +195,7 @@ export function normalizaCfg(c) {
   const cfg = { ...CFG_PADRAO, ...c };
   if (!Array.isArray(cfg.servicos) || cfg.servicos.some(x => typeof x === "string" || !("cat" in x))) cfg.servicos = CFG_PADRAO.servicos;
   if (!Array.isArray(cfg.pacotes)) cfg.pacotes = CFG_PADRAO.pacotes;
+  if (!c?.migr?.reconst) { const r = migrarReconstrucao({ servicos: cfg.servicos }); if (r) cfg.servicos = r; }
   if (!c?.migr?.adicTrad) { const t = migrarAdicTrad({ servicos: cfg.servicos }); if (t) cfg.servicos = t; }
   if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; if (Array.isArray(d.pacotes)) cfg.pacotes = d.pacotes; }
   if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
@@ -251,12 +268,26 @@ export function alvosAdic(cfg, nomes = [], adics = {}, n) {
   return l.length ? [...new Set(l)] : princ.slice(0, 1);
 }
 /** nomes escolhidos (sem repetição) → { servs: lista final, adics: onde vai cada adicional }. */
-export function servsComAdics(cfg, nomes = [], adics = {}) {
-  const u = [...new Set(nomes)], servs = u.filter(n => !ehAdic(cfg, n)), ad = {};
-  const nPrinc = servs.length; // com um procedimento só, não precisa dizer onde vai
-  u.filter(n => ehAdic(cfg, n)).forEach(n => { const a = alvosAdic(cfg, u, adics, n); if (a.length && nPrinc > 1) ad[n] = a; (a.length ? a : [null]).forEach(() => servs.push(n)); });
+export function servsComAdics(cfg, nomes = [], adics = {}, unhas = 1) {
+  const u = [...new Set(nomes)], princ = u.filter(n => !ehAdic(cfg, n)), ad = {};
+  // procedimentos cobrados por unha (porUnha) entram uma vez para cada unha: preço e tempo somam certo em resumo() e precos()
+  const q = n => porUnha(cfg, n) ? qtdUnhas(unhas) : 1, rep = (x, k) => Array.from({ length: k }, () => x);
+  const servs = princ.flatMap(n => rep(n, q(n)));
+  const nPrinc = princ.length; // com um procedimento só, não precisa dizer onde vai
+  u.filter(n => ehAdic(cfg, n)).forEach(n => { const a = alvosAdic(cfg, u, adics, n), k = q(n); if (a.length && nPrinc > 1) ad[n] = a.flatMap(p => rep(p, k)); (a.length ? a : [null]).forEach(() => servs.push(...rep(n, k))); });
   return { servs, adics: ad };
 }
+/** Procedimento cobrado por unha (ex.: reconstrução). */
+export const porUnha = (cfg, n) => !!(cfg?.servicos || []).find(s => s.nome === n)?.porUnha;
+export const qtdUnhas = n => Math.min(10, Math.max(1, Math.round(+n) || 1));
+/** Quantas unhas foram marcadas num atendimento salvo (pelas repetições do procedimento por unha). */
+export function unhasDe(cfg, servs = [], adics) {
+  const n = (servs || []).find(x => porUnha(cfg, x)); if (!n) return 1;
+  const c = servs.filter(x => x === n).length, t = new Set(adics?.[n] || []).size || 1;
+  return qtdUnhas(c / t);
+}
+/** Valor para mostrar: "R$ 25,00" ou "R$ 25,00 por unha". */
+export const precoTxt = s => reais(s?.preco) + (s?.porUnha ? " por unha" : "");
 /** Nome para mostrar à cliente: procedimentos da esmaltação tradicional ganham "tradicional" ("Mão tradicional").
  * Só na tela/mensagens: o nome gravado (pacotes, retorno, "agendar de novo") continua "Mão"/"Pé". */
 export const exib = (cfg, n) => { const s = (cfg?.servicos || []).find(x => x.nome === n); return s && /tradicional/i.test(s.cat || "") && !/tradicional/i.test(n) ? `${n} tradicional` : n; };
@@ -268,7 +299,10 @@ export function rotulosItens(servs = [], adics) {
 }
 /** Texto dos procedimentos: "Esmaltação em gel + Pé + Acabamento cromado (Esmaltação em gel e Pé)". */
 export function servTexto(servs = [], adics) {
-  return [...new Set(servs)].map(n => adics?.[n]?.length ? `${n} (${adics[n].join(" e ")})` : n).join(" + ");
+  const c = {}; servs.forEach(n => c[n] = (c[n] || 0) + 1);
+  return [...new Set(servs)].map(n => { const t = [...new Set(adics?.[n] || [])], k = c[n] / Math.max(1, t.length);
+    const q = k > 1 && Number.isInteger(k) ? (/unha/i.test(n) ? ` · ${k} unhas` : ` ×${k}`) : "";
+    return `${n}${q}${t.length ? ` (${t.join(" e ")})` : ""}`; }).join(" + ");
 }
 /** Blocos de 30 min da agenda ocupados por um atendimento. Com horário quebrado (16:15) ocupa os blocos que ele toca (16:00, 16:30…). */
 export const blocosDe = (hora, dur) => { const ini = Math.floor(toM(hora) / G) * G, fim = Math.max(ini + G, Math.ceil((toM(hora) + (+dur || G)) / G) * G);
