@@ -964,7 +964,7 @@ function grupoChip(r) {
   const outros = reservas.filter(x => x.grupo === r.grupo && x.id !== r.id).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)), n = r.partes || outros.length + 1;
   return `<div class="st" style="font-weight:600">🔗 Horário ${r.parte || "?"} de ${n} do mesmo pedido${outros.length ? " · " + outros.map(x => `${dm(x.dia)} às ${esc(x.hora)} (${esc(servLbl(x))}, ${esc(x.status)})`).join("; ") : ""}${n > 1 && !r.pacote ? ` · sinal pago junto: ${reais(cfg.sinal * n)} num Pix só` : ""}</div>`;
 }
-const fichaChip = r => grupoChip(r) + (r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).includes("Nenhuma dessas") ? "Unhas sem nenhum problema" : (r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "");
+const fichaChip = r => grupoChip(r) + (r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).some(m => m === "Nenhuma dessas" || m === "Minhas unhas não têm nenhum problema") ? "Unhas sem nenhum problema" : (r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "");
 /** Prova do "Li e concordo com as orientações" marcado pela cliente ao pedir o horário. */
 function vOriBox(r) {
   if (!r.oriAceite) return "";

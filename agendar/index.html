@@ -160,7 +160,7 @@ const avisoAlong = () => temAlong() ? `<div class="box" style="background:var(--
 
 /* ---------- ficha da cliente nova (gravada na reserva, para respaldo) ---------- */
 const FICHA_OPC = [["manchas", "Manchas na unha", "d"], ["fungos", "Fungos (micose) ou suspeita de fungo", "d"], ["outro", "Outro problema na unha (descolamento, ferida, inflamação…)", "d"],
-  ["fraca", "Unha fraca, fina ou quebradiça", "f"], ["naodura", "Os últimos procedimentos não duraram muito na unha", "f"], ["nenhum", "Nenhuma dessas", ""]];
+  ["fraca", "Unha fraca, fina ou quebradiça", "f"], ["naodura", "Os últimos procedimentos não duraram muito na unha", "f"], ["nenhum", "Minhas unhas não têm nenhum problema", ""]];
 const AVISO_DOENCA = "Unha com alguma enfermidade (manchas, fungos ou outro problema) não recebe o procedimento: nessa unha ele não será feito.";
 const AVISO_FRACA = "Em unha fraca, ou quando os últimos procedimentos não duraram, há risco de o novo procedimento não ter efeito duradouro.";
 const FOTOS_DOENCA = "Depois de reservar, você vai enviar fotos das suas unhas no WhatsApp para a Carol avaliar antes de aprovar o horário.";
@@ -183,7 +183,7 @@ function vFicha() {
 function lerFicha(alvo) {
   const f = ui.ficha;
   f.nova = document.querySelector("[name=fnova]:checked")?.value || "";
-  if (alvo?.name === "fq") { // "Nenhuma dessas" não combina com as outras
+  if (alvo?.name === "fq") { // "Minhas unhas não têm nenhum problema" não combina com as outras
     if (alvo.value === "nenhum" && alvo.checked) document.querySelectorAll("[name=fq]").forEach(x => { if (x.value !== "nenhum") x.checked = false; });
     if (alvo.value !== "nenhum" && alvo.checked) { const n = document.querySelector('[name=fq][value="nenhum"]'); if (n) n.checked = false; }
   }
@@ -196,7 +196,7 @@ function lerFicha(alvo) {
 function erroFicha() {
   const f = ui.ficha;
   if (!f.nova) return "Responda se é sua primeira vez no studio.";
-  if (f.nova === "sim" && !f.marc.length) return "Marque como estão suas unhas (ou \"Nenhuma dessas\").";
+  if (f.nova === "sim" && !f.marc.length) return "Marque como estão suas unhas (ou \"Minhas unhas não têm nenhum problema\").";
   if ((tipoMarcado("d") || tipoMarcado("f")) && !f.aceite) return "Para agendar, leia os avisos e marque a caixa de concordância.";
   return "";
 }
