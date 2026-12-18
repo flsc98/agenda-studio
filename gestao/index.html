@@ -1801,7 +1801,7 @@ function vCaixa() {
   const devMes = reservas.filter(r => r.dia.slice(0, 7) === m).reduce((t, r) => t + devolvidoDe(r), 0);
   const realizado = soma(feitos) + vendPac + retidos - devMes, previsto = soma(futuros);
   const porProc = {};
-  conf.forEach(r => { const v = valores(r); v.pr.itens.forEach(i => { const o = porProc[i.base || i.nome] = porProc[i.base || i.nome] || { n: 0, v: 0, l: [] }; o.n++; o.v += i.preco;
+  feitos.forEach(r => { const v = valores(r); v.pr.itens.forEach(i => { const o = porProc[i.base || i.nome] = porProc[i.base || i.nome] || { n: 0, v: 0, l: [] }; o.n++; o.v += i.preco;
     // repartido = valor personalizado só com o total (ex.: importado da planilha): dividido na proporção da tabela (6.15)
     o.l.push({ r, i, rep: !!i.combinado && !(r.valorItens && typeof r.valorItens === "object" && r.valorItens[i.nome] != null), tot: v.tot }); }); });
   const lst = Object.entries(porProc).sort((a, b) => b[1].v - a[1].v), maxV = Math.max(1, ...lst.map(x => x[1].v));
@@ -1822,20 +1822,24 @@ function vCaixa() {
   ${ui.saldoCliAberto ? vSaldosClientes() : ""}
   ${vFatDia()}
   ${vDivisao(m)}
-  <div class="box"><h3>Por procedimento</h3><p class="st" style="margin-top:0">Toque em um procedimento para ver os atendimentos somados nele.${lst.some(([, o]) => o.l.some(x => x.rep)) ? " Valores quebrados vêm de atendimentos com valor combinado só no total (ex.: importados da planilha): o total é repartido entre os procedimentos na proporção da tabela." : ""}</p>
+  <div class="box"><h3>Por procedimento <span class="st">(já feitos)</span></h3><p class="st" style="margin-top:0">Só atendimentos já realizados (até hoje). Toque em um procedimento para ver os atendimentos somados nele.${lst.some(([, o]) => o.l.some(x => x.rep)) ? " Valores quebrados vêm de atendimentos com valor combinado só no total (ex.: importados da planilha): o total é repartido entre os procedimentos na proporção da tabela." : ""}</p>
     ${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><button type="button" class="svc" data-act="tgproc" data-p="${esc(n)}" aria-expanded="${ui.procAberto === n}" style="margin:0;width:100%;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer"><span>${ui.procAberto === n ? "▾" : "▸"} ${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></button>
     <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div>
     ${ui.procAberto === n ? `<div style="margin-top:6px">${o.l.slice().sort((a, b) => (a.r.dia + a.r.hora).localeCompare(b.r.dia + b.r.hora)).map(({ r, i, rep, tot }) => `<button class="slot ${r.dia <= hoje() ? "passado" : "livre"}" data-res="${r.id}" style="grid-template-columns:64px 1fr auto;min-height:48px"><span class="h" style="font-size:14px">${dm(r.dia)}<br><small>${r.hora || ""}</small></span><span><div class="who">${esc(r.nome)}</div><div class="sv">${i.pacote ? "pelo pacote" : i.extra ? "fora da tabela" : rep ? `parte do valor combinado de ${reais(tot)} (${esc(servLbl(r))})` : i.combinado ? "valor combinado pela Carol" : i.retorno ? `valor de retorno (normal ${reais(i.normal)})` : "valor da tabela"}</div></span><b style="white-space:nowrap">${reais(i.preco)}</b></button>`).join("")}</div>` : ""}</div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
   ${(() => { const at = feitos.filter(r => !r.historico && !r.pacote), comPg = at.filter(r => r.pgto), sem = at.filter(r => !r.pgto && valores(r).falta > 0 && !deveDe(r)), dev = feitos.filter(r => deveDe(r) > 0);
-    const f = { pix: 0, dinheiro: 0, cartao: 0, saldo: 0 }, n = { pix: 0, dinheiro: 0, cartao: 0, saldo: 0 }; let taxas = 0;
-    comPg.forEach(r => { const k = r.pgto.forma in f ? r.pgto.forma : "cartao"; f[k] += +r.pgto.liquido || 0; n[k]++; if (k === "cartao") taxas += (+r.pgto.valor || 0) - (+r.pgto.liquido || 0); });
-    feitos.forEach(r => parciaisDe(r).forEach(x => { const k = x.forma in f ? x.forma : "cartao"; f[k] += +x.valor || 0; n[k]++; })); // pagamentos parciais
+    const f = { pix: 0, dinheiro: 0, cartao: 0, saldo: 0 }, n = { pix: 0, dinheiro: 0, cartao: 0, saldo: 0 }, L = { pix: [], dinheiro: [], cartao: [], saldo: [] }; let taxas = 0;
+    comPg.forEach(r => { const k = r.pgto.forma in f ? r.pgto.forma : "cartao"; f[k] += +r.pgto.liquido || 0; n[k]++; L[k].push({ r, v: +r.pgto.liquido || 0, obs: k === "cartao" && +r.pgto.valor !== +r.pgto.liquido ? `cobrado ${reais(+r.pgto.valor || 0)} (com taxa)` : "" }); if (k === "cartao") taxas += (+r.pgto.valor || 0) - (+r.pgto.liquido || 0); });
+    feitos.forEach(r => parciaisDe(r).forEach(x => { const k = x.forma in f ? x.forma : "cartao"; f[k] += +x.valor || 0; n[k]++; L[k].push({ r, v: +x.valor || 0, obs: "pagamento parcial" }); })); // pagamentos parciais
+    L.sem = sem.map(r => ({ r, v: valores(r).falta, obs: "sem pagamento registrado" })); L.dev = dev.map(r => ({ r, v: deveDe(r), obs: "a pagar / parcial" }));
+    // lista dos atendimentos de cada forma de pagamento (abre tocando na linha; 6.16)
+    const lista = k => ui.formaAberta === k ? `<div style="margin:4px 0 8px">${L[k].slice().sort((a, b) => (a.r.dia + a.r.hora).localeCompare(b.r.dia + b.r.hora)).map(({ r, v, obs }) => `<button class="slot passado" data-res="${r.id}" style="grid-template-columns:64px 1fr auto;min-height:48px"><span class="h" style="font-size:14px">${dm(r.dia)}<br><small>${r.hora || ""}</small></span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(servLbl(r))}${obs ? " · " + esc(obs) : ""}</div></span><b style="white-space:nowrap">${reais(v)}</b></button>`).join("")}</div>` : "";
+    const lin = (rot, k, qt, val, cor) => `<button type="button" class="svc" data-act="tgforma" data-p="${k}" aria-expanded="${ui.formaAberta === k}" style="width:100%;background:none;border:0;padding:0;font:inherit;color:${cor || "inherit"};text-align:left;cursor:pointer"><span>${ui.formaAberta === k ? "▾" : "▸"} ${rot} <span class="st">· ${qt}x</span></span><b>${reais(val)}</b></button>${lista(k)}`;
     if (!comPg.length && !sem.length && !dev.length && !feitos.some(r => parciaisDe(r).length)) return "";
-    const li = (rot, k) => `<div class="svc"><span>${rot} <span class="st">· ${n[k]}x</span></span><b>${reais(f[k])}</b></div>`;
-    return `<div class="box"><h3>Recebido pelo atendimento (no dia ou antecipado)</h3><p class="st" style="margin-top:0">O que a cliente pagou depois do sinal, pela forma registrada no botão Cobrar.</p>
+    const li = (rot, k) => n[k] ? lin(rot, k, n[k], f[k]) : `<div class="svc"><span>${rot} <span class="st">· 0x</span></span><b>${reais(0)}</b></div>`;
+    return `<div class="box"><h3>Recebido pelo atendimento (no dia ou antecipado)</h3><p class="st" style="margin-top:0">O que a cliente pagou depois do sinal, pela forma registrada no botão Cobrar. Toque numa forma para ver os atendimentos.</p>
     ${li("💠 Pix", "pix")}${li("💵 Dinheiro", "dinheiro")}${li("💳 Cartão", "cartao")}${n.saldo ? li("💚 Saldo da cliente (já estava no studio)", "saldo") : ""}${taxas > 0 ? `<div class="svc"><span class="st">Taxas do cartão pagas pelas clientes</span><span class="st">${reais(taxas)}</span></div>` : ""}
-    ${sem.length ? `<div class="svc"><span>Sem pagamento registrado <span class="st">· ${sem.length}x</span></span><b>${reais(sem.reduce((t, r) => t + valores(r).falta, 0))}</b></div>` : ""}
-    ${dev.length ? `<div class="svc" style="color:var(--warn)"><span>💸 A receber (a pagar / parcial) <span class="st">· ${dev.length}x</span></span><b>${reais(dev.reduce((t, r) => t + deveDe(r), 0))}</b></div>` : ""}</div>`; })()}
+    ${sem.length ? lin("Sem pagamento registrado", "sem", sem.length, sem.reduce((t, r) => t + valores(r).falta, 0)) : ""}
+    ${dev.length ? lin("💸 A receber (a pagar / parcial)", "dev", dev.length, dev.reduce((t, r) => t + deveDe(r), 0), "var(--warn)") : ""}</div>`; })()}
   <div class="box"><h3>Outros números</h3><div class="svc"><span>Faltas</span><b>${faltas.length}</b></div><div class="svc"><span>Sinais retidos (faltas e cancelamentos)</span><b>${reais(retidos)}</b></div>${retidos ? `<details style="margin:-2px 0 8px"><summary class="st">Ver quais (toque para abrir e corrigir)</summary>${[...faltas.filter(r => r.sinalPago && !r.pacote), ...doMes.filter(r => r.status === "cancelado" && r.sinalRetido)].map(r => `<button class="btn mini w" style="margin-top:6px" data-res="${r.id}">${dm(r.dia)} ${r.hora} · ${esc(r.nome)} · ${r.status === "faltou" ? "faltou" : "cancelado"}</button>`).join("")}</details>` : ""}
   ${conf.some(r => valores(r).acrH) ? `<div class="svc"><span>Horários especiais (valor a mais)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acrH, 0))}</b></div>` : ""}
   <div class="svc"><span>Domingos e feriados (acréscimos)</span><b>${reais(conf.reduce((t, r) => t + valores(r).acr, 0))}</b></div><div class="svc"><span>Estornos feitos</span><b>${estFeitos}</b></div>${devMes ? `<div class="svc"><span>Valores devolvidos às clientes <span class="st">(já descontados do realizado)</span></span><b>− ${reais(devMes)}</b></div>` : ""}</div>
@@ -2420,6 +2424,7 @@ document.addEventListener("click", async ev => {
   if (d.act === "novocusto") return abrirCusto();
   if (d.act === "novomat") return abrirMaterial();
   if (d.act === "meta") return abrirMeta(d.m || hoje().slice(0, 7));
+  if (d.act === "tgforma") { ui.formaAberta = ui.formaAberta === d.p ? null : d.p; return render(); }
   if (d.act === "tgproc") { ui.procAberto = ui.procAberto === d.p ? null : d.p; return render(); }
   if (d.act === "retirada") return abrirRetirada();
   if (d.act === "rendimento") return abrirRetirada("rendimentos");
