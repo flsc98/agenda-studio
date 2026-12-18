@@ -101,6 +101,8 @@ function ouvir() {
   const semRegras = e => { console.warn("área da cliente:", e); semAreas = true; };
   pararOuvir.push(onSnapshot(collection(db, "areas"), s => { areas = {}; s.forEach(d => areas[d.id] = d.data()); pronto("areas"); }, semRegras));
   pararOuvir.push(onSnapshot(collection(db, "contas"), s => { contas = {}; s.forEach(d => contas[d.id] = d.data()); pronto("contas"); }, semRegras));
+  // pedidos de acesso à Minha área (cliente entrou com o Google sem link): a Carol confere e libera (6.15)
+  pararOuvir.push(onSnapshot(collection(db, "pedidosArea"), s => { pedidosArea = {}; s.forEach(d => pedidosArea[d.id] = d.data()); render(); }, e => { console.warn("pedidos de acesso (publique as regras):", e); pedidosArea = {}; }));
   pararOuvir.push(onSnapshot(collection(db, "agend"), s => { agends = {}; s.forEach(d => agends[d.id] = d.data()); pronto("agend"); }, semRegras));
 }
 const ativa = r => r.status === "pendente" || r.status === "confirmado";
@@ -210,11 +212,13 @@ const textoPerP = (l, fins) => textoPer((l || []).map(p => fins.has(toM(p.split(
  * O app da Carol monta e atualiza tudo sozinho.
  */
 const excluidas = new Set(); // clientes excluídas nesta sessão: a sincronização não recria
-let areas = {}, contas = {}, agends = {}, carregado = {}, semAreas = false, novosCod = {}, novosAg = {}, syncT = null, syncando = false;
+let areas = {}, contas = {}, pedidosArea = {}, agends = {}, carregado = {}, semAreas = false, novosCod = {}, novosAg = {}, syncT = null, syncando = false;
 const pronto = k => { carregado[k] = true; clearTimeout(syncT); syncT = setTimeout(sincronizarAreas, 1500); };
 const codArea = cid => clientes[cid]?.area || (novosCod[cid] = novosCod[cid] || codigo());
 const agCod = r => r.ag || (novosAg[r.id] = novosAg[r.id] || codigo());
 const linkAgend = r => new URL("../agendar/cliente.html?ag=" + agCod(r), location.href).href;
+/** Link da Minha área com o código da área: ao entrar com o Google por ele, a conta liga sozinha (6.15). */
+const linkArea = cod => new URL("../agendar/cliente.html?area=" + cod, location.href).href;
 const linkAreaPac = p => new URL("../agendar/cliente.html?pac=" + p.cod, location.href).href;
 /** Dados públicos de um agendamento (para o link da mensagem). */
 function montarAgend(r) {
@@ -1071,11 +1075,38 @@ function itensClientes() {
 }
 function vClientes() {
   if (ui.cli) return vFicha(ui.cli);
-  return `<div class="sum"><h2>Clientes</h2><span class="st">${listaClientes().length} no total</span></div>
+  return vPedidosArea() + `<div class="sum"><h2>Clientes</h2><span class="st">${listaClientes().length} no total</span></div>
   <input id="busca" type="search" placeholder="Buscar por nome ou telefone" value="${esc(ui.busca)}" autocomplete="off">
   <div class="row" style="margin-bottom:12px"><button class="btn p w" data-act="novacli">+ Nova cliente</button></div>
   <p class="legenda">${LEGENDA_FREQ}</p>
   <div id="clist">${itensClientes()}</div>`;
+}
+/* ---------- pedidos de acesso à Minha área (6.15) ----------
+ * A cliente entrou com o Google sem link e pediu acesso (pedidosArea/{uid}: nome, fone, email, criado).
+ * A Carol escolhe de qual cliente é e libera: grava contas/{uid} com o código da área dela e apaga o pedido. */
+function vPedidosArea() {
+  const l = Object.entries(pedidosArea).sort((a, b) => ms(a[1].criado) - ms(b[1].criado)); if (!l.length) return "";
+  const todas = listaClientes().slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  const sugere = p => { const id = idCliente(p.fone || "", p.nome || ""), f = soDigitos(p.fone).replace(/^55(?=\d{10,11}$)/, "");
+    return todas.find(c => c.id === id) || (f.length >= 8 ? todas.find(c => soDigitos(c.fone).endsWith(f.slice(-8))) : null) || todas.find(c => String(c.nome).trim().toLowerCase() === String(p.nome || "").trim().toLowerCase()); };
+  return `<div class="box" style="border-color:var(--acc)"><h3>🔑 Pedidos de acesso à Minha área (${l.length})</h3><p class="st" style="margin-top:0">Clientes que entraram com o Google e pediram acesso. Confira quem é, escolha a cliente certa e toque em Liberar.</p>
+  ${l.map(([uid, p]) => { const s = sugere(p);
+    return `<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><b>${esc(p.nome || "sem nome")}</b> · ${esc(fmtFone(p.fone || "") || "sem WhatsApp")}<br><span class="st">${esc(p.email || "")}${p.criado ? ` · pedido em ${dm(chave(new Date(ms(p.criado))))}` : ""}</span>
+    <label for="pa_${esc(uid)}">É a cliente</label><select id="pa_${esc(uid)}"><option value="">— escolha —</option>${s ? `<option value="${esc(s.id)}" selected>${esc(s.nome)} · ${esc(s.fone || "")} (sugerida)</option>` : ""}${todas.filter(c => c.id !== s?.id).map(c => `<option value="${esc(c.id)}">${esc(c.nome)}${c.fone ? " · " + esc(c.fone) : ""}</option>`).join("")}</select>
+    <div class="row"><button class="btn ok w" data-libpa="${esc(uid)}">✓ Liberar</button>${p.fone ? `<a class="btn w" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${foneWa(p.fone)}">💬 WhatsApp</a>` : ""}<button class="btn d w" data-recpa="${esc(uid)}">Recusar</button></div></div>`; }).join("")}</div>`;
+}
+function liberarPedidoArea(uid) {
+  const cid = val("pa_" + uid), c = listaClientes().find(x => x.id === cid), p = pedidosArea[uid];
+  if (!c || !p) { erro = "Escolha de qual cliente é o pedido."; return render(); }
+  if (!confirm(`Liberar a Minha área de ${c.nome} para a conta ${p.email || "Google"}?`)) return;
+  const cod = codArea(cid);
+  return agir(async () => {
+    const b = writeBatch(db);
+    if (!clientes[cid]?.area) b.set(doc(db, "clientes", cid), clientes[cid] ? { area: cod } : { nome: c.nome || "", fone: c.fone || "", area: cod, criado: serverTimestamp(), atualizado: serverTimestamp() }, { merge: true });
+    b.set(doc(db, "contas", uid), { cod, criado: serverTimestamp() });
+    b.delete(doc(db, "pedidosArea", uid));
+    await b.commit();
+  }, `Área liberada para ${c.nome}. Ela já pode ver a Minha área.`);
 }
 /* ---------- juntar cadastros da mesma cliente (nome mudou, telefone diferente, cadastro sem telefone) ---------- */
 const palavras = n => String(n || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
@@ -1159,12 +1190,11 @@ function vAreaCliente(cid, c) {
   const cod = codArea(cid), google = Object.values(contas).some(x => x.cod === cod);
   // link de acesso: o próximo agendamento (ou o último), senão o pacote
   const h = histDe(cid).filter(r => r.status === "confirmado").sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora));
-  const r = h.find(x => x.dia >= hoje()) || h[h.length - 1], pk = pacsDe(cid).find(p => p.status === "ativo" || p.status === "aguardando");
-  const link = r ? linkAgend(r) : pk ? linkAreaPac(pk) : "";
-  const msg = `Oi, ${String(c.nome).split(" ")[0]}! Você tem uma área no ${cfg.nome} com seus horários, histórico, valores de retorno e pacotes.\n\nPara entrar, abra o link e toque em "Ir para minha área" (é só entrar com a sua conta Google):\n${link}`;
-  return `<div class="box"><h3>Área da cliente</h3><p class="st" style="margin-top:0">${google ? "<b>Conta Google ligada ✓</b> Ela já entra na área pelo botão “Minha área” do site." : "Ainda não entrou com a conta Google. Ela entra pelo link do agendamento → “Ir para minha área”."}</p>
+  const link = linkArea(cod); // 6.15: link próprio da área (antes: link do agendamento ou do pacote)
+  const msg = `Oi, ${String(c.nome).split(" ")[0]}! Você tem uma área no ${cfg.nome} com seus horários, histórico, valores de retorno e pacotes.\n\nPara entrar, abra o link e toque em "Entrar com Google" (é só usar a sua conta Google):\n${link}`;
+  return `<div class="box"><h3>Área da cliente</h3><p class="st" style="margin-top:0">${google ? "<b>Conta Google ligada ✓</b> Ela já entra na área pelo botão “Minha área” do site." : "Ainda não entrou com a conta Google. Envie o link da área: ela abre, entra com o Google e a área aparece."}</p>
   ${semAreas ? `<p class="err" style="margin-top:0">A área ainda não está ativa: publique as regras novas do Firebase (passo a passo no LEIAME).</p>` : ""}
-  ${link && !google ? `<div class="row">${c.fone ? `<a class="btn ok w" href="https://api.whatsapp.com/send?phone=${foneWa(c.fone)}&text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Enviar acesso no WhatsApp</a>` : `<span class="st">${esc(link)}</span>`}</div>` : ""}</div>`;
+  <div class="row">${c.fone ? `<a class="btn ${google ? "" : "ok "}w" href="https://api.whatsapp.com/send?phone=${foneWa(c.fone)}&text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${google ? "Reenviar link da Minha área" : "Enviar link da Minha área no WhatsApp"}</a>` : ""}<button type="button" class="btn w" data-copiar="${esc(link)}">Copiar link</button></div></div>`;
 }
 
 /* ---------- registrar pacote vendido fora do site ---------- */
@@ -1771,7 +1801,9 @@ function vCaixa() {
   const devMes = reservas.filter(r => r.dia.slice(0, 7) === m).reduce((t, r) => t + devolvidoDe(r), 0);
   const realizado = soma(feitos) + vendPac + retidos - devMes, previsto = soma(futuros);
   const porProc = {};
-  conf.forEach(r => valores(r).pr.itens.forEach(i => { const o = porProc[i.base || i.nome] = porProc[i.base || i.nome] || { n: 0, v: 0 }; o.n++; o.v += i.preco; }));
+  conf.forEach(r => { const v = valores(r); v.pr.itens.forEach(i => { const o = porProc[i.base || i.nome] = porProc[i.base || i.nome] || { n: 0, v: 0, l: [] }; o.n++; o.v += i.preco;
+    // repartido = valor personalizado só com o total (ex.: importado da planilha): dividido na proporção da tabela (6.15)
+    o.l.push({ r, i, rep: !!i.combinado && !(r.valorItens && typeof r.valorItens === "object" && r.valorItens[i.nome] != null), tot: v.tot }); }); });
   const lst = Object.entries(porProc).sort((a, b) => b[1].v - a[1].v), maxV = Math.max(1, ...lst.map(x => x[1].v));
   const estFeitos = reservas.filter(r => r.estorno === "feito" && r.dia.slice(0, 7) === m).length;
   const prev = chave(new Date(y, mo - 2, 1)).slice(0, 7), prox = chave(new Date(y, mo, 1)).slice(0, 7);
@@ -1790,8 +1822,10 @@ function vCaixa() {
   ${ui.saldoCliAberto ? vSaldosClientes() : ""}
   ${vFatDia()}
   ${vDivisao(m)}
-  <div class="box"><h3>Por procedimento</h3>${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><div class="svc" style="margin:0"><span>${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></div>
-    <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div></div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
+  <div class="box"><h3>Por procedimento</h3><p class="st" style="margin-top:0">Toque em um procedimento para ver os atendimentos somados nele.${lst.some(([, o]) => o.l.some(x => x.rep)) ? " Valores quebrados vêm de atendimentos com valor combinado só no total (ex.: importados da planilha): o total é repartido entre os procedimentos na proporção da tabela." : ""}</p>
+    ${lst.length ? lst.map(([n, o]) => `<div style="margin:8px 0"><button type="button" class="svc" data-act="tgproc" data-p="${esc(n)}" aria-expanded="${ui.procAberto === n}" style="margin:0;width:100%;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer"><span>${ui.procAberto === n ? "▾" : "▸"} ${icProc(n)} ${esc(rotProc(n))} <span class="st">· ${o.n}x</span></span><b>${reais(o.v)}</b></button>
+    <div style="height:8px;border-radius:9px;background:var(--line)"><div style="height:8px;border-radius:9px;background:var(--acc);width:${(o.v / maxV * 100).toFixed(1)}%"></div></div>
+    ${ui.procAberto === n ? `<div style="margin-top:6px">${o.l.slice().sort((a, b) => (a.r.dia + a.r.hora).localeCompare(b.r.dia + b.r.hora)).map(({ r, i, rep, tot }) => `<button class="slot ${r.dia <= hoje() ? "passado" : "livre"}" data-res="${r.id}" style="grid-template-columns:64px 1fr auto;min-height:48px"><span class="h" style="font-size:14px">${dm(r.dia)}<br><small>${r.hora || ""}</small></span><span><div class="who">${esc(r.nome)}</div><div class="sv">${i.pacote ? "pelo pacote" : i.extra ? "fora da tabela" : rep ? `parte do valor combinado de ${reais(tot)} (${esc(servLbl(r))})` : i.combinado ? "valor combinado pela Carol" : i.retorno ? `valor de retorno (normal ${reais(i.normal)})` : "valor da tabela"}</div></span><b style="white-space:nowrap">${reais(i.preco)}</b></button>`).join("")}</div>` : ""}</div>`).join("") : `<p class="st">Sem atendimentos neste mês.</p>`}</div>
   ${(() => { const at = feitos.filter(r => !r.historico && !r.pacote), comPg = at.filter(r => r.pgto), sem = at.filter(r => !r.pgto && valores(r).falta > 0 && !deveDe(r)), dev = feitos.filter(r => deveDe(r) > 0);
     const f = { pix: 0, dinheiro: 0, cartao: 0, saldo: 0 }, n = { pix: 0, dinheiro: 0, cartao: 0, saldo: 0 }; let taxas = 0;
     comPg.forEach(r => { const k = r.pgto.forma in f ? r.pgto.forma : "cartao"; f[k] += +r.pgto.liquido || 0; n[k]++; if (k === "cartao") taxas += (+r.pgto.valor || 0) - (+r.pgto.liquido || 0); });
@@ -2370,6 +2404,9 @@ document.addEventListener("click", async ev => {
   if (d.propok) { const x = r(d.propok), dia2 = val("ppd"), h2 = val("pph"); if (!x || !dia2 || !h2) return;
     if (!confirm(`Mudar o pedido de ${x.nome} para ${dm(dia2)} às ${h2} e aprovar?`)) return; return confirmar(x, { dia: dia2, hora: h2 }); }
   if (d.res) return abrirReserva(d.res);
+  if (d.libpa) return liberarPedidoArea(d.libpa);
+  if (d.recpa) { const p = pedidosArea[d.recpa]; if (!confirm(`Recusar o pedido de acesso de ${p?.nome || "esta pessoa"}?`)) return; return agir(() => { const b = writeBatch(db); b.delete(doc(db, "pedidosArea", d.recpa)); return b.commit(); }, "Pedido recusado."); }
+  if (d.copiar) { (navigator.clipboard ? navigator.clipboard.writeText(d.copiar) : Promise.reject()).then(() => { aviso = "Link copiado."; render(); }, () => prompt("Copie o link:", d.copiar)); return; }
   if (d.procs) return abrirProcs(reservas.find(x => x.id === d.procs));
   if (d.cust) return abrirCusto(d.cust);
   if (d.mat) return abrirMaterial(d.mat);
@@ -2383,6 +2420,7 @@ document.addEventListener("click", async ev => {
   if (d.act === "novocusto") return abrirCusto();
   if (d.act === "novomat") return abrirMaterial();
   if (d.act === "meta") return abrirMeta(d.m || hoje().slice(0, 7));
+  if (d.act === "tgproc") { ui.procAberto = ui.procAberto === d.p ? null : d.p; return render(); }
   if (d.act === "retirada") return abrirRetirada();
   if (d.act === "rendimento") return abrirRetirada("rendimentos");
   if (d.cexp) { const k = d.cexp, ab = x => ui.cexp && x in ui.cexp ? !!ui.cexp[x] : x === ui.mes, atual = ab(k); ui.cexp = { ...(ui.cexp || {}), [ui.mes]: ab(ui.mes), [k]: !atual }; if (!atual) ui.mes = k; salvaUI(); return render(); }

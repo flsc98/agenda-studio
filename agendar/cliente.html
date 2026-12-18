@@ -59,7 +59,7 @@ details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 <script type="module">
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, collection, query, where, getDocs, writeBatch, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM } from "../comum.js?v=5.28";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM, fmtFone, soDigitos } from "../comum.js?v=5.28";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
@@ -70,15 +70,15 @@ import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, 
 const app = document.getElementById("app");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const valido = c => typeof c === "string" && /^[a-z0-9]{6,30}$/.test(c);
-const qs = new URLSearchParams(location.search), qAg = valido(qs.get("ag")) ? qs.get("ag") : null, qPac = valido(qs.get("pac")) ? qs.get("pac") : null;
+const qs = new URLSearchParams(location.search), qAg = valido(qs.get("ag")) ? qs.get("ag") : null, qPac = valido(qs.get("pac")) ? qs.get("pac") : null, qArea = valido(qs.get("area")) ? qs.get("area") : null;
 // códigos guardados neste aparelho (servem para ligar a conta Google depois)
-const provas = ls.get("minhas-provas", { ag: [], pac: [] });
+const provas = { ag: [], pac: [], area: [], ...ls.get("minhas-provas", {}) };
 const guarda = (t, c) => { if (c && !provas[t].includes(c)) { provas[t] = [c, ...provas[t]].slice(0, 10); ls.set("minhas-provas", provas); } };
-guarda("ag", qAg); guarda("pac", qPac); ls.get("meus-pacotes", []).forEach(c => valido(c) && guarda("pac", c));
+guarda("ag", qAg); guarda("pac", qPac); guarda("area", qArea); ls.get("meus-pacotes", []).forEach(c => valido(c) && guarda("pac", c));
 
 let cfg = { ...CFG_PADRAO }, agd = qAg ? undefined : null, conta = null, cod = null, area = undefined, pacotes = {};
 let ui = { mudar: null, pix: null, todos: false, erro: "", entrando: false, verArea: !qAg, pronto: false };
-let pararArea = null, pararPac = [];
+let pararArea = null, pararPac = [], pararPedido = [], pedido = undefined;
 
 /* ---------- dados ---------- */
 if (configurado && qAg) onSnapshot(doc(db, "agend", qAg), s => { agd = s.exists() ? s.data() : null; render(); }, e => { console.error(e); agd = null; render(); });
@@ -110,13 +110,25 @@ async function acharArea() {
       return a;
     } catch (e) { console.warn("não ligou", tipo, e); return null; }
   };
+  // link da Minha área (6.15): o próprio código da área é a prova
+  const tentarArea = async c => { try { if (c !== salvo) await setDoc(ref, { cod: c, area: c, criado: serverTimestamp() }); return c; } catch (e) { console.warn("não ligou pela área", e); return null; } };
   // o link aberto agora vale mais (ex.: aparelho de outra pessoa da família)
+  if (qArea) { const a = await tentarArea(qArea); if (a) return a; }
   if (qAg) { const a = await tentar("ag", qAg); if (a) return a; }
   if (qPac) { const a = await tentar("pac", qPac); if (a) return a; }
   if (salvo) return salvo;
   for (const c of provas.ag) { const a = await tentar("ag", c); if (a) return a; }
   for (const c of provas.pac) { const a = await tentar("pac", c); if (a) return a; }
+  for (const c of provas.area) { if (c !== qArea) { const a = await tentarArea(c); if (a) return a; } }
   return null;
+}
+/** Sem área ligada: acompanha o pedido de acesso e a liberação feita pela Carol (contas/{uid}) (6.15). */
+function ouvirPedido() {
+  pararPedido.forEach(f => f()); pararPedido = []; pedido = undefined;
+  if (!conta || cod) return;
+  pararPedido.push(onSnapshot(doc(db, "pedidosArea", conta.uid), s => { pedido = s.exists() ? s.data() : null; render(); }, () => { pedido = null; render(); }));
+  pararPedido.push(onSnapshot(doc(db, "contas", conta.uid), s => { const c = s.exists() ? s.data().cod : null;
+    if (c && c !== cod) { cod = c; pararPedido.forEach(f => f()); pararPedido = []; ouvirArea(); } }, () => {}));
 }
 
 /* ---------- pedaços de tela ---------- */
@@ -289,16 +301,41 @@ function vAgendamento() {
   app.innerHTML = h;
 }
 
+/** Conta Google sem área ligada (6.15): explica, deixa pedir acesso (a Carol libera no app dela) e avisar pelo WhatsApp. */
+function vSemArea() {
+  const d = ls.get("minha-area-dados", null) || {}, nome = ui.paNome ?? pedido?.nome ?? d.nome ?? "", fone = ui.paFone ?? pedido?.fone ?? d.fone ?? "";
+  const msgWa = `Oi! Sou ${nome || "cliente do studio"}${fone ? ` (WhatsApp ${fone})` : ""}. Entrei no site com a conta Google ${conta.email || ""} e pedi acesso à minha área. Pode liberar, por favor?`;
+  const waBtn = cfg.whatsapp ? `<div class="row"><a class="btn w" href="${esc(wa(msgWa))}" target="_blank" rel="noopener">💬 Avisar o studio no WhatsApp</a></div>` : "";
+  return `<div class="box"><h3>Ainda não encontramos sua área</h3><p>Você está conectada como <b>${esc(conta.email || "")}</b>, mas esta conta ainda não está ligada à sua área no studio.</p>
+  <p class="st">Para proteger seus dados, a área só aparece quando o studio confirma que é você. Você pode:</p>
+  <ul class="st" style="margin:0 0 4px;padding-left:20px"><li>abrir o link da Minha área (ou de um agendamento) que o studio enviou no WhatsApp; ou</li><li>pedir acesso aqui embaixo: o studio confere e libera, e a área aparece nesta página sozinha.</li></ul></div>
+  ${pedido ? `<div class="box ok-box"><h3>✓ Pedido enviado</h3><p>${esc(pedido.nome)} · ${esc(pedido.fone)}<br>Assim que o studio liberar, sua área aparece aqui (pode deixar esta página aberta).</p></div>${waBtn}
+    <div class="row"><button class="btn mini w" data-act="pacancelar">Corrigir nome ou WhatsApp</button></div>`
+  : `<div class="box"><h3>Pedir acesso à minha área</h3>
+    <label for="panome">Seu nome</label><input id="panome" autocomplete="name" maxlength="70" value="${esc(nome)}" placeholder="Nome e sobrenome">
+    <label for="pafone">Seu WhatsApp</label><input id="pafone" inputmode="tel" autocomplete="tel" value="${esc(fone)}" placeholder="(47) 91234-5678">
+    <p class="st" style="margin:6px 0 0">Use o mesmo WhatsApp que você usa com o studio.</p>
+    ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
+    <div class="row"><button class="btn p w" data-act="pedir" ${ui.pedindo ? "disabled" : ""}>${ui.pedindo ? "Enviando…" : "Pedir acesso"}</button></div></div>${waBtn}`}
+  <div class="row"><a class="btn w" href="index.html">Agendar um horário</a></div>
+  <div class="row"><button class="btn w" data-act="sair">Sair da conta Google</button></div>`;
+}
+async function pedirAcesso() {
+  const nome = (document.getElementById("panome")?.value || "").trim(), fone = fmtFone((document.getElementById("pafone")?.value || "").trim());
+  ui.paNome = nome; ui.paFone = fone; ui.erro = "";
+  if (nome.length < 2) { ui.erro = "Escreva seu nome."; return render(); }
+  if (soDigitos(fone).replace(/^55(?=\d{10,11}$)/, "").length < 10) { ui.erro = "Escreva seu WhatsApp com DDD."; return render(); }
+  ui.pedindo = true; render();
+  try { await setDoc(doc(db, "pedidosArea", conta.uid), { nome: nome.slice(0, 70), fone, email: String(conta.email || "").slice(0, 120), criado: serverTimestamp() }); }
+  catch (e) { console.warn(e); ui.erro = "Não foi possível enviar o pedido agora. Avise o studio pelo WhatsApp."; }
+  ui.pedindo = false; render();
+}
 /** Minha área (com login). */
 function vArea() {
   const voltar = qAg ? `<div class="row" style="margin-top:0"><button class="btn mini" data-act="voltar">‹ Voltar ao agendamento</button></div>` : "";
   if (!ui.pronto || (conta && area === undefined)) { app.innerHTML = voltar + topo("Minha área") + `<p class="st">Carregando…</p>`; return; }
   if (!conta) { app.innerHTML = voltar + topo("Minha área") + convite("Entre na sua área", "Entrar com Google") + `<p class="note">Ainda não é cliente? <a href="index.html">Agende seu primeiro horário</a>.</p>`; return; }
-  if (!area) { app.innerHTML = voltar + topo("Minha área") + `<div class="box"><h3>Ainda não encontramos sua área</h3><p>Você está conectada como <b>${esc(conta.email || "")}</b>, mas esta conta ainda não está ligada a uma área.</p>
-      <p class="st">Abra o link de agendamento que o studio enviou no WhatsApp e toque em <b>“Ir para minha área”</b>. Se você agendar pelo site estando conectada, a área aparece aqui sozinha depois que o studio confirmar.</p></div>
-      <div class="row"><a class="btn p w" href="index.html">Agendar um horário</a></div>
-      ${cfg.whatsapp ? `<div class="row"><a class="btn w" href="${esc(wa("Oi! Pode me enviar o link do meu agendamento para eu entrar na minha área?"))}" target="_blank" rel="noopener">Pedir o link ao studio</a></div>` : ""}
-      <div class="row"><button class="btn w" data-act="sair">Sair da conta Google</button></div>`; return; }
+  if (!area) { app.innerHTML = voltar + topo("Minha área") + vSemArea(); return; }
   const ats = area.ats || [], agora = hoje();
   const prox = ats.filter(a => a.dia >= agora && (a.status === "confirmado" || a.status === "pendente"));
   const pas = ats.filter(a => a.dia < agora && (a.status === "confirmado" || a.status === "faltou")).reverse();
@@ -379,6 +416,8 @@ document.addEventListener("click", async ev => {
     }
     ui.entrando = false; render();
   }
+  if (d.act === "pedir") return pedirAcesso();
+  if (d.act === "pacancelar") { ui.paNome = pedido?.nome; ui.paFone = pedido?.fone; pedido = null; return render(); }
   if (d.act === "saldo") { ui.saldoAberto = !ui.saldoAberto; return render(); }
   if (d.act === "sair") { await signOut(auth).catch(() => {}); }
 });
@@ -393,7 +432,7 @@ if (configurado) {
     cod = conta ? await acharArea() : null;
     ui.pronto = true;
     if (conta && ui.irArea) { ui.verArea = true; ui.irArea = false; }
-    ouvirArea();
+    ouvirArea(); ouvirPedido();
   });
 }
 render();
