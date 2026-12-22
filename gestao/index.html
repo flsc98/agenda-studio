@@ -1167,7 +1167,9 @@ function vFicha(cid) {
     <div class="row"><button class="btn mini w" data-valpac="${p.cod}">Alterar valor do pacote</button></div>
     <div class="row">${p.status === "ativo" ? `<button class="btn w" data-msgpac="${p.cod}">Reenviar link do pacote</button>` : ""}<button class="btn d w" data-apagpac="${p.cod}">Apagar pacote</button></div></div>`).join("")}
   ${precisaSaudade(s) ? `<div class="box" style="border-color:var(--acc)"><b>Está há ${diasEntre(s.ultimo, hoje())} dias sem vir.</b> ${saudadeEnviada(cid, s) ? `<span class="st">· mensagem enviada em ${dma(saudadeEnviada(cid, s))}</span>` : ""}
-    ${c.fone ? `<div class="row">${btnSaudade(c, s)}</div>` : `<p class="st">Cadastre o WhatsApp dela para mandar a mensagem.</p>`}</div>` : ""}
+    ${c.fone ? `<div class="row">${btnSaudade(c, s)}</div>` : `<p class="st">Cadastre o WhatsApp dela para mandar a mensagem.</p>`}</div>`
+    // 6.17: mensagem de sumida sempre disponível no cadastro (mesmo antes do tempo de costume)
+    : s.ultimo && c.fone ? `<div class="box"><b>💌 Mensagem de sumida</b> <span class="st">· último atendimento há ${diasEntre(s.ultimo, hoje())} dias${saudadeEnviada(cid, s) ? ` · enviada em ${dma(saudadeEnviada(cid, s))}` : ""}${s.prox ? " · já tem horário marcado" : ""}</span><div class="row">${btnSaudade(c, s, "btn w")}</div></div>` : ""}
   ${s.prox ? `<div class="box"><b>Próximo:</b> ${DS[parse(s.prox.dia).getDay()]}, ${dm(s.prox.dia)} às ${s.prox.hora} · ${esc(s.prox.serv)} (${statusLbl(s.prox).toLowerCase()})</div>` : ""}
   ${vAreaCliente(cid, c)}
   ${cfg.pacotes.length ? `<div class="row"><button class="btn w" data-act="regpac">+ Registrar pacote (já pago)</button></div>` : ""}
