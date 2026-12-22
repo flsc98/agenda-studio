@@ -413,9 +413,19 @@ function textoComprovante(r) {
     ...(cfg.orientacoes ? [``, `━━━━━━━━━━━━━━`, ``, cfg.orientacoes] : [])
   ].join("\n");
 }
-const textoLembrete = r => [`⏰ *Lembrete do seu horário*`, ``, `Oi, ${String(r.nome).trim().split(" ")[0]}! Passando para lembrar do seu atendimento *amanhã* no ${cfg.nome}:`, ``,
+const textoLembrete = r => [`⏰ *Lembrete do seu horário*`, ``, `Oi, ${String(r.nome).trim().split(" ")[0]}! Passando para lembrar do seu atendimento${r.dia === hoje() ? " *hoje*" : r.dia === somaDias(hoje(), 1) ? " *amanhã*" : ""} no ${cfg.nome}:`, ``,
   `📅 *${DL[parse(r.dia).getDay()]}, ${dm(r.dia)}* às *${r.hora}*`, `💅🏻 ${servLbl(r)}`, ...(cfg.endereco ? [`📍 ${cfg.endereco}`] : []), ``,
   `Temos tolerância de até 10 minutos de atraso. Pode confirmar sua presença? 🤍`].join("\n");
+/** 6.18: lembrete em qualquer atendimento confirmado que ainda não começou.
+ * reservas.lembrete = dia do último envio "AAAA-MM-DD" (antes da 6.18 era só true). */
+const podeLembrar = r => r.status === "confirmado" && !r.historico && !r.concluido && (r.dia > hoje() || (r.dia === hoje() && toM(r.hora) > new Date().getHours() * 60 + new Date().getMinutes()));
+const lembTxt = l => l ? `Lembrete enviado${typeof l === "string" ? " em " + dm(l) : ""} ✓ (reenviar)` : "⏰ Enviar lembrete";
+/** vespera: na lista de amanhã, um lembrete mandado em outro dia não conta como o da véspera. */
+function btnLembrete(r, cls = "", vespera = false) {
+  if (!r.fone) return `<span class="st">Sem WhatsApp cadastrado</span>`;
+  const antigo = vespera && typeof r.lembrete === "string" && r.lembrete < hoje();
+  return `<a class="btn ${cls}${r.lembrete && !antigo ? "" : "ok "}w" data-lemb="${r.id}" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoLembrete(r))}" target="_blank" rel="noopener">${antigo ? `⏰ Enviar lembrete (último em ${dm(r.lembrete)})` : lembTxt(r.lembrete)}</a>`;
+}
 /** O atendimento na agenda da Carol: no horário dele, com cliente, procedimentos, valores e o WhatsApp da cliente. */
 function eventoCarol(r) {
   const v = valores(r), wa = r.fone ? `https://api.whatsapp.com/send?phone=${foneWa(r.fone)}` : "";
@@ -448,7 +458,7 @@ function vComprovante(r, titulo = "Agendamento aprovado") {
   <div class="row"><a class="btn w" href="${esc(icsCarol(r))}" download="atendimento-${esc(String(r.nome).trim().split(" ")[0].toLowerCase())}-${r.dia}.ics">📅 Pôr na minha agenda (iPhone, Outlook…)</a></div>
   ${r.pacote && pacs.some(x => x.cod === r.pacote) ? `<div class="row"><button class="btn w" data-msgpac="${r.pacote}">Mensagem do pacote (saldo e link)</button></div>` : ""}
   <details style="margin-top:12px"><summary class="st">Ver a mensagem</summary><div class="prev">${esc(textoComprovante(r))}</div><div class="row"><button class="btn w" data-copytxt="${r.id}">Copiar mensagem</button></div></details>
-  <p class="note">O atendimento entra na sua agenda no horário dele, com a cliente, os procedimentos e os valores. A opção "iPhone, Outlook…" abre no Calendário do celular, com aviso 1 hora antes. O lembrete para a cliente vai pelo WhatsApp (Agenda → Lembretes de amanhã).</p>
+  <p class="note">O atendimento entra na sua agenda no horário dele, com a cliente, os procedimentos e os valores. A opção "iPhone, Outlook…" abre no Calendário do celular, com aviso 1 hora antes. O lembrete para a cliente vai pelo WhatsApp (aba Pedidos ou ficha do atendimento → Enviar lembrete).</p>
   <div class="row"><button class="btn w" data-act="close">Fechar</button></div>`;
 }
 /** A cliente não veio: pergunta se o sinal ficou retido (vale também para atendimentos registrados à mão). */
@@ -993,15 +1003,15 @@ function cartaoPedido(r) {
   <div class="row">${perdeu ? "" : `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>`}<button class="btn d w" data-canc="${r.id}">${perdeu || venc ? "Descartar" : "Recusar"}</button><a class="btn w" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a></div></div>`;
 }
 function vPedidos() {
-  const p = pendentes(), prox = reservas.filter(r => r.status === "confirmado" && r.dia >= hoje()).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)).slice(0, 20);
+  const p = pendentes(), prox = reservas.filter(r => r.status === "confirmado" && r.dia >= hoje()).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora));
   const amanha = somaDias(hoje(), 1), lemb = reservas.filter(r => r.status === "confirmado" && r.dia === amanha).sort((a, b) => a.hora.localeCompare(b.hora));
   const vencidos = p.filter(r => !emAberto(r));
   return `<h2>Lembretes de amanhã</h2><p class="st">Toque para enviar o lembrete pelo WhatsApp.</p>
-  ${lemb.length ? lemb.map(r => `<div class="ped"><b>${esc(r.hora)}</b> · ${esc(r.nome)} · ${esc(servLbl(r))}<div class="row">${r.fone ? `<a class="btn ${r.lembrete ? "" : "ok"} w" data-lemb="${r.id}" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(textoLembrete(r))}" target="_blank" rel="noopener">${r.lembrete ? "Lembrete enviado ✓ (reenviar)" : "Enviar lembrete"}</a>` : `<span class="st">Sem WhatsApp cadastrado</span>`}</div></div>`).join("") : `<div class="empty">Nenhum atendimento amanhã.</div>`}
+  ${lemb.length ? lemb.map(r => `<div class="ped"><b>${esc(r.hora)}</b> · ${esc(r.nome)} · ${esc(servLbl(r))}<div class="row">${btnLembrete(r, "", true)}</div></div>`).join("") : `<div class="empty">Nenhum atendimento amanhã.</div>`}
   <h2 style="margin-top:22px">Pedidos que passaram do prazo</h2>
   ${vencidos.length ? vencidos.map(cartaoPedido).join("") : `<div class="empty">Nenhum.</div>`}
   <h2 style="margin-top:22px">Próximos atendimentos</h2>
-  ${prox.length ? prox.map(r => `<button class="slot agendado" style="grid-template-columns:76px 1fr" data-res="${r.id}"><span class="h" style="font-size:17px">${dm(r.dia)}<br>${r.hora}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(servLbl(r))}${valores(r).desc ? " · retorno" : ""}${r.pacote ? " · pacote" : ""}</div></span></button>`).join("") : `<div class="empty">Nenhum agendamento ainda.</div>`}`;
+  ${prox.length ? prox.map(r => `<div style="margin-bottom:14px"><button class="slot agendado" style="grid-template-columns:76px 1fr" data-res="${r.id}"><span class="h" style="font-size:17px">${dm(r.dia)}<br>${r.hora}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(servLbl(r))}${valores(r).desc ? " · retorno" : ""}${r.pacote ? " · pacote" : ""}</div></span></button>${podeLembrar(r) ? `<div class="row" style="margin-top:0">${btnLembrete(r, "mini ")}</div>` : ""}</div>`).join("") : `<div class="empty">Nenhum agendamento ainda.</div>`}`;
 }
 
 /* ---------- clientes ---------- */
@@ -2282,7 +2292,7 @@ async function remarcar(r, dia, hora) {
     velhos.forEach(t => { if (blocoMeu(r, r.dia, t) && !(dia === r.dia && novos.includes(t))) b.delete(doc(db, "ocupados", idHorario(r.dia, t))); });
     novos.forEach(t => b.set(doc(db, "ocupados", idHorario(dia, t)), { dia, hora: t, ini: hora, st: ref.st || "agendado", criado: ref.criado || serverTimestamp(), ...(ref.pac ? { pac: ref.pac } : {}) }));
   }
-  const upd = { dia, hora, horarioAnterior: `${r.dia} ${r.hora}` };
+  const upd = { dia, hora, horarioAnterior: `${r.dia} ${r.hora}`, lembrete: deleteField() }; // horário novo = lembrete novo
   if (!r.historico) { upd.acrescimo = acrescimoDia(cfg, dia, dias[dia]); upd.acrHora = acrescimoAtend(cfg, hora, r.servs, r.dur); }
   b.update(doc(db, "reservas", r.id), upd);
   await b.commit();
@@ -2360,6 +2370,7 @@ function abrirReserva(id) {
   ${r.historico ? `<p class="st">Registrado à mão (atendimento de antes do app).</p><div class="row" style="margin-top:-6px"><button class="btn mini d w" data-apaghist="${r.id}">Apagar este registro</button></div>` : ""}
   ${r.status === "confirmado" && !r.historico && r.dia <= hoje() ? (r.concluido ? `<div class="row" style="margin-top:-6px"><span class="st" style="flex:1;align-self:center;color:var(--ok)">✓ Concluído às ${hhmm(r.concluido)}</span><button class="btn mini w" data-desconc="${r.id}" style="flex:none">Desfazer</button></div>`
     : `<div class="row" style="margin-top:-6px"><button class="btn ok w" data-conc="${r.id}">✅ Concluir atendimento</button></div>`) : ""}
+  ${podeLembrar(r) ? `<div class="row" style="margin-top:-6px">${btnLembrete(r, "mini ")}</div>` : ""}
   ${r.status === "confirmado" && !r.concluido ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-remarcar="${r.id}">📅 Alterar data e horário</button></div>` : ""}
   ${["confirmado", "pendente"].includes(r.status) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-procs="${r.id}">✏️ Alterar ou adicionar procedimentos</button></div>` : ""}
   ${ativa(r) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-durac="${r.id}">⏱️ Duração: ${tempo(r.dur || G)} (mudar)</button></div>` : ""}
@@ -2377,7 +2388,7 @@ document.addEventListener("click", async ev => {
   const sd = ev.target.closest("a[data-saud]");
   if (sd) { const cid = sd.dataset.saud, c = listaClientes().find(x => x.id === cid);
     if (c) setDoc(doc(db, "clientes", cid), { ...clienteDoc(cid, c.nome, c.fone || ""), saudade: hoje() }, { merge: true }).catch(e => console.warn(e)); return; }
-  const lk = ev.target.closest("a[data-lemb]"); if (lk) { updateDoc(doc(db, "reservas", lk.dataset.lemb), { lembrete: true }).catch(() => {}); return; }
+  const lk = ev.target.closest("a[data-lemb]"); if (lk) { updateDoc(doc(db, "reservas", lk.dataset.lemb), { lembrete: hoje() }).catch(() => {}); lk.textContent = lembTxt(hoje()); lk.classList.remove("ok"); return; }
   const b = ev.target.closest("button"); if (!b || b.type === "submit" && b.form) return;
   const d = b.dataset, dia = ui.sel;
   const r = id => reservas.find(x => x.id === id); // antes de qualquer uso (Duração, Propor… usavam antes de existir e davam erro)
