@@ -279,10 +279,10 @@ function arrumaAdics() {
     if (l.length) ui.adics[a] = l; else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } });
 }
 /* ---------- remoção (6.20) ----------
- * As remoções continuam sendo procedimentos adicionais nos Ajustes (nome começando com "Remoção"), mas aqui viram uma pergunta própria
+ * As remoções continuam sendo procedimentos adicionais nos Ajustes (nome com "Remoção", "Remover" ou "Retirada"), mas aqui viram uma pergunta própria
  * em cada procedimento. ui.rem[procedimento] = "nao" | "sim" (falta dizer qual) | "a:nome" (opção normal) | "g:nome" (gel feito aqui no studio). */
-const ehRem = a => /^remo[çc]/i.test(a?.nome || "");
-const remsDe = p => adicsPara(cfg, p).filter(ehRem);
+const ehRem = a => /remoc|remover|retirad|retirar/i.test(String(a?.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")); // sem acento: "ç" pode vir gravado de dois jeitos
+const remsDe = p => ehRem({ nome: p }) ? [] : adicsPara(cfg, p).filter(ehRem); // numa remoção avulsa a pergunta não faz sentido
 /** Gel feito aqui no studio e gel de novo: não cobra (mesma regra do notaAdic). */
 const remGratis = (v, p) => String(v || "").startsWith("g:") && !!notaAdic(cfg, v.slice(2), p);
 /** Resposta da cliente para o procedimento p, sempre de acordo com o que está na sacolinha ("" = ainda não respondeu). */
@@ -320,9 +320,10 @@ function vRemocao(s) {
 function vAdicsDe(s) {
   if (s.adicional) return "";
   const todos = adicsPara(cfg, s.nome); if (!todos.length) return "";
-  const ads = todos.filter(a => !ehRem(a)), temRem = ads.length < todos.length, v = temRem ? remDe(s.nome) : "nao", gratis = remGratis(v, s.nome);
+  const ads = todos.filter(a => !ehRem(a)), temRem = remsDe(s.nome).length > 0, v = temRem ? remDe(s.nome) : "nao", gratis = remGratis(v, s.nome);
   const meus = todos.filter(a => temAd(a.nome, s.nome)), unhas = meus.some(a => a.porUnha) ? vUnhas() : "", cor = ads.length ? corCat(ads[0].cat || "Outros") : "";
-  if (ui.abrirAd !== s.nome) { const res = [...meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`), ...(gratis ? ["Remoção do gel feito aqui (sem custo)"] : [])], oq = !temRem ? "adicionais" : ads.length ? "remoção e adicionais" : "remoção";
+  // sem resposta da remoção, a caixa fica aberta (ex.: sacolinha guardada de outra visita, "agendar de novo" ou outro procedimento adicionado depois)
+  if (ui.abrirAd !== s.nome && v !== "" && v !== "sim") { const res = [...meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`), ...(gratis ? ["Remoção do gel feito aqui (sem custo)"] : [])], oq = !temRem ? "adicionais" : ads.length ? "remoção e adicionais" : "remoção";
     return `<div style="grid-column:1/-1">${res.length ? `<div class="st" style="margin-bottom:4px">✚ ${res.join(" · ")}</div>` : ""}${unhas}
   <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">✚ ${res.length ? "Mudar" : "Ver"} ${oq}</button></div>`; }
   const op = a => { const on = temAd(a.nome, s.nome);
@@ -666,8 +667,9 @@ document.addEventListener("click", async ev => {
     else ui.abrirAd = n; // já abre os adicionais do procedimento escolhido
     ui.hora = null; ui.ph = {}; ui.grp = {}; salvaSacola(); return renderItem(n); }
   if (d.unhas) { ui.unhas = qtdUnhas(ui.unhas + +d.unhas); ui.hora = null; ui.ph = {}; salvaSacola(); return render(); }
+  if (d.abrirad && semRem().includes(d.abrirad)) { ui.abrirAd = ui.faltaRem = d.abrirad; return renderItem(d.abrirad); } // só fecha depois de responder
   if (d.abrirad) { ui.abrirAd = ui.abrirAd === d.abrirad ? null : d.abrirad; return renderItem(d.abrirad); }
-  if (d.rem) { marcaRem(d.remp, d.rem); ui.faltaRem = null; ui.hora = null; ui.ph = {}; salvaSacola(); return d.rem === "sim" ? renderItem(d.remp) : render(); }
+  if (d.rem) { marcaRem(d.remp, d.rem); ui.abrirAd = d.remp; ui.faltaRem = null; ui.hora = null; ui.ph = {}; salvaSacola(); return d.rem === "sim" ? renderItem(d.remp) : render(); }
   if (d.adalvo) { const a = d.adalvo, p = d.alvo, l = (ui.adics[a] || []).filter(x => principais().includes(x)), novo = l.includes(p) ? l.filter(x => x !== p) : [...l, p];
     if (novo.length) { ui.adics[a] = novo; if (!ui.servs.includes(a)) ui.servs = [...ui.servs, a]; } else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); }
     ui.hora = null; ui.ph = {}; salvaSacola(); return render(); }
