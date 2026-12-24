@@ -38,16 +38,16 @@ html[data-tema=escuro] .k0{--c:#ff9db0;--cs:#5a2433}html[data-tema=escuro] .k1{-
 .cat{margin:24px 0 10px;padding:10px 14px;font-size:18px;line-height:1.25;color:var(--c);background:var(--cs);border-left:6px solid var(--c);border-radius:12px}
 .item{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 14px;margin-bottom:8px;border-radius:14px;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--c,var(--line))}
 .item.on{background:var(--cs,var(--accs));border-color:var(--c,transparent)}
-/* remoção e adicionais que abrem dentro do procedimento escolhido */
-.adwrap{grid-column:1/-1;display:grid;gap:10px}
+/* remoção e adicionais que abrem dentro do procedimento escolhido (não usar nomes de classe com "ad", como adbox/adwrap: bloqueadores de anúncio escondem) */
+.extras{grid-column:1/-1;display:grid;gap:10px}
 [data-item]{scroll-margin-top:72px}
-.adbox{grid-column:1/-1;background:var(--card);border:2px solid var(--c);border-radius:14px;padding:12px}
-.adbox h4{margin:0;font-size:16px;color:var(--c)}
-.adop{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin-top:8px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:none;text-align:left;line-height:1.3}
-.adop>span{flex:1;font-weight:600;overflow-wrap:anywhere}.adop small{display:block;font-weight:500;color:var(--mut)}
-.adop>b{flex:none;white-space:nowrap;font-size:14px}
-.adop>i{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;border:2px solid var(--c);color:var(--c);font-style:normal;font-weight:700;line-height:1}
-.adop[aria-pressed=true]{background:var(--cs);border-color:var(--c)}.adop[aria-pressed=true]>i{background:var(--c);color:var(--bg)}
+.caixa-extra{grid-column:1/-1;background:var(--card);border:2px solid var(--c);border-radius:14px;padding:12px}
+.caixa-extra h4{margin:0;font-size:16px;color:var(--c)}
+.opcao{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin-top:8px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:none;text-align:left;line-height:1.3}
+.opcao>span{flex:1;font-weight:600;overflow-wrap:anywhere}.opcao small{display:block;font-weight:500;color:var(--mut)}
+.opcao>b{flex:none;white-space:nowrap;font-size:14px}
+.opcao>i{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;border:2px solid var(--c);color:var(--c);font-style:normal;font-weight:700;line-height:1}
+.opcao[aria-pressed=true]{background:var(--cs);border-color:var(--c)}.opcao[aria-pressed=true]>i{background:var(--c);color:var(--bg)}
 .item .pr{font-weight:700;color:var(--plum);white-space:nowrap}
 .item .btn{min-height:44px;padding:0 14px}
 .cnt{font-size:clamp(34px,9vw,48px);font-weight:700;color:var(--acc);line-height:1;font-variant-numeric:tabular-nums}
@@ -310,8 +310,8 @@ function vRemocao(s) {
   const ops = opcoesRem(s.nome); if (!ops.length) return "";
   const v = remDe(s.nome), sim = v && v !== "nao", bt = (k, t, on) => `<button type="button" class="btn w ${on ? "p" : ""}" data-rem="${k}" data-remp="${esc(s.nome)}" aria-pressed="${!!on}">${t}</button>`;
   const op = ([k, t, a]) => { const on = v === k, gr = remGratis(k, s.nome);
-    return `<button type="button" class="adop" data-rem="${esc(k)}" data-remp="${esc(s.nome)}" aria-pressed="${on}"><i aria-hidden="true">${on ? "✓" : ""}</i><span>${esc(t)}${gr ? "<small>não é cobrada porque você vai fazer gel de novo</small>" : +a.max ? `<small>${faixa(a)}</small>` : ""}</span><b>${gr ? "sem custo" : "+ " + precoTxt(a)}</b></button>`; };
-  return `<div class="adbox"><h4>Você precisa fazer remoção?</h4><p class="st" style="margin:2px 0 0">Responda sim se ainda tem alongamento ou esmaltação em gel nas unhas.</p>
+    return `<button type="button" class="opcao" data-rem="${esc(k)}" data-remp="${esc(s.nome)}" aria-pressed="${on}"><i aria-hidden="true">${on ? "✓" : ""}</i><span>${esc(t)}${gr ? "<small>não é cobrada porque você vai fazer gel de novo</small>" : +a.max ? `<small>${faixa(a)}</small>` : ""}</span><b>${gr ? "sem custo" : "+ " + precoTxt(a)}</b></button>`; };
+  return `<div class="caixa-extra"><h4>Você precisa fazer remoção?</h4><p class="st" style="margin:2px 0 0">Responda sim se ainda tem alongamento ou esmaltação em gel nas unhas.</p>
   ${ui.faltaRem === s.nome ? `<p class="err" style="margin:6px 0 0">${sim ? "Escolha qual remoção você precisa." : "Responda para escolher o horário."}</p>` : ""}
   <div class="row" style="margin-top:8px">${bt("sim", "Sim", sim)}${bt("nao", "Não", v === "nao")}</div>
   ${sim ? `<p style="margin:12px 0 0;font-weight:600">O que você tem nas unhas?</p>${ops.map(op).join("")}` : ""}</div>`;
@@ -327,9 +327,9 @@ function vAdicsDe(s) {
     return `<div style="grid-column:1/-1">${res.length ? `<div class="st" style="margin-bottom:4px">✚ ${res.join(" · ")}</div>` : ""}${unhas}
   <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">✚ ${res.length ? "Mudar" : "Ver"} ${oq}</button></div>`; }
   const op = a => { const on = temAd(a.nome, s.nome);
-    return `<button type="button" class="adop" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${on}"><i aria-hidden="true">${on ? "✓" : "+"}</i><span>${esc(a.nome)}${+a.max ? `<small>${faixa(a)}${a.porUnha ? " por unha" : ""}</small>` : ""}</span><b>+ ${reais(a.preco)}${a.porUnha ? "<small>por unha</small>" : ""}</b></button>`; };
-  return `<div class="adwrap">${vRemocao(s)}
-  ${ads.length ? `<div class="adbox ${cor}"><h4>✨ Quer incluir um adicional?</h4><p class="st" style="margin:2px 0 0">É opcional. Toque no que quiser fazer junto com ${esc(exib(cfg, s.nome))}.</p>
+    return `<button type="button" class="opcao" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${on}"><i aria-hidden="true">${on ? "✓" : "+"}</i><span>${esc(a.nome)}${+a.max ? `<small>${faixa(a)}${a.porUnha ? " por unha" : ""}</small>` : ""}</span><b>+ ${reais(a.preco)}${a.porUnha ? "<small>por unha</small>" : ""}</b></button>`; };
+  return `<div class="extras">${vRemocao(s)}
+  ${ads.length ? `<div class="caixa-extra ${cor}"><h4>✨ Quer incluir um adicional?</h4><p class="st" style="margin:2px 0 0">É opcional. Toque no que quiser fazer junto com ${esc(exib(cfg, s.nome))}.</p>
   ${ads.map(op).join("")}${unhas}</div>` : ""}
   <button type="button" class="btn w" data-abrirad="${esc(s.nome)}">${ads.length && !meus.length && !gratis ? "Continuar sem adicional" : "Pronto"}</button></div>`;
 }
@@ -339,7 +339,7 @@ function renderItem(n) {
   render();
   const c = cartao(); if (!c || antes == null) return;
   scrollBy(0, c.getBoundingClientRect().top - antes);
-  const topo = c.getBoundingClientRect().top - 72, cx = c.querySelector(".adwrap"); // 72 = barra de filtros, que fica presa no alto
+  const topo = c.getBoundingClientRect().top - 72, cx = c.querySelector(".extras"); // 72 = barra de filtros, que fica presa no alto
   const sobra = cx ? cx.getBoundingClientRect().bottom - (innerHeight - (bag.hidden ? 0 : bag.offsetHeight) - 12) : 0;
   const rolar = topo < 0 ? topo : sobra > 0 ? Math.min(sobra, topo) : 0;
   if (rolar) scrollBy({ top: rolar, behavior: "smooth" });
