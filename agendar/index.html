@@ -38,7 +38,9 @@ html[data-tema=escuro] .k0{--c:#ff9db0;--cs:#5a2433}html[data-tema=escuro] .k1{-
 .cat{margin:24px 0 10px;padding:10px 14px;font-size:18px;line-height:1.25;color:var(--c);background:var(--cs);border-left:6px solid var(--c);border-radius:12px}
 .item{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 14px;margin-bottom:8px;border-radius:14px;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--c,var(--line))}
 .item.on{background:var(--cs,var(--accs));border-color:var(--c,transparent)}
-/* adicionais que abrem dentro do procedimento escolhido */
+/* remoção e adicionais que abrem dentro do procedimento escolhido */
+.adwrap{grid-column:1/-1;display:grid;gap:10px}
+[data-item]{scroll-margin-top:72px}
 .adbox{grid-column:1/-1;background:var(--card);border:2px solid var(--c);border-radius:14px;padding:12px}
 .adbox h4{margin:0;font-size:16px;color:var(--c)}
 .adop{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin-top:8px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:none;text-align:left;line-height:1.3}
@@ -75,7 +77,7 @@ import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, e
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
-let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, oriOk: false, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), unhas: qtdUnhas(ls.get("sacolinha-unhas", 1)), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
+let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, oriOk: false, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), rem: ls.get("sacolinha-rem", {}), unhas: qtdUnhas(ls.get("sacolinha-unhas", 1)), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
 // "agendar de novo" vindo da área da cliente: index.html?servs=Mão|Pé
 const qsv = new URLSearchParams(location.search).get("servs");
 if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(Boolean))].slice(0, 12); ls.set("sacolinha", ui.servs); }
@@ -120,7 +122,7 @@ const saldoTxt = p => Object.entries(p.saldo || {}).map(([k, v]) => `${exib(cfg,
 /* ---------- cálculo da sacolinha ---------- */
 /** Sacolinha final: cada adicional repetido para cada procedimento onde vai. */
 const FIN = p => servsComAdics(cfg, p ? p.nomes : ui.servs, p ? p.adics : ui.adics, ui.unhas);
-const salvaSacola = () => { if (!ui.pac) { ls.set("sacolinha", ui.servs); ls.set("sacolinha-adics", ui.adics); ls.set("sacolinha-unhas", ui.unhas); } };
+const salvaSacola = () => { if (!ui.pac) { ls.set("sacolinha", ui.servs); ls.set("sacolinha-adics", ui.adics); ls.set("sacolinha-rem", ui.rem); ls.set("sacolinha-unhas", ui.unhas); } };
 const R = p => resumo(cfg, FIN(p).servs);
 /** itens da sacolinha pagos pelo pacote (no modo pacote) */
 const itensPac = pt => { if (!ui.pac) return {}; const p = pacotes[ui.pac], o = {}; FIN(pt).servs.forEach(n => { if ((p?.saldo?.[n] || 0) > (o[n] || 0)) o[n] = (o[n] || 0) + 1; }); return o; };
@@ -276,19 +278,59 @@ function arrumaAdics() {
   ui.servs.filter(ehAd).forEach(a => { let l = (ui.adics[a] || []).filter(p => pr.includes(p)); if (!l.length && pr.length) l = [pr[0]];
     if (l.length) ui.adics[a] = l; else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } });
 }
-/** Dentro do procedimento escolhido: os adicionais dele. Abre sozinho ao adicionar o procedimento (ui.abrirAd); fechado, mostra o resumo e o botão para abrir. */
+/* ---------- remoção (6.20) ----------
+ * As remoções continuam sendo procedimentos adicionais nos Ajustes (nome começando com "Remoção"), mas aqui viram uma pergunta própria
+ * em cada procedimento. ui.rem[procedimento] = "nao" | "sim" (falta dizer qual) | "a:nome" (opção normal) | "g:nome" (gel feito aqui no studio). */
+const ehRem = a => /^remo[çc]/i.test(a?.nome || "");
+const remsDe = p => adicsPara(cfg, p).filter(ehRem);
+/** Gel feito aqui no studio e gel de novo: não cobra (mesma regra do notaAdic). */
+const remGratis = (v, p) => String(v || "").startsWith("g:") && !!notaAdic(cfg, v.slice(2), p);
+/** Resposta da cliente para o procedimento p, sempre de acordo com o que está na sacolinha ("" = ainda não respondeu). */
+function remDe(p) {
+  const v = ui.rem[p] || "", m = remsDe(p).find(a => temAd(a.nome, p));
+  if (m) return v === "g:" + m.nome ? v : "a:" + m.nome;
+  return v === "nao" || v === "sim" || remGratis(v, p) ? v : "";
+}
+/** Procedimentos da sacolinha em que falta responder (ou dizer qual remoção). */
+const semRem = () => principais().filter(p => remsDe(p).length && ["", "sim"].includes(remDe(p)));
+function marcaRem(p, v) {
+  remsDe(p).forEach(({ nome: a }) => { const l = (ui.adics[a] || []).filter(x => x !== p && principais().includes(x));
+    if (l.length) ui.adics[a] = l; else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } });
+  ui.rem[p] = v;
+  if (/^[ag]:/.test(v) && !remGratis(v, p)) { const a = v.slice(2); ui.adics[a] = [...(ui.adics[a] || []), p]; if (!ui.servs.includes(a)) ui.servs = [...ui.servs, a]; }
+}
+/** Opções de remoção: [resposta, texto, procedimento]. A de gel vira duas (outro lugar / aqui no studio). */
+const opcoesRem = p => remsDe(p).flatMap(a => {
+  const along = /along/i.test(a.nome), aqui = /studio|est[uú]dio|aqui/i.test(a.nome), fora = /outr/i.test(a.nome);
+  if (along && (aqui || fora)) return [["a:" + a.nome, `Alongamento soft gel feito ${aqui ? "aqui no studio" : "em outro lugar"}`, a]];
+  if (!along && /gel/i.test(a.nome) && !aqui && !fora) return [["a:" + a.nome, "Esmaltação em gel feita em outro lugar", a], ["g:" + a.nome, "Esmaltação em gel feita aqui no studio", a]];
+  return [["a:" + a.nome, a.nome, a]];
+});
+function vRemocao(s) {
+  const ops = opcoesRem(s.nome); if (!ops.length) return "";
+  const v = remDe(s.nome), sim = v && v !== "nao", bt = (k, t, on) => `<button type="button" class="btn w ${on ? "p" : ""}" data-rem="${k}" data-remp="${esc(s.nome)}" aria-pressed="${!!on}">${t}</button>`;
+  const op = ([k, t, a]) => { const on = v === k, gr = remGratis(k, s.nome);
+    return `<button type="button" class="adop" data-rem="${esc(k)}" data-remp="${esc(s.nome)}" aria-pressed="${on}"><i aria-hidden="true">${on ? "✓" : ""}</i><span>${esc(t)}${gr ? "<small>não é cobrada porque você vai fazer gel de novo</small>" : +a.max ? `<small>${faixa(a)}</small>` : ""}</span><b>${gr ? "sem custo" : "+ " + precoTxt(a)}</b></button>`; };
+  return `<div class="adbox"><h4>Você precisa fazer remoção?</h4><p class="st" style="margin:2px 0 0">Responda sim se ainda tem alongamento ou esmaltação em gel nas unhas.</p>
+  ${ui.faltaRem === s.nome ? `<p class="err" style="margin:6px 0 0">${sim ? "Escolha qual remoção você precisa." : "Responda para escolher o horário."}</p>` : ""}
+  <div class="row" style="margin-top:8px">${bt("sim", "Sim", sim)}${bt("nao", "Não", v === "nao")}</div>
+  ${sim ? `<p style="margin:12px 0 0;font-weight:600">O que você tem nas unhas?</p>${ops.map(op).join("")}` : ""}</div>`;
+}
+/** Dentro do procedimento escolhido: a pergunta da remoção e os adicionais dele. Abre sozinho ao adicionar o procedimento (ui.abrirAd); fechado, mostra o resumo e o botão para abrir. */
 function vAdicsDe(s) {
   if (s.adicional) return "";
-  const ads = adicsPara(cfg, s.nome); if (!ads.length) return "";
-  const meus = ads.filter(a => temAd(a.nome, s.nome)), unhas = meus.some(a => a.porUnha) ? vUnhas() : "", cor = corCat(ads[0].cat || "Outros");
-  if (ui.abrirAd !== s.nome) return `<div style="grid-column:1/-1">${meus.length ? `<div class="st" style="margin-bottom:4px">✚ ${meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`).join(" · ")}</div>` : ""}${unhas}
-  <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">${meus.length ? "✚ Mudar adicionais" : "✚ Ver adicionais"}</button></div>`;
-  const op = a => { const on = temAd(a.nome, s.nome), nota = notaAdic(cfg, a.nome, s.nome);
-    return `<button type="button" class="adop" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${on}"><i aria-hidden="true">${on ? "✓" : "+"}</i><span>${esc(a.nome)}${+a.max ? `<small>${faixa(a)}${a.porUnha ? " por unha" : ""}</small>` : ""}${nota ? `<small>(${esc(nota)})</small>` : ""}</span><b>+ ${reais(a.preco)}${a.porUnha ? "<small>por unha</small>" : ""}</b></button>`; };
-  return `<div class="adbox ${cor}"><h4>✨ Quer incluir um adicional?</h4><p class="st" style="margin:2px 0 0">É opcional. Toque no que quiser fazer junto com ${esc(exib(cfg, s.nome))}.</p>
-  ${ads.map(op).join("")}${unhas}
-  ${ads.some(a => notaAdic(cfg, a.nome, s.nome)) ? `<p class="st" style="margin:8px 0 0">Remoção de gel: se a sua última esmaltação em gel foi feita aqui no studio e você vai fazer gel de novo, a remoção não é cobrada (não precisa marcar).</p>` : ""}
-  <div class="row"><button type="button" class="btn w" data-abrirad="${esc(s.nome)}">${meus.length ? "Pronto" : "Continuar sem adicional"}</button></div></div>`;
+  const todos = adicsPara(cfg, s.nome); if (!todos.length) return "";
+  const ads = todos.filter(a => !ehRem(a)), temRem = ads.length < todos.length, v = temRem ? remDe(s.nome) : "nao", gratis = remGratis(v, s.nome);
+  const meus = todos.filter(a => temAd(a.nome, s.nome)), unhas = meus.some(a => a.porUnha) ? vUnhas() : "", cor = ads.length ? corCat(ads[0].cat || "Outros") : "";
+  if (ui.abrirAd !== s.nome) { const res = [...meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`), ...(gratis ? ["Remoção do gel feito aqui (sem custo)"] : [])], oq = !temRem ? "adicionais" : ads.length ? "remoção e adicionais" : "remoção";
+    return `<div style="grid-column:1/-1">${res.length ? `<div class="st" style="margin-bottom:4px">✚ ${res.join(" · ")}</div>` : ""}${unhas}
+  <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">✚ ${res.length ? "Mudar" : "Ver"} ${oq}</button></div>`; }
+  const op = a => { const on = temAd(a.nome, s.nome);
+    return `<button type="button" class="adop" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${on}"><i aria-hidden="true">${on ? "✓" : "+"}</i><span>${esc(a.nome)}${+a.max ? `<small>${faixa(a)}${a.porUnha ? " por unha" : ""}</small>` : ""}</span><b>+ ${reais(a.preco)}${a.porUnha ? "<small>por unha</small>" : ""}</b></button>`; };
+  return `<div class="adwrap">${vRemocao(s)}
+  ${ads.length ? `<div class="adbox ${cor}"><h4>✨ Quer incluir um adicional?</h4><p class="st" style="margin:2px 0 0">É opcional. Toque no que quiser fazer junto com ${esc(exib(cfg, s.nome))}.</p>
+  ${ads.map(op).join("")}${unhas}</div>` : ""}
+  <button type="button" class="btn w" data-abrirad="${esc(s.nome)}">${ads.length && !meus.length && !gratis ? "Continuar sem adicional" : "Pronto"}</button></div>`;
 }
 /** Redesenha sem a tela pular: o cartão do procedimento n fica no mesmo lugar e, se os adicionais abriram, rola até eles aparecerem. */
 function renderItem(n) {
@@ -296,7 +338,7 @@ function renderItem(n) {
   render();
   const c = cartao(); if (!c || antes == null) return;
   scrollBy(0, c.getBoundingClientRect().top - antes);
-  const topo = c.getBoundingClientRect().top - 72, cx = c.querySelector(".adbox"); // 72 = barra de filtros, que fica presa no alto
+  const topo = c.getBoundingClientRect().top - 72, cx = c.querySelector(".adwrap"); // 72 = barra de filtros, que fica presa no alto
   const sobra = cx ? cx.getBoundingClientRect().bottom - (innerHeight - (bag.hidden ? 0 : bag.offsetHeight) - 12) : 0;
   const rolar = topo < 0 ? topo : sobra > 0 ? Math.min(sobra, topo) : 0;
   if (rolar) scrollBy({ top: rolar, behavior: "smooth" });
@@ -594,7 +636,7 @@ async function reservar() {
     }
     const l = itens.map(({ p, r, v, rref, dados }) => ({ rid: rref.id, dia: p.dia, hora: p.hora, dur: r.max, servs: dados.servs, serv: exibTexto(cfg, dados.servs, dados.adics), total: v.total })); // serv aqui é só para mostrar (no aparelho)
     feita = { ...l[0], ...(n > 1 ? { partes: l, grupo } : {}), fotoD: !pac && tipoMarcado("d"), nome: ui.nome, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
-    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.oriOk = false; ui.servs = []; ui.adics = {}; ui.unhas = 1; ls.set("sacolinha-unhas", 1); ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
+    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.oriOk = false; ui.servs = []; ui.adics = {}; ui.rem = {}; ls.set("sacolinha-rem", {}); ui.unhas = 1; ls.set("sacolinha-unhas", 1); ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
     ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);
   } catch (e) {
     console.error(e);
@@ -620,11 +662,12 @@ document.addEventListener("click", async ev => {
   const b = ev.target.closest("button"); if (!b) return;
   const d = b.dataset;
   if (d.serv) { const n = d.serv; ui.servs = ui.servs.includes(n) ? ui.servs.filter(x => x !== n) : [...ui.servs, n];
-    if (!ui.servs.includes(n)) { delete ui.adics[n]; Object.keys(ui.adics).forEach(a => { ui.adics[a] = (ui.adics[a] || []).filter(p => p !== n); if (!ui.adics[a].length) { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } }); if (ui.abrirAd === n) ui.abrirAd = null; }
+    if (!ui.servs.includes(n)) { delete ui.adics[n]; delete ui.rem[n]; Object.keys(ui.adics).forEach(a => { ui.adics[a] = (ui.adics[a] || []).filter(p => p !== n); if (!ui.adics[a].length) { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } }); if (ui.abrirAd === n) ui.abrirAd = null; }
     else ui.abrirAd = n; // já abre os adicionais do procedimento escolhido
     ui.hora = null; ui.ph = {}; ui.grp = {}; salvaSacola(); return renderItem(n); }
   if (d.unhas) { ui.unhas = qtdUnhas(ui.unhas + +d.unhas); ui.hora = null; ui.ph = {}; salvaSacola(); return render(); }
   if (d.abrirad) { ui.abrirAd = ui.abrirAd === d.abrirad ? null : d.abrirad; return renderItem(d.abrirad); }
+  if (d.rem) { marcaRem(d.remp, d.rem); ui.faltaRem = null; ui.hora = null; ui.ph = {}; salvaSacola(); return d.rem === "sim" ? renderItem(d.remp) : render(); }
   if (d.adalvo) { const a = d.adalvo, p = d.alvo, l = (ui.adics[a] || []).filter(x => principais().includes(x)), novo = l.includes(p) ? l.filter(x => x !== p) : [...l, p];
     if (novo.length) { ui.adics[a] = novo; if (!ui.servs.includes(a)) ui.servs = [...ui.servs, a]; } else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); }
     ui.hora = null; ui.ph = {}; salvaSacola(); return render(); }
@@ -637,17 +680,20 @@ document.addEventListener("click", async ev => {
     return render(); }
   if (d.comprar) { ui.compra = { idx: +d.comprar }; ui.erro = ""; render(); return scrollTo(0, 0); }
   if (d.verpac) { const p = pacotes[d.verpac]; const pk = cfg.pacotes.find(x => x.nome === p.tipo); ui.compra = { cod: d.verpac, tipo: p.tipo, valor: p.valor, validade: p.validadeDias || pk?.validade, nome: p.nome }; render(); return scrollTo(0, 0); }
-  if (d.usarpac) { ui.compra = null; ui.pac = d.usarpac; ui.servs = []; ui.adics = {}; ui.passo = 1; ui.nome = pacotes[d.usarpac]?.nome || ui.nome; ui.fone = pacotes[d.usarpac]?.fone || ui.fone; render(); return scrollTo(0, 0); }
+  if (d.usarpac) { ui.compra = null; ui.pac = d.usarpac; ui.servs = []; ui.adics = {}; ui.rem = {}; ui.passo = 1; ui.nome = pacotes[d.usarpac]?.nome || ui.nome; ui.fone = pacotes[d.usarpac]?.fone || ui.fone; render(); return scrollTo(0, 0); }
   const a = d.act;
   if (a === "ir1") { ui.passo = 1; ui.urgente = false; render(); scrollTo(0, 0); }
   if (a === "urgente") { ui.urgente = true; render(); scrollTo(0, 0); }
   if (a === "urgsair") { ui.urgente = false; render(); scrollTo(0, 0); }
+  if (a === "ir2" && podeSeguir() && ui.passo === 1 && semRem().length) { // falta responder a pergunta da remoção: abre o procedimento e mostra onde
+    const n = semRem()[0]; ui.abrirAd = n; ui.faltaRem = n; if (!ui.pac) ui.filtro = "Todos"; render();
+    return [...document.querySelectorAll("[data-item]")].find(x => x.dataset.item === n)?.scrollIntoView({ block: "start", behavior: "smooth" }); }
   if (a === "ir2" && podeSeguir()) { ui.passo = 2; ui.erro = ""; render(); scrollTo(0, 0); }
   if (a === "juntos") { ui.sep = false; ui.erro = ""; return render(); }
   if (a === "separar") { ui.sep = true; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ui.erro = ""; return render(); }
   if (a === "ir3") { conferePartes(); if (partes().some(p => !p.hora)) { render(); return; } ui.passo = 3; ui.erro = ""; render(); scrollTo(0, 0); }
   if (a === "verpix") { acompanhar(); ui.passo = 4; render(); }
-  if (a === "sairpac") { ui.pac = null; ui.servs = ls.get("sacolinha", []); ui.adics = ls.get("sacolinha-adics", {}); render(); }
+  if (a === "sairpac") { ui.pac = null; ui.servs = ls.get("sacolinha", []); ui.adics = ls.get("sacolinha-adics", {}); ui.rem = ls.get("sacolinha-rem", {}); render(); }
   if (a === "fimcompra") { ui.compra = null; ui.erro = ""; render(); }
   if (a === "paguei") jaPaguei();
   if (a === "pagueipac") { ui.enviando = true; render(); try { const c = ui.compra.cod; await updateDoc(doc(db, "pacotes", c), { pago: true, pagoEm: serverTimestamp() }); } catch (e) { console.error(e); ui.erro = "Não foi possível registrar. Envie o comprovante pelo WhatsApp."; } ui.enviando = false; render(); }
