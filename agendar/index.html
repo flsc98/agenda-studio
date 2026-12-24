@@ -25,9 +25,27 @@
 .bag .in{max-width:720px;margin:0 auto;display:flex;gap:12px;align-items:center}
 .bag .t{flex:1;line-height:1.25}.bag b{font-size:18px}
 .bag .btn{border-color:transparent}
-.cat{margin:20px 0 8px;font-size:19px;color:var(--plum)}
-.item{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 14px;margin-bottom:8px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
-.item.on{background:var(--accs);border-color:transparent}
+/* cores das categorias (6.19): --c = cor forte (texto, faixa), --cs = fundo suave. k0 a k4 seguem a ordem de FILTROS (comum.js); k5 e k6 = categorias novas criadas em Ajustes */
+.k0{--c:light-dark(#a82e49,#ff9db0);--cs:light-dark(#fbe3e8,#5a2433)}
+.k1{--c:light-dark(#6b3fa0,#cdb0f5);--cs:light-dark(#eee5f8,#3e2a55)}
+.k2{--c:light-dark(#1f6390,#96cdf0);--cs:light-dark(#e0eef7,#1d3a4e)}
+.k3{--c:light-dark(#23704f,#8fdcb5);--cs:light-dark(#e1f2e9,#1c4030)}
+.k4{--c:light-dark(#8a5a00,#ffd27a);--cs:light-dark(#fdf0d0,#463510)}
+.k5{--c:light-dark(#9a4a1c,#ffb78f);--cs:light-dark(#fbe7da,#4d2c1a)}
+.k6{--c:light-dark(#4a5560,#c5d0da);--cs:light-dark(#e8ecef,#343c44)}
+@supports not (color:light-dark(#000,#fff)){.k0{--c:#a82e49;--cs:#fbe3e8}.k1{--c:#6b3fa0;--cs:#eee5f8}.k2{--c:#1f6390;--cs:#e0eef7}.k3{--c:#23704f;--cs:#e1f2e9}.k4{--c:#8a5a00;--cs:#fdf0d0}.k5{--c:#9a4a1c;--cs:#fbe7da}.k6{--c:#4a5560;--cs:#e8ecef}
+html[data-tema=escuro] .k0{--c:#ff9db0;--cs:#5a2433}html[data-tema=escuro] .k1{--c:#cdb0f5;--cs:#3e2a55}html[data-tema=escuro] .k2{--c:#96cdf0;--cs:#1d3a4e}html[data-tema=escuro] .k3{--c:#8fdcb5;--cs:#1c4030}html[data-tema=escuro] .k4{--c:#ffd27a;--cs:#463510}html[data-tema=escuro] .k5{--c:#ffb78f;--cs:#4d2c1a}html[data-tema=escuro] .k6{--c:#c5d0da;--cs:#343c44}}
+.cat{margin:24px 0 10px;padding:10px 14px;font-size:18px;line-height:1.25;color:var(--c);background:var(--cs);border-left:6px solid var(--c);border-radius:12px}
+.item{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 14px;margin-bottom:8px;border-radius:14px;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--c,var(--line))}
+.item.on{background:var(--cs,var(--accs));border-color:var(--c,transparent)}
+/* adicionais que abrem dentro do procedimento escolhido */
+.adbox{grid-column:1/-1;background:var(--card);border:2px solid var(--c);border-radius:14px;padding:12px}
+.adbox h4{margin:0;font-size:16px;color:var(--c)}
+.adop{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin-top:8px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:none;text-align:left;line-height:1.3}
+.adop>span{flex:1;font-weight:600;overflow-wrap:anywhere}.adop small{display:block;font-weight:500;color:var(--mut)}
+.adop>b{flex:none;white-space:nowrap;font-size:14px}
+.adop>i{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;border:2px solid var(--c);color:var(--c);font-style:normal;font-weight:700;line-height:1}
+.adop[aria-pressed=true]{background:var(--cs);border-color:var(--c)}.adop[aria-pressed=true]>i{background:var(--c);color:var(--bg)}
 .item .pr{font-weight:700;color:var(--plum);white-space:nowrap}
 .item .btn{min-height:44px;padding:0 14px}
 .cnt{font-size:clamp(34px,9vw,48px);font-weight:700;color:var(--acc);line-height:1;font-variant-numeric:tabular-nums}
@@ -36,6 +54,8 @@
 .filtro{position:sticky;top:0;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:10px 0;margin:6px 0 0;background:none}
 .filtro button{flex:none;min-height:42px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:600;white-space:nowrap;box-shadow:0 2px 8px rgb(91 37 43/.12)}
 .filtro button[aria-pressed=true]{background:var(--plum);color:var(--bg);border-color:var(--plum)}
+.filtro button[class]{border-color:var(--c);color:var(--c)}
+.filtro button[class][aria-pressed=true]{background:var(--c);border-color:var(--c);color:var(--bg)}
 .banner{background:var(--plum);color:var(--bg);border-radius:16px;padding:14px 16px;margin-bottom:12px}
 .banner .btn{background:var(--bg);color:var(--plum);border-color:transparent}
 </style>
@@ -234,10 +254,15 @@ function render() {
 /** Quantas unhas (procedimentos cobrados por unha, como a reconstrução). Vale para todos eles na sacolinha. */
 const vUnhas = () => `<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:8px 0 2px"><span>Quantas unhas?</span><button type="button" class="btn mini" data-unhas="-1" ${ui.unhas <= 1 ? "disabled" : ""} aria-label="Menos uma unha">−</button><b>${ui.unhas}</b><button type="button" class="btn mini" data-unhas="1" ${ui.unhas >= 10 ? "disabled" : ""} aria-label="Mais uma unha">+</button></div>`;
 const vDesc = x => x?.desc ? `<div class="st" style="margin:2px 0 4px">${esc(x.desc)}</div>` : "";
+/** Classe da cor da categoria (k0 a k6, no <style>). Categoria fora de FILTROS usa k5/k6. */
+function corCat(c) {
+  const i = FILTROS.indexOf(c); if (i >= 0) return "k" + i;
+  return "k" + (5 + Math.max(0, categorias(cfg).filter(x => !FILTROS.includes(x)).indexOf(c)) % 2);
+}
 function cartaoItem(s, limite) {
   const on = ui.servs.includes(s.nome), ret = s.precoRet != null && s.precoRet !== "" && s.diasRet;
   const naoPode = !on && limite != null && limite <= 0;
-  return `<div class="item ${on ? "on" : ""}"><div><div style="font-weight:600">${esc(exib(cfg, s.nome))}</div>
+  return `<div class="item ${corCat(s.cat || "Outros")} ${on ? "on" : ""}" data-item="${esc(s.nome)}"><div><div style="font-weight:600">${esc(exib(cfg, s.nome))}</div>
   ${vDesc(s)}
   <div class="st">${+s.max ? faixa(s) + " · " : ""}<span class="pr">${ui.pac && limite != null ? "no pacote" : precoTxt(s)}</span>${ret && !(ui.pac && limite != null) ? ` · retorno em até ${s.diasRet} dias: ${reais(s.precoRet)}` : ""}</div></div>
   <button class="btn ${on ? "" : "p"}" data-serv="${esc(s.nome)}" aria-pressed="${on}" ${naoPode ? "disabled" : ""}>${on ? "Remover" : "Adicionar"}</button>${on && s.porUnha ? vUnhas() : ""}${on ? vAdicsDe(s) : ""}</div>`;
@@ -251,15 +276,30 @@ function arrumaAdics() {
   ui.servs.filter(ehAd).forEach(a => { let l = (ui.adics[a] || []).filter(p => pr.includes(p)); if (!l.length && pr.length) l = [pr[0]];
     if (l.length) ui.adics[a] = l; else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } });
 }
-/** Dentro do procedimento escolhido: adicionais dele e o botão "+ Escolher adicional". */
+/** Dentro do procedimento escolhido: os adicionais dele. Abre sozinho ao adicionar o procedimento (ui.abrirAd); fechado, mostra o resumo e o botão para abrir. */
 function vAdicsDe(s) {
   if (s.adicional) return "";
   const ads = adicsPara(cfg, s.nome); if (!ads.length) return "";
-  const meus = ads.filter(a => temAd(a.nome, s.nome)), aberto = ui.abrirAd === s.nome;
-  return `<div style="grid-column:1/-1">${meus.length ? `<div class="st" style="margin-bottom:4px">✚ ${meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`).join(" · ")}</div>` : ""}${meus.some(a => a.porUnha) ? vUnhas() : ""}
-  ${aberto ? `<div class="pills" style="margin:6px 0">${ads.map(a => `<button type="button" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${temAd(a.nome, s.nome)}">${esc(a.nome)} · ${precoTxt(a)}${notaAdic(cfg, a.nome, s.nome) ? `<br><small style="font-weight:500">(${esc(notaAdic(cfg, a.nome, s.nome))})</small>` : ""}</button>`).join("")}</div>
-  ${ads.some(a => notaAdic(cfg, a.nome, s.nome)) ? `<p class="st" style="margin:0 0 6px">Remoção de gel: se a sua última esmaltação em gel foi feita aqui no studio e você vai fazer gel de novo, a remoção não é cobrada (não precisa marcar).</p>` : ""}` : ""}
-  <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">${aberto ? "Pronto" : meus.length ? "✚ Mudar adicionais" : "✚ Escolher adicional"}</button></div>`;
+  const meus = ads.filter(a => temAd(a.nome, s.nome)), unhas = meus.some(a => a.porUnha) ? vUnhas() : "", cor = corCat(ads[0].cat || "Outros");
+  if (ui.abrirAd !== s.nome) return `<div style="grid-column:1/-1">${meus.length ? `<div class="st" style="margin-bottom:4px">✚ ${meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`).join(" · ")}</div>` : ""}${unhas}
+  <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">${meus.length ? "✚ Mudar adicionais" : "✚ Ver adicionais"}</button></div>`;
+  const op = a => { const on = temAd(a.nome, s.nome), nota = notaAdic(cfg, a.nome, s.nome);
+    return `<button type="button" class="adop" data-adalvo="${esc(a.nome)}" data-alvo="${esc(s.nome)}" aria-pressed="${on}"><i aria-hidden="true">${on ? "✓" : "+"}</i><span>${esc(a.nome)}${+a.max ? `<small>${faixa(a)}${a.porUnha ? " por unha" : ""}</small>` : ""}${nota ? `<small>(${esc(nota)})</small>` : ""}</span><b>+ ${reais(a.preco)}${a.porUnha ? "<small>por unha</small>" : ""}</b></button>`; };
+  return `<div class="adbox ${cor}"><h4>✨ Quer incluir um adicional?</h4><p class="st" style="margin:2px 0 0">É opcional. Toque no que quiser fazer junto com ${esc(exib(cfg, s.nome))}.</p>
+  ${ads.map(op).join("")}${unhas}
+  ${ads.some(a => notaAdic(cfg, a.nome, s.nome)) ? `<p class="st" style="margin:8px 0 0">Remoção de gel: se a sua última esmaltação em gel foi feita aqui no studio e você vai fazer gel de novo, a remoção não é cobrada (não precisa marcar).</p>` : ""}
+  <div class="row"><button type="button" class="btn w" data-abrirad="${esc(s.nome)}">${meus.length ? "Pronto" : "Continuar sem adicional"}</button></div></div>`;
+}
+/** Redesenha sem a tela pular: o cartão do procedimento n fica no mesmo lugar e, se os adicionais abriram, rola até eles aparecerem. */
+function renderItem(n) {
+  const cartao = () => [...document.querySelectorAll("[data-item]")].find(x => x.dataset.item === n), antes = cartao()?.getBoundingClientRect().top;
+  render();
+  const c = cartao(); if (!c || antes == null) return;
+  scrollBy(0, c.getBoundingClientRect().top - antes);
+  const topo = c.getBoundingClientRect().top - 72, cx = c.querySelector(".adbox"); // 72 = barra de filtros, que fica presa no alto
+  const sobra = cx ? cx.getBoundingClientRect().bottom - (innerHeight - (bag.hidden ? 0 : bag.offsetHeight) - 12) : 0;
+  const rolar = topo < 0 ? topo : sobra > 0 ? Math.min(sobra, topo) : 0;
+  if (rolar) scrollBy({ top: rolar, behavior: "smooth" });
 }
 /** Horários marcados com o pacote (gravados pelo app da Carol em pacotes/{cod}.ats). */
 function vHorariosPac(p) {
@@ -295,22 +335,22 @@ function vCatalogo() {
   if (ui.pac) {
     const p = pacotes[ui.pac];
     h += `<div class="banner"><b>Agendando com o ${esc(p?.tipo || "pacote")}</b><br>Saldo: ${esc(saldoTxt(p || {}))}${vHorariosPac(p)}<div class="row"><button class="btn w" data-act="sairpac">Sair do modo pacote</button></div></div>
-    <h2>Escolha os itens do pacote</h2><p class="st">Se quiser, toque em "Escolher adicional" no procedimento (adicionais são pagos no dia).</p>`;
+    <h2>Escolha os itens do pacote</h2><p class="st">Ao adicionar um item, aparecem os adicionais que você pode incluir (são pagos no dia).</p>`;
     const pc = itensPac();
     cfg.servicos.filter(s => (p?.saldo?.[s.nome] || 0) > 0).forEach(s => { h += cartaoItem(s, (p.saldo[s.nome] || 0) - (pc[s.nome] || 0)); });
     return h;
   }
-  h += vMeusPacotes() + `<h2>Monte sua sacolinha</h2><p class="st">Adicione um ou mais procedimentos.</p>`;
+  h += vMeusPacotes() + `<h2>Monte sua sacolinha</h2><p class="st">Adicione um ou mais procedimentos. Em cada um, você vê os adicionais que pode incluir.</p>`;
   const cats = categorias(cfg).filter(c => cfg.servicos.some(s => (s.cat || "Outros") === c && !s.adicional)), opcoes = ["Todos", ...FILTROS.filter(f => cats.includes(f)), ...cats.filter(c => !FILTROS.includes(c))];
   if (!opcoes.includes(ui.filtro)) ui.filtro = "Todos";
-  h += `<div class="filtro" role="group" aria-label="Filtrar por tipo de procedimento">${opcoes.map(f => `<button data-filtro="${esc(f)}" aria-pressed="${ui.filtro === f}">${esc(f)}</button>`).join("")}</div>`;
+  h += `<div class="filtro" role="group" aria-label="Filtrar por tipo de procedimento">${opcoes.map(f => `<button ${f === "Todos" ? "" : `class="${corCat(f)}"`} data-filtro="${esc(f)}" aria-pressed="${ui.filtro === f}">${esc(f)}</button>`).join("")}</div>`;
   const ver = c => ui.filtro === "Todos" || ui.filtro === c;
   cats.filter(ver).forEach(c => {
     const l = cfg.servicos.filter(s => (s.cat || "Outros") === c && !s.adicional); // adicionais aparecem dentro de cada procedimento escolhido
-    h += `<h3 class="cat">${esc(c)}</h3>` + l.map(s => cartaoItem(s)).join("");
+    h += `<h3 class="cat ${corCat(c)}">${esc(c)}</h3>` + l.map(s => cartaoItem(s)).join("");
   });
   // 16/12/2026: pacotes não são mais vendidos aqui (os já comprados continuam em "Seus pacotes" e no link do pacote)
-  h += `<p class="note">Adicionais e remoções: escolha dentro do procedimento, depois de adicioná-lo. Valores de retorno: aplicados na confirmação quando você repete o mesmo procedimento dentro do prazo. Domingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.</p>`;
+  h += `<p class="note">Adicionais e remoções: aparecem dentro do procedimento quando você o adiciona. Valores de retorno: aplicados na confirmação quando você repete o mesmo procedimento dentro do prazo. Domingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.</p>`;
   if (ui.servs.length && !podeSeguir()) h += `<p class="err">Adicionais e remoções precisam de um procedimento principal.</p>`;
   return h + avisoAlong();
 }
@@ -581,9 +621,10 @@ document.addEventListener("click", async ev => {
   const d = b.dataset;
   if (d.serv) { const n = d.serv; ui.servs = ui.servs.includes(n) ? ui.servs.filter(x => x !== n) : [...ui.servs, n];
     if (!ui.servs.includes(n)) { delete ui.adics[n]; Object.keys(ui.adics).forEach(a => { ui.adics[a] = (ui.adics[a] || []).filter(p => p !== n); if (!ui.adics[a].length) { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); } }); if (ui.abrirAd === n) ui.abrirAd = null; }
-    ui.hora = null; ui.ph = {}; ui.grp = {}; salvaSacola(); return render(); }
+    else ui.abrirAd = n; // já abre os adicionais do procedimento escolhido
+    ui.hora = null; ui.ph = {}; ui.grp = {}; salvaSacola(); return renderItem(n); }
   if (d.unhas) { ui.unhas = qtdUnhas(ui.unhas + +d.unhas); ui.hora = null; ui.ph = {}; salvaSacola(); return render(); }
-  if (d.abrirad) { ui.abrirAd = ui.abrirAd === d.abrirad ? null : d.abrirad; return render(); }
+  if (d.abrirad) { ui.abrirAd = ui.abrirAd === d.abrirad ? null : d.abrirad; return renderItem(d.abrirad); }
   if (d.adalvo) { const a = d.adalvo, p = d.alvo, l = (ui.adics[a] || []).filter(x => principais().includes(x)), novo = l.includes(p) ? l.filter(x => x !== p) : [...l, p];
     if (novo.length) { ui.adics[a] = novo; if (!ui.servs.includes(a)) ui.servs = [...ui.servs, a]; } else { delete ui.adics[a]; ui.servs = ui.servs.filter(x => x !== a); }
     ui.hora = null; ui.ph = {}; salvaSacola(); return render(); }
