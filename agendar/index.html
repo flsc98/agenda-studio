@@ -77,7 +77,7 @@ import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, e
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
-let ui = { ficha: { nova: "", marc: [], obs: "", aceite: false }, oriOk: false, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), rem: ls.get("sacolinha-rem", {}), unhas: qtdUnhas(ls.get("sacolinha-unhas", 1)), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
+let ui = { ficha: { nova: "", maior: "", marc: [], obs: "", aceite: false }, oriOk: false, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), rem: ls.get("sacolinha-rem", {}), unhas: qtdUnhas(ls.get("sacolinha-unhas", 1)), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
 // "agendar de novo" vindo da área da cliente: index.html?servs=Mão|Pé
 const qsv = new URLSearchParams(location.search).get("servs");
 if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(Boolean))].slice(0, 12); ls.set("sacolinha", ui.servs); }
@@ -187,6 +187,9 @@ const AVISO_DOENCA = "Unha com alguma enfermidade (manchas, fungos ou outro prob
 const AVISO_FRACA = "Em unha fraca, ou quando os últimos procedimentos não duraram, há risco de o novo procedimento não ter efeito duradouro.";
 const FOTOS_DOENCA = "Depois de reservar, você vai enviar fotos das suas unhas no WhatsApp para a Carol avaliar antes de aprovar o horário.";
 const ACEITE = "Li os avisos, concordo e quero agendar mesmo assim.";
+/** 6.23: idade da cliente nova. Vai como 1ª resposta em ficha.marcadas (as regras não aceitam campo novo); a gestão procura estes textos. */
+const IDADE = { sim: "Maior de 18 anos", nao: "Menor de 18 anos" };
+const AVISO_MENOR = "Por razões legais, não fazemos o atendimento de menores de 18 anos. Por isso, não é possível agendar.";
 const tipoMarcado = t => ui.ficha.marc.some(k => FICHA_OPC.find(o => o[0] === k)?.[2] === t);
 function vFicha() {
   const f = ui.ficha, ck = k => f.marc.includes(k) ? "checked" : "";
@@ -194,17 +197,22 @@ function vFicha() {
   <p style="margin:0 0 4px"><b>É sua primeira vez no studio?</b></p>
   <label class="chk enc"><input type="radio" name="fnova" value="sim" ${f.nova === "sim" ? "checked" : ""}><span>Sim, é a primeira vez</span></label>
   <label class="chk enc"><input type="radio" name="fnova" value="nao" ${f.nova === "nao" ? "checked" : ""}><span>Não, já sou cliente</span></label>
-  <div id="fq" ${f.nova === "sim" ? "" : "hidden"}><p style="margin:12px 0 4px"><b>Sobre as suas unhas</b> <span class="st">(marque o que acontece com você)</span></p>
+  <div id="fq" ${f.nova === "sim" ? "" : "hidden"}><p style="margin:12px 0 4px"><b>Você é maior de 18 anos?</b> <span class="st">(18 anos completos ou mais)</span></p>
+  <label class="chk enc"><input type="radio" name="fmaior" value="sim" ${f.maior === "sim" ? "checked" : ""}><span>Sim</span></label>
+  <label class="chk enc"><input type="radio" name="fmaior" value="nao" ${f.maior === "nao" ? "checked" : ""}><span>Não, sou menor de 18</span></label>
+  <div class="box" id="fmenor" style="background:var(--warnbg);color:var(--warn);border-color:transparent;margin-top:10px" ${f.maior === "nao" ? "" : "hidden"}>⚠️ ${AVISO_MENOR}</div>
+  <div id="funhas" ${f.maior === "nao" ? "hidden" : ""}><p style="margin:12px 0 4px"><b>Sobre as suas unhas</b> <span class="st">(marque o que acontece com você)</span></p>
   ${FICHA_OPC.map(([k, t]) => `<label class="chk enc"><input type="checkbox" name="fq" value="${k}" ${ck(k)}><span>${t}</span></label>`).join("")}
   <label for="fobs">Quer contar mais alguma coisa? <span class="st">(opcional)</span></label><input id="fobs" maxlength="300" value="${esc(f.obs)}">
   <div class="box" id="favd" style="background:var(--warnbg);color:var(--warn);border-color:transparent;margin-top:10px" ${tipoMarcado("d") ? "" : "hidden"}>⚠️ ${AVISO_DOENCA}<br><br>📸 ${FOTOS_DOENCA}</div>
   <div class="box" id="favf" style="background:var(--warnbg);color:var(--warn);border-color:transparent;margin-top:10px" ${tipoMarcado("f") ? "" : "hidden"}>⚠️ ${AVISO_FRACA}</div>
-  <label class="chk enc" id="facw" ${tipoMarcado("d") || tipoMarcado("f") ? "" : "hidden"}><input type="checkbox" id="fac" ${f.aceite ? "checked" : ""}><span><b>${ACEITE}</b></span></label></div></div>`;
+  <label class="chk enc" id="facw" ${tipoMarcado("d") || tipoMarcado("f") ? "" : "hidden"}><input type="checkbox" id="fac" ${f.aceite ? "checked" : ""}><span><b>${ACEITE}</b></span></label></div></div></div>`;
 }
 /** Lê a ficha da tela (sem redesenhar, para não apagar o que foi digitado) e mostra/esconde os avisos. */
 function lerFicha(alvo) {
   const f = ui.ficha;
   f.nova = document.querySelector("[name=fnova]:checked")?.value || "";
+  f.maior = document.querySelector("[name=fmaior]:checked")?.value || "";
   if (alvo?.name === "fq") { // "Minhas unhas não têm nenhum problema" não combina com as outras
     if (alvo.value === "nenhum" && alvo.checked) document.querySelectorAll("[name=fq]").forEach(x => { if (x.value !== "nenhum") x.checked = false; });
     if (alvo.value !== "nenhum" && alvo.checked) { const n = document.querySelector('[name=fq][value="nenhum"]'); if (n) n.checked = false; }
@@ -212,12 +220,14 @@ function lerFicha(alvo) {
   f.marc = [...document.querySelectorAll("[name=fq]:checked")].map(x => x.value);
   f.obs = document.getElementById("fobs")?.value.trim() || ""; f.aceite = !!document.getElementById("fac")?.checked;
   const mostra = (id, sim) => { const el = document.getElementById(id); if (el) el.hidden = !sim; };
-  mostra("fq", f.nova === "sim"); mostra("favd", tipoMarcado("d")); mostra("favf", tipoMarcado("f")); mostra("facw", tipoMarcado("d") || tipoMarcado("f"));
+  mostra("fq", f.nova === "sim"); mostra("fmenor", f.maior === "nao"); mostra("funhas", f.maior !== "nao"); mostra("favd", tipoMarcado("d")); mostra("favf", tipoMarcado("f")); mostra("facw", tipoMarcado("d") || tipoMarcado("f"));
 }
 /** Confere a ficha antes de reservar; devolve o texto do erro ou "". */
 function erroFicha() {
   const f = ui.ficha;
   if (!f.nova) return "Responda se é sua primeira vez no studio.";
+  if (f.nova === "sim" && !f.maior) return "Responda se você é maior de 18 anos.";
+  if (f.nova === "sim" && f.maior === "nao") return AVISO_MENOR; // 6.24: menor de 18 não agenda
   if (f.nova === "sim" && !f.marc.length) return "Marque como estão suas unhas (ou \"Minhas unhas não têm nenhum problema\").";
   if ((tipoMarcado("d") || tipoMarcado("f")) && !f.aceite) return "Para agendar, leia os avisos e marque a caixa de concordância.";
   return "";
@@ -226,7 +236,7 @@ function erroFicha() {
 function dadosFicha() {
   const f = ui.ficha; if (f.nova !== "sim") return null;
   const avisos = [...(tipoMarcado("d") ? [AVISO_DOENCA] : []), ...(tipoMarcado("f") ? [AVISO_FRACA] : [])];
-  return { nova: true, marcadas: f.marc.map(k => FICHA_OPC.find(o => o[0] === k)?.[1] || k), obs: f.obs.slice(0, 300), avisos, aceite: avisos.length ? (f.aceite ? ACEITE : "") : "", versao: 1 };
+  return { nova: true, marcadas: [...(IDADE[f.maior] ? [IDADE[f.maior]] : []), ...f.marc.map(k => FICHA_OPC.find(o => o[0] === k)?.[1] || k)], obs: f.obs.slice(0, 300), avisos, aceite: avisos.length ? (f.aceite ? ACEITE : "") : "", versao: 1 };
 }
 
 /* ---------- barra da sacolinha ---------- */
@@ -447,7 +457,7 @@ function fichaTexto() {
   const f = ui.ficha; if (!f.nova) return "";
   if (f.nova !== "sim") return "\nJá sou cliente do studio.";
   const d = dadosFicha();
-  return `\nPrimeira vez no studio.\nSobre as unhas: ${d.marcadas.join("; ") || "-"}${d.obs ? `\nObservação: ${d.obs}` : ""}${d.avisos.length && f.aceite ? `\n${ACEITE}` : ""}${tipoMarcado("d") ? "\nVou enviar fotos das unhas para avaliação." : ""}`;
+  return `\nPrimeira vez no studio.${IDADE[f.maior] ? `\n${IDADE[f.maior]}.` : ""}\nSobre as unhas: ${d.marcadas.filter(m => m !== IDADE[f.maior]).join("; ") || "-"}${d.obs ? `\nObservação: ${d.obs}` : ""}${d.avisos.length && f.aceite ? `\n${ACEITE}` : ""}${tipoMarcado("d") ? "\nVou enviar fotos das unhas para avaliação." : ""}`;
 }
 function vUrgente() {
   const { v, total } = totalUrgente();
@@ -637,7 +647,7 @@ async function reservar() {
     }
     const l = itens.map(({ p, r, v, rref, dados }) => ({ rid: rref.id, dia: p.dia, hora: p.hora, dur: r.max, servs: dados.servs, serv: exibTexto(cfg, dados.servs, dados.adics), total: v.total })); // serv aqui é só para mostrar (no aparelho)
     feita = { ...l[0], ...(n > 1 ? { partes: l, grupo } : {}), fotoD: !pac && tipoMarcado("d"), nome: ui.nome, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
-    ls.set("minha-reserva", feita); ui.ficha = { nova: "", marc: [], obs: "", aceite: false }; ui.oriOk = false; ui.servs = []; ui.adics = {}; ui.rem = {}; ls.set("sacolinha-rem", {}); ui.unhas = 1; ls.set("sacolinha-unhas", 1); ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
+    ls.set("minha-reserva", feita); ui.ficha = { nova: "", maior: "", marc: [], obs: "", aceite: false }; ui.oriOk = false; ui.servs = []; ui.adics = {}; ui.rem = {}; ls.set("sacolinha-rem", {}); ui.unhas = 1; ls.set("sacolinha-unhas", 1); ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
     ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);
   } catch (e) {
     console.error(e);

@@ -971,14 +971,21 @@ function vAvisos() {
     <div class="row"><button class="btn w" data-estorno="${r.ehPac ? r.cod : r.id}" data-pac="${r.ehPac ? 1 : ""}">Estorno feito</button></div></div>`).join("");
 }
 /* ---------- ficha da cliente nova (respondida na página de agendamento; fica gravada na reserva) ---------- */
-const fichaAlerta = f => (f.avisos || []).length > 0;
+const MAIOR18 = "Maior de 18 anos", MENOR18 = "Menor de 18 anos"; // mesmos textos de IDADE em agendar/index.html
+const menor18 = f => (f.marcadas || []).includes(MENOR18);
+const fichaAlerta = f => (f.avisos || []).length > 0 || menor18(f);
 /** Pedido feito em horários separados (a cliente dividiu os procedimentos): mostra os outros horários do mesmo pedido. */
 function grupoChip(r) {
   if (!r.grupo) return "";
   const outros = reservas.filter(x => x.grupo === r.grupo && x.id !== r.id).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)), n = r.partes || outros.length + 1;
   return `<div class="st" style="font-weight:600">🔗 Horário ${r.parte || "?"} de ${n} do mesmo pedido${outros.length ? " · " + outros.map(x => `${dm(x.dia)} às ${esc(x.hora)} (${esc(servLbl(x))}, ${esc(x.status)})`).join("; ") : ""}${n > 1 && !r.pacote ? ` · sinal pago junto: ${reais(cfg.sinal * n)} num Pix só` : ""}</div>`;
 }
-const fichaChip = r => grupoChip(r) + (r.ficha ? `<div class="st" style="${fichaAlerta(r.ficha) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${(r.ficha.marcadas || []).some(m => m === "Nenhuma dessas" || m === "Minhas unhas não têm nenhum problema") ? "Unhas sem nenhum problema" : (r.ficha.marcadas || []).length ? esc(r.ficha.marcadas.join(", ")) : "sem respostas"}${r.ficha.aceite ? " · concordou com os avisos" : ""}</div>` : "");
+/** Resumo da ficha no cartão: idade primeiro (6.23; fichas antigas não têm), depois as unhas. */
+function fichaChip(r) {
+  const f = r.ficha; if (!f) return grupoChip(r);
+  const unhas = (f.marcadas || []).filter(m => m !== MAIOR18 && m !== MENOR18), idade = menor18(f) ? "⚠️ " + MENOR18 : (f.marcadas || []).includes(MAIOR18) ? MAIOR18 : "";
+  return grupoChip(r) + `<div class="st" style="${fichaAlerta(f) ? "color:var(--warn);font-weight:600" : ""}">📝 Cliente nova · ${idade ? idade + " · " : ""}${unhas.some(m => m === "Nenhuma dessas" || m === "Minhas unhas não têm nenhum problema") ? "Unhas sem nenhum problema" : unhas.length ? esc(unhas.join(", ")) : "sem respostas"}${f.aceite ? " · concordou com os avisos" : ""}</div>`;
+}
 /** Prova do "Li e concordo com as orientações" marcado pela cliente ao pedir o horário. */
 function vOriBox(r) {
   if (!r.oriAceite) return "";
@@ -989,7 +996,7 @@ function vOriBox(r) {
 function vFichaBox(r, titulo = "📝 Ficha da cliente nova") {
   const f = r.ficha; if (!f) return "";
   return `<div class="box" style="${fichaAlerta(f) ? "background:var(--warnbg);border-color:transparent" : ""}"><b>${titulo}</b> <span class="st">· respondida em ${dma(dataDe(r.criado))}</span>
-  <div style="margin-top:6px">${(f.marcadas || []).map(m => `• ${esc(m)}`).join("<br>") || "—"}</div>${f.obs ? `<div style="margin-top:6px"><span class="st">Ela escreveu:</span> ${esc(f.obs)}</div>` : ""}
+  <div style="margin-top:6px">${(f.marcadas || []).map(m => m === MENOR18 ? `<b style="color:var(--warn)">⚠️ ${m}</b>` : `• ${esc(m)}`).join("<br>") || "—"}</div>${f.obs ? `<div style="margin-top:6px"><span class="st">Ela escreveu:</span> ${esc(f.obs)}</div>` : ""}
   ${(f.avisos || []).length ? `<div class="st" style="margin-top:8px">Avisos mostrados: ${(f.avisos).map(esc).join(" ")}</div><div style="margin-top:6px">${f.aceite ? `✅ Marcou: “${esc(f.aceite)}”` : "⚠️ Sem aceite registrado"}</div>` : ""}</div>`;
 }
 const ultimaFicha = cid => histDe(cid).filter(r => r.ficha).sort((a, b) => ms(b.criado) - ms(a.criado))[0];
