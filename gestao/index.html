@@ -306,7 +306,7 @@ const confirmar = (r, novo = null) => { const al = novo ? { ...r, ...novo } : r;
     if (Object.keys(upd).length) b.update(doc(db, "pacotes", p.cod), upd);
   }
   const mud = novo ? { dia: al.dia, hora: al.hora, acrescimo: acrescimoDia(cfg, al.dia, dias[al.dia]), acrHora: acrescimoAtend(cfg, al.hora, r.servs, r.dur), pedidoOriginal: `${r.dia} ${r.hora}` } : {};
-  b.update(doc(db, "reservas", r.id), r.pacote ? { status: "confirmado", ag: agCod(r), ...mud } : { status: "confirmado", sinalPago: true, ag: agCod(r), ...mud });
+  b.update(doc(db, "reservas", r.id), r.pacote ? { status: "confirmado", ag: agCod(r), ...mud } : { status: "confirmado", sinalPago: true, ...(r.pagoEm ? {} : { sinalEm: Date.now() }), ag: agCod(r), ...mud });
   b.set(doc(db, "clientes", r.cid), clienteDoc(r.cid, r.nome, r.fone), { merge: true });
   await b.commit();
 }, novo ? `Horário mudado para ${dm(al.dia)} às ${al.hora} e aprovado.` : "Agendamento aprovado.").then(() => { if (!erro) abrirSheet(vComprovante(reservas.find(x => x.id === r.id) || { ...al, status: "confirmado" })); }); };
@@ -374,7 +374,7 @@ function vPosCancelar(r, est, recusa, ce = { devolver: +cfg.sinal, retido: est =
   <details style="margin-top:10px"><summary class="st">Ver a mensagem</summary><div class="prev">${esc(t)}</div></details>
   <div class="row"><button class="btn w" data-act="close">Fechar</button></div>`;
 }
-const estornoFeito = (id, pac) => agir(() => updateDoc(doc(db, pac ? "pacotes" : "reservas", id), { estorno: "feito" }), "Estorno registrado.");
+const estornoFeito = (id, pac) => agir(() => updateDoc(doc(db, pac ? "pacotes" : "reservas", id), { estorno: "feito", estornoEm: Date.now() }), "Estorno registrado.");
 /* ---------- compra de pacote ---------- */
 const aprovarPacote = p => agir(async () => {
   const dias = +(p.validadeDias || cfg.pacotes.find(x => x.nome === p.tipo)?.validade || 30), validade = Timestamp.fromMillis(Date.now() + dias * 864e5);
@@ -1530,6 +1530,66 @@ function caixaHoje() {
   const total = r2(p.inicial + p.adiantado + p.atrasado + p.saldo + p.est + abertos.reduce((t, x) => t + x.mv.liquido, 0) + fechados.reduce((t, x) => t + x.resto, 0));
   return { ...p, nAd, abertos, fechados, total };
 }
+/* ---------- extrato do caixa (6.26): as mesmas parcelas do caixaHoje(), uma a uma, na data em que o dinheiro entrou ou saiu ---------- */
+const meioDia = k => parse(k).getTime() + 12 * 36e5;
+/** Quando o sinal entrou: marcado pela Carol, "Já paguei" da cliente ou, sem isso, o dia em que o pedido foi feito (nunca depois do atendimento). */
+const sinalQuando = r => ms(r.sinalEm) || ms(r.pagoEm) || (r.historico || !ms(r.criado) ? meioDia(r.dia) : Math.min(ms(r.criado), meioDia(r.dia)));
+const NOME_ENT = { sinal: "Sinal", retido: "Sinal retido", pix: "Pagamento no Pix", dinheiro: "Pagamento em dinheiro", cartao: "Pagamento no cartão", saldo: "Pago com o saldo dela", antigo: "Pagamento registrado à mão" };
+/** Lançamentos [{ t (ms), v (+ entrou / − saiu), nome, desc, attr }], do mais antigo para o mais novo. */
+function lancamentosCaixa() {
+  const h = hoje(), d0 = cxDesde(), t0 = parse(d0 + "-01").getTime(), l = [];
+  const poe = (t, v, nome, desc, attr = "") => { v = r2(v); if (v) l.push({ t, v, nome, desc, attr }); };
+  reservas.forEach(r => {
+    const conta = r.dia > h || r.dia.slice(0, 7) >= d0, at = `atendimento de ${dma(r.dia)}`, attr = `data-res="${r.id}"`, valida = r.status === "confirmado" || r.status === "faltou";
+    entradasDe(r).forEach(e => { const t = ms(e.em) || (e.k === "antigo" ? meioDia(r.dia) : sinalQuando(r));
+      if (!conta && !(e.em && t >= t0)) return;
+      if (e.k === "saldo" && t >= t0) return; // o dinheiro já tinha entrado quando virou saldo
+      poe(t, e.v, r.nome, `${NOME_ENT[e.k]} · ${at}`, attr); });
+    if (valida) devsDe(r).forEach(x => { if (conta || (x.em && ms(x.em) >= t0)) poe(ms(x.em) || meioDia(r.dia), -(+x.valor || 0), r.nome, `Devolvido${x.forma ? ` (${FORMA_DEV[x.forma] || x.forma})` : ""}${x.motivo ? " · " + x.motivo : ""} · ${at}`, attr); });
+  });
+  // estornos: pendente = o dinheiro ainda está no caixa; feito = entrou e saiu (só os que têm a data da devolução)
+  [...reservas.map(r => [r, false]), ...pacs.map(p => [p, true])].forEach(([r, pac]) => {
+    const feito = r.estorno === "feito" && ms(r.estornoEm) >= t0; if (r.estorno !== "pendente" && !feito) return;
+    const v = pac ? +r.valor || 0 : +(r.estornoValor ?? cfg.sinal) || 0, qual = pac ? r.tipo || "Pacote" : `${r.status === "recusado" ? "pedido recusado" : "cancelado"}, ${dma(r.dia)}`, attr = pac ? (r.cid ? `data-vercli="${esc(r.cid)}"` : "") : `data-res="${r.id}"`;
+    poe(ms(r.pgto?.em) || (pac ? ms(r.pagoEm) || ms(r.criado) : sinalQuando(r)), v, r.nome, `Recebido${feito ? "" : " · falta devolver"} · ${qual}`, attr);
+    if (feito) poe(ms(r.estornoEm), -v, r.nome, `Estorno devolvido · ${qual}`, attr);
+  });
+  pacs.forEach(p => { if (p.ativadoEm && p.estorno !== "pendente" && p.estorno !== "feito" && dataDe(p.ativadoEm).slice(0, 7) >= d0 && dataDe(p.ativadoEm) <= h) poe(ms(p.ativadoEm), +p.valor || 0, p.nome, `Pacote · ${p.tipo || ""}`, p.cid ? `data-vercli="${esc(p.cid)}"` : ""); });
+  Object.keys(clientes).forEach(cid => {
+    const nome = clientes[cid].nome || "Cliente", attr = `data-vercli="${esc(cid)}"`; let antes = 0, ult = 0;
+    creditosDe(cid).forEach(x => { const em = +x.em || 0;
+      if (em < t0) { antes += +x.valor || 0; ult = Math.max(ult, em); }
+      else if (x.pg) return; // uso do saldo: não entra nem sai dinheiro
+      else if (x.forma || x.rid) poe(em, +x.valor || 0, nome, `${+x.valor >= 0 ? "Foi para o saldo dela" : "Saiu do saldo dela"}${x.forma ? ` (${FORMAS[x.forma] || x.forma})` : ""}${x.motivo ? " · " + x.motivo : ""}`, attr); });
+    poe(ult || t0 - 1, antes, nome, `Saldo que ela já tinha antes de ${nomeMes(d0).toLowerCase()}`, attr);
+  });
+  for (let k = d0; k <= h.slice(0, 7); k = mesAdd(k, 1)) {
+    custosDoMes(k).forEach(({ c, valor, n, de }) => { const dia = k + "-" + String(c.data).slice(8, 10);
+      if (custoAVista(c) && dia <= h) poe(Math.min(meioDia(dia), meioDia(chave(new Date(+k.slice(0, 4), +k.slice(5), 0)))), -valor, c.item || "Custo", `Custo · ${String(c.forma).trim()}${de > 1 ? ` · parcela ${n}/${de}` : ""}${c.local ? " · " + c.local : ""}`, `data-cust="${c.id}"`); });
+    const b = baixaDe(k); if (b) poe(+b.em || meioDia(h), -(+b.valor || 0), "Baixa do caixa", `Divisão de ${nomeMes(k).toLowerCase()}`);
+  }
+  return l.sort((a, b) => a.t - b.t);
+}
+/** Extrato do mês da tela: o primeiro mês da conta mostra também o que entrou antes (sinais adiantados). */
+function vExtratoCaixa(m, C) {
+  const d0 = cxDesde(), h = hoje();
+  if (m < d0) return `<h3 class="cat" style="margin:16px 0 4px">📄 Extrato</h3><p class="st">A conta começa em ${nomeMes(d0).toLowerCase()}. Mude o mês no alto da tela para ver o extrato.</p>`;
+  if (m > h.slice(0, 7)) return `<h3 class="cat" style="margin:16px 0 4px">📄 Extrato</h3><p class="st">Ainda não há movimento em ${nomeMes(m).toLowerCase()}.</p>`;
+  const todos = lancamentosCaixa().map(x => ({ ...x, dia: chave(new Date(x.t)) })), mesDe = x => { const k = x.dia.slice(0, 7); return k < d0 ? d0 : k; };
+  const ini = r2(C.inicial + todos.filter(x => mesDe(x) < m).reduce((t, x) => t + x.v, 0)), l = todos.filter(x => mesDe(x) === m);
+  const ent = r2(l.reduce((t, x) => t + Math.max(0, x.v), 0)), sai = r2(l.reduce((t, x) => t + Math.min(0, x.v), 0)), fim = r2(ini + ent + sai);
+  const dif = r2(C.total - C.inicial - todos.reduce((t, x) => t + x.v, 0)), val_ = v => `${v < 0 ? "− " : ""}${reais(Math.abs(v))}`;
+  const dias_ = []; let sd = ini;
+  l.forEach(x => { sd = r2(sd + x.v); let d = dias_[dias_.length - 1]; if (!d || d.dia !== x.dia) dias_.push(d = { dia: x.dia, l: [] }); d.l.push(x); d.sd = sd; });
+  return `<h3 class="cat" style="margin:16px 0 4px">📄 Extrato de ${nomeMes(m).toLowerCase()}</h3>
+    <p class="st" style="margin:0 0 6px">Cada valor no dia em que entrou ou saiu, do mais novo para o mais antigo. Toque para abrir.</p>
+    <div class="svc"><span>Saldo no começo</span><b>${val_(ini)}</b></div><div class="svc"><span>Entrou</span><b style="color:var(--ok)">+ ${reais(ent)}</b></div><div class="svc"><span>Saiu</span><b style="color:var(--warn)">− ${reais(-sai)}</b></div>
+    <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${m === h.slice(0, 7) ? "Saldo hoje" : "Saldo no fim do mês"}</b></span><b>${val_(fim)}</b></div>
+    ${dias_.reverse().map(d => `<div class="svc" style="margin:14px 0 4px;align-items:baseline"><b>${DS[parse(d.dia).getDay()]}, ${dma(d.dia)}</b><span class="st">saldo ${val_(d.sd)}</span></div>
+      ${d.l.reverse().map(x => `<${x.attr ? "button" : "div"} class="slot passado" ${x.attr} style="grid-template-columns:1fr auto;min-height:48px"><span><div class="who">${esc(x.nome)}</div><div class="sv">${esc(x.desc)}</div></span><b style="white-space:nowrap;color:${x.v < 0 ? "var(--warn)" : "var(--ok)"}">${x.v < 0 ? "− " : "+ "}${reais(Math.abs(x.v))}</b></${x.attr ? "button" : "div"}>`).join("")}`).join("") || `<p class="st">Nenhum valor entrou ou saiu neste mês.</p>`}
+    ${Math.abs(dif) >= 0.01 ? `<p class="st" style="color:var(--warn)">⚠️ ${val_(dif)} da conta de hoje não aparecem no extrato (registro sem data ou sem cliente).</p>` : ""}
+    <p class="note" style="margin-bottom:0">O sinal aparece no dia em que a cliente tocou em "Já paguei". Sem isso, aparece no dia em que você marcou o sinal ou em que o horário foi agendado.</p>`;
+}
 /** Valor sugerido da baixa: o líquido do mês (que é dividido) + os custos que não saíram no Pix/dinheiro (fatura dos cartões etc.). */
 function sugestaoBaixa(m) {
   const R = resultadoMes(m), cartao = r2(R.cm.filter(x => !custoAVista(x.c)).reduce((t, x) => t + x.valor, 0));
@@ -1547,7 +1607,7 @@ function vCaixaHoje(m) {
   ${cart ? `<p class="st" style="margin:0 0 6px">💳 Desse valor, <b>${reais(cart)}</b> ainda vão para os custos lançados em cartão (só saem do caixa na baixa).</p>` : ""}
   ${semF ? `<p class="st" style="margin:0 0 6px;color:var(--warn)">⚠️ ${reais(semF)} em custos sem forma de pagamento não foram descontados. Escreva Pix ou Dinheiro no custo, se foi assim que pagou.</p>` : ""}
   ${sem.length ? `<details style="margin:0 0 6px"><summary class="st" style="color:var(--warn)">⚠️ ${sem.length} atendimento${sem.length === 1 ? "" : "s"} sem pagamento registrado (${reais(vSem)}): não ${sem.length === 1 ? "entra" : "entram"} até você registrar no Cobrar</summary>${sem.map(r => `<button class="btn mini w" style="margin-top:6px" data-cobrar="${r.id}">${dm(r.dia)} ${r.hora} · ${esc(r.nome)} · ${reais(valores(r).falta)}</button>`).join("")}</details>` : ""}
-  <div class="row"><button class="btn mini w" data-act="tgcx" aria-expanded="${ab}">${ab ? "▴ Fechar a conta" : "▸ Ver a conta"}</button><button class="btn mini w" data-act="cxstudio">Começo da conta</button></div>
+  <div class="row"><button class="btn mini w" data-act="tgcx" aria-expanded="${ab}">${ab ? "▴ Fechar a conta" : "▸ Ver a conta e o extrato"}</button><button class="btn mini w" data-act="cxstudio">Começo da conta</button></div>
   ${ab ? `<div style="margin-top:10px">
     ${lin(`Já estava no caixa <span class="st">(antes de ${nomeMes(cxDesde()).toLowerCase()})</span>`, C.inicial)}
     ${lin(`🔖 Sinais e pagamentos adiantados <span class="st">· ${C.nAd} próximo${C.nAd === 1 ? "" : "s"}</span>`, C.adiantado)}
@@ -1558,7 +1618,7 @@ function vCaixaHoje(m) {
     ${lin("Saldo das clientes guardado", C.saldo)}${lin("Estornos a fazer (ainda no caixa)", C.est)}${lin(`Movimentos de atendimentos de antes de ${nomeMes(cxDesde()).toLowerCase()}`, C.atrasado)}
     ${C.fechados.map(x => lin(`${nomeMes(x.m)}, depois da baixa <span class="st">(${x.resto < 0 ? "saiu mais do que tinha entrado" : "sobrou ou entrou depois"})</span>`, x.resto)).join("")}
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Deve ter em caixa</b></span><b>${reais(C.total)}</b></div>
-    <p class="note" style="margin-bottom:0">A caixinha do salão conta aqui só até a baixa do mês; depois fica no saldo da caixinha. Recebido no cartão entra pelo valor sem a taxa.</p></div>` : ""}
+    <p class="note" style="margin-bottom:0">A caixinha do salão conta aqui só até a baixa do mês; depois fica no saldo da caixinha. Recebido no cartão entra pelo valor sem a taxa.</p>${vExtratoCaixa(m, C)}</div>` : ""}
   <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">${m < cxDesde() ? `<span class="st">${nomeMes(m)} é de antes do começo da conta (${nomeMes(cxDesde()).toLowerCase()}).</span>`
     : m > h ? `<span class="st">A baixa de ${nomeMes(m).toLowerCase()} aparece quando o mês começar.</span>`
     : b ? `<b style="color:var(--ok)">✓ Baixa de ${nomeMes(m).toLowerCase()} feita</b><br><span class="st">${b.em ? `Em ${dma(chave(new Date(b.em)))} · ` : ""}saíram ${reais(+b.valor || 0)} do caixa</span><div class="row"><button class="btn mini w" data-act="desfbaixa">Desfazer a baixa</button></div>`
@@ -2666,7 +2726,7 @@ document.addEventListener("click", async ev => {
   if (d.copytxt) { const t = textoComprovante(r(d.copytxt)); try { await navigator.clipboard.writeText(t); b.textContent = "Copiado!"; } catch (e) { b.textContent = "Não foi possível copiar"; } return; }
   if (d.rmpk) { const l = lerPacs(); l.splice(+d.rmpk, 1); document.getElementById("pked").innerHTML = l.map(linhaPac).join(""); return; }
   if (d.comp) { const rc = r(d.comp); fecharSheet(); return abrirSheet(vComprovante(rc)); }
-  if (d.sinal) return agir(() => updateDoc(doc(db, "reservas", d.sinal), { sinalPago: true }), "Sinal registrado.");
+  if (d.sinal) return agir(() => updateDoc(doc(db, "reservas", d.sinal), { sinalPago: true, sinalEm: Date.now() }), "Sinal registrado.");
   if (d.addper !== undefined) { const lst = document.querySelector(`[data-per="${d.addper}"] .perl`), ult = lerPer(d.addper).map(lePer).filter(Boolean).pop();
     const ini = ult ? Math.min(toM(ult[1]) + 60, 22 * 60) : 9 * 60; lst.insertAdjacentHTML("beforeend", linhaPer(fromM(ini), fromM(Math.min(ini + 180, 23 * 60 + 30)))); return; }
   if (d.hdia !== undefined) return abrirHoraDia(d.hdia || somaDias(hoje(), 1));
