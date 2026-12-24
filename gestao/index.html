@@ -1498,7 +1498,7 @@ function entradasDe(r) {
   return out;
 }
 /** Atendimentos do mês até hoje sem pagamento registrado (não entram no caixa até registrar). */
-const semRegistro = m => reservas.filter(r => r.dia.slice(0, 7) === m && r.dia <= hoje() && r.status === "confirmado" && !r.historico && !r.pacote && !r.pgto && !deveDe(r) && valores(r).falta > 0);
+const semRegistro = m => reservas.filter(r => r.dia.slice(0, 7) === m && r.dia <= hoje() && r.status === "confirmado" && !r.historico && !r.pacote && !r.pgto && !deveDe(r) && restaDe(r) > 0);
 /** Movimento de um mês (pelo dia do atendimento; futuros ficam em "adiantado"). */
 function movMes(m) {
   const h = hoje(), o = { sinal: 0, pix: 0, dinheiro: 0, cartao: 0, saldo: 0, antigo: 0, retido: 0, pacotes: 0, devolvido: 0, cPix: 0, cDin: 0, cVem: 0, cCartao: 0, cSem: 0 };
@@ -1590,6 +1590,53 @@ function vExtratoCaixa(m, C) {
     ${Math.abs(dif) >= 0.01 ? `<p class="st" style="color:var(--warn)">⚠️ ${val_(dif)} da conta de hoje não aparecem no extrato (registro sem data ou sem cliente).</p>` : ""}
     <p class="note" style="margin-bottom:0">O sinal aparece no dia em que a cliente tocou em "Já paguei". Sem isso, aparece no dia em que você marcou o sinal ou em que o horário foi agendado.</p>`;
 }
+/* ---------- sinal pago com data, também em atendimento já feito (6.27) ----------
+ * reservas/{id}.sinalEm (ms) e .sinalAjuste = { v, em }: quanto saiu do pagamento já registrado (em = pgto.em), para poder desfazer. */
+/** Quanto o pagamento registrado passa do que faltava depois do sinal (no máximo o valor do sinal). */
+function excessoComSinal(r) {
+  if (!r.pgto) return 0;
+  const falta = valores({ ...r, sinalPago: true }).falta, pago = (+(r.pgto.liquido ?? r.pgto.valor) || 0) + recebParc(r) - devolvidoDe(r);
+  return r2(Math.min(+cfg.sinal || 0, +(r.pgto.liquido ?? r.pgto.valor) || 0, Math.max(0, pago - falta)));
+}
+/** Muda o valor do pagamento registrado em −v (v negativo devolve), no mesmo lote b: pagamento, saldo usado e valor em aberto pago junto. */
+function ajustaPgto(b, r, v, extra) {
+  const menos = p => ({ ...p, valor: r2((+p.valor || 0) - v), liquido: r2((+(p.liquido ?? p.valor) || 0) - v), ...(p.totalRecebido != null ? { totalRecebido: r2(p.totalRecebido - v) } : {}) });
+  b.update(doc(db, "reservas", r.id), { ...extra, ...(v && r.pgto ? { pgto: menos(r.pgto) } : {}) });
+  if (!v || !r.pgto) return;
+  if (r.pgto.forma === "saldo") gravarCreditos(r.cid, creditosDe(r.cid).map(c => c.rid === r.id && c.pg === r.pgto.em ? { ...c, valor: r2((+c.valor || 0) + v) } : c), b);
+  const pai = r.pgto.junto && reservas.find(x => x.id === r.pgto.junto.id);
+  if (pai?.pgto?.dividas) b.update(doc(db, "reservas", pai.id), { pgto: { ...pai.pgto, dividas: pai.pgto.dividas.map(x => x.id === r.id ? { ...x, valor: r2((+x.valor || 0) - v) } : x), ...(pai.pgto.totalRecebido != null ? { totalRecebido: r2(pai.pgto.totalRecebido - v) } : {}) } });
+}
+function abrirSinal(r) {
+  if (!r || r.status !== "confirmado" || r.pacote) return;
+  const h = hoje(), max = r.dia < h ? r.dia : h, ex = excessoComSinal(r), v = valores({ ...r, sinalPago: true }), pago = +(r.pgto?.valor) || 0;
+  const d0 = r.sinalPago ? chave(new Date(sinalQuando(r))) : r.dia > h ? h : r.historico || !ms(r.criado) ? "" : dataDe(r.criado), dt = d0 && d0 > max ? max : d0;
+  abrirSheet(`<h3>🔖 ${r.sinalPago ? "Data do sinal" : "Marcar sinal pago"}</h3><p class="st">${esc(r.nome)} · ${DS[parse(r.dia).getDay()]}, ${dma(r.dia)} · ${esc(servLbl(r))}</p>
+  <div class="box"><div class="svc"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div><div class="svc"><span>Sinal</span><b>− ${reais(v.sinal)}</b></div>
+    ${recebParc(r) ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}
+    <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${r.pgto ? "Resto pago" : r.historico && !r.aPagar && !parciaisDe(r).length ? "Resto pago no dia" : "Falta receber"}</b></span><b>${reais(r.pgto ? r2(pago - ex) : r2(Math.max(0, v.falta - recebParc(r))))}</b></div></div>
+  ${ex ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent">O pagamento registrado é de ${reais(pago)}. Ao salvar, ele passa para <b>${reais(r2(pago - ex))}</b>, porque ${reais(ex)} já tinham entrado no sinal.</div>` : ""}
+  <form id="sinf" data-id="${r.id}" novalidate><label for="sind">Que dia ela pagou o sinal</label><input id="sind" type="date" max="${max}" value="${esc(dt)}" required><p class="err" id="sinerr"></p>
+  <div class="row"><button class="btn p w">Salvar</button><button type="button" class="btn w" data-res="${r.id}">Voltar</button></div>
+  ${r.sinalAjuste ? `<div class="row"><button type="button" class="btn d w" data-tirasinal="${r.id}">Marquei errado: tirar o sinal</button></div>` : ""}</form>`);
+}
+function salvarSinal(r) {
+  const d = val("sind"), h = hoje(), e = document.getElementById("sinerr"); if (!r) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return e.textContent = "Escolha o dia em que ela pagou o sinal.";
+  if (d > h) return e.textContent = "A data não pode ser depois de hoje.";
+  if (d > r.dia) return e.textContent = "A data não pode ser depois do atendimento.";
+  const ex = excessoComSinal(r), ant = r.sinalAjuste && r.pgto && r.sinalAjuste.em === r.pgto.em ? +r.sinalAjuste.v || 0 : 0;
+  // sinal que já estava marcado antes (aprovado no pedido) sem correção no pagamento: só muda a data
+  const aj = !r.sinalPago || r.sinalAjuste || ex ? { sinalAjuste: { v: r2(ant + ex), em: r.pgto?.em || 0, ...(r.sinalPago && !r.sinalAjuste || r.sinalAjuste?.jaTinha ? { jaTinha: true } : {}) } } : {};
+  return agir(async () => { const b = writeBatch(db); ajustaPgto(b, r, ex, { sinalPago: true, sinalEm: meioDia(d), ...aj }); await b.commit(); },
+    `Sinal de ${reais(cfg.sinal)} em ${dma(d)} registrado${ex ? ` · resto do pagamento: ${reais(r2((+r.pgto.valor || 0) - ex))}` : ""}.`).then(() => { if (!erro) abrirReserva(r.id); });
+}
+/** Desfaz a marcação: tira o sinal e devolve ao pagamento o que tinha saído dele. */
+function tirarSinal(r) {
+  if (!r?.sinalAjuste) return;
+  const v = r.pgto && r.sinalAjuste.em === r.pgto.em ? +r.sinalAjuste.v || 0 : 0;
+  return agir(async () => { const b = writeBatch(db); ajustaPgto(b, r, -v, { ...(r.sinalAjuste.jaTinha ? {} : { sinalPago: false, sinalEm: deleteField() }), sinalAjuste: deleteField() }); await b.commit(); }, r.sinalAjuste.jaTinha ? "Correção do pagamento desfeita." : "Sinal tirado.").then(() => { if (!erro) abrirReserva(r.id); });
+}
 /** Valor sugerido da baixa: o líquido do mês (que é dividido) + os custos que não saíram no Pix/dinheiro (fatura dos cartões etc.). */
 function sugestaoBaixa(m) {
   const R = resultadoMes(m), cartao = r2(R.cm.filter(x => !custoAVista(x.c)).reduce((t, x) => t + x.valor, 0));
@@ -1600,6 +1647,8 @@ function vCaixaHoje(m) {
   const lin = (t, v, sn = "+") => v ? `<div class="svc"><span>${t}</span><b style="white-space:nowrap">${(sn === "-") !== (v < 0) ? "− " : "+ "}${reais(Math.abs(v))}</b></div>` : "";
   const tot = k => r2(C.abertos.reduce((t, x) => t + x.mv[k], 0)), cart = tot("cCartao"), semF = tot("cSem");
   const sem = C.abertos.flatMap(x => semRegistro(x.m)), vSem = r2(sem.reduce((t, r) => t + valores(r).falta, 0));
+  // atendimentos feitos sem sinal marcado, ou com sinal e pagamento somando mais que o total (6.27)
+  const sSin = reservas.filter(r => r.status === "confirmado" && !r.pacote && r.dia <= hoje() && C.abertos.some(x => x.m === r.dia.slice(0, 7)) && (!r.sinalPago || excessoComSinal(r) > 0)).sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora));
   const meses = C.abertos.map(x => nomeMes(x.m).toLowerCase()).join(", ");
   return `<div class="box" id="cxbox" style="border:2px solid var(--acc)"><div class="st">🏦 Deve ter em caixa hoje</div>
   <div style="font-size:clamp(28px,8vw,40px);font-weight:700;color:${C.total < 0 ? "var(--warn)" : "var(--plum)"}">${reais(C.total)}</div>
@@ -1607,6 +1656,7 @@ function vCaixaHoje(m) {
   ${cart ? `<p class="st" style="margin:0 0 6px">💳 Desse valor, <b>${reais(cart)}</b> ainda vão para os custos lançados em cartão (só saem do caixa na baixa).</p>` : ""}
   ${semF ? `<p class="st" style="margin:0 0 6px;color:var(--warn)">⚠️ ${reais(semF)} em custos sem forma de pagamento não foram descontados. Escreva Pix ou Dinheiro no custo, se foi assim que pagou.</p>` : ""}
   ${sem.length ? `<details style="margin:0 0 6px"><summary class="st" style="color:var(--warn)">⚠️ ${sem.length} atendimento${sem.length === 1 ? "" : "s"} sem pagamento registrado (${reais(vSem)}): não ${sem.length === 1 ? "entra" : "entram"} até você registrar no Cobrar</summary>${sem.map(r => `<button class="btn mini w" style="margin-top:6px" data-cobrar="${r.id}">${dm(r.dia)} ${r.hora} · ${esc(r.nome)} · ${reais(valores(r).falta)}</button>`).join("")}</details>` : ""}
+  ${sSin.length ? `<details style="margin:0 0 6px"><summary class="st">🔖 ${sSin.length} atendimento${sSin.length === 1 ? "" : "s"} para conferir o sinal: se ela pagou antes, toque e coloque a data</summary>${sSin.map(r => `<button class="btn mini w" style="margin-top:6px" data-sinal="${r.id}">${dm(r.dia)} ${r.hora} · ${esc(r.nome)} · ${r.sinalPago ? "⚠️ sinal contado a mais" : "sem sinal"}</button>`).join("")}</details>` : ""}
   <div class="row"><button class="btn mini w" data-act="tgcx" aria-expanded="${ab}">${ab ? "▴ Fechar a conta" : "▸ Ver a conta e o extrato"}</button><button class="btn mini w" data-act="cxstudio">Começo da conta</button></div>
   ${ab ? `<div style="margin-top:10px">
     ${lin(`Já estava no caixa <span class="st">(antes de ${nomeMes(cxDesde()).toLowerCase()})</span>`, C.inicial)}
@@ -2548,7 +2598,7 @@ function abrirReserva(id) {
   <div class="box"><b>${esc(servLbl(r))}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${grupoChip(r)}</div>${vFichaBox(r)}${vOriBox(r)}
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(rotProc(i.nome))}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}${v.acrH ? `<div class="svc"><span>Horário especial</span><b>+ ${reais(v.acrH)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
-  ${v.sinal ? `<div class="svc"><span>Sinal pago</span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? r2((+r.pgto.valor || 0) + sobraDe(r)) : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(sobraDe(r) > 0 ? { ...r.pgto, valor: r2((+r.pgto.valor || 0) + sobraDe(r)) } : r.pgto))}</div>${juntoHtml(r.pgto, sobraDe(r))}` : ""}${r.pgto && !r.pacote && sobraDe(r) > 0 ? `<div class="svc" style="color:var(--ok)"><span>💚 ${reais(sobraDe(r))} a mais foi para o saldo dela</span></div><div class="svc"><span><b>Pagou ao todo</b></span><b>${reais(r2(pagoAte(r) + sobraDe(r)))}</b></div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
+  ${v.sinal ? `<div class="svc"><span>Sinal pago <span class="st">(${dm(chave(new Date(sinalQuando(r))))})</span></span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? "Recebido no dia" : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? r2((+r.pgto.valor || 0) + sobraDe(r)) : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(sobraDe(r) > 0 ? { ...r.pgto, valor: r2((+r.pgto.valor || 0) + sobraDe(r)) } : r.pgto))}</div>${juntoHtml(r.pgto, sobraDe(r))}` : ""}${r.pgto && !r.pacote && sobraDe(r) > 0 ? `<div class="svc" style="color:var(--ok)"><span>💚 ${reais(sobraDe(r))} a mais foi para o saldo dela</span></div><div class="svc"><span><b>Pagou ao todo</b></span><b>${reais(r2(pagoAte(r) + sobraDe(r)))}</b></div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
   ${r.status === "confirmado" && (v.falta > 0 || r.pgto || devsDe(r).length) ? `<div class="row" style="margin-top:-6px"><button class="btn ${r.pgto ? "" : "p "}w" data-cobrar="${r.id}">${r.pgto ? "✓ Pago · ver pagamento" : deveDe(r) ? "💸 Deve " + reais(deveDe(r)) + " · cobrar" : r.historico ? "💸 Ficou devendo? Marcar valor a pagar" : "💰 Cobrar " + reais(restaDe(r))}</button></div>` : ""}
   ${!r.historico && ["cancelado", "recusado", "faltou"].includes(r.status) ? `<div class="box" style="margin-top:4px">
     ${r.sinalRetido ? `<p class="st" style="margin-top:0">O sinal de ${reais(cfg.sinal)} ficou retido e entra no Faturamento.</p><div class="row" style="margin-top:0"><button class="btn mini w" data-libsinal="${r.id}">Devolver o sinal (sai do Faturamento)</button></div>` : ""}
@@ -2565,7 +2615,7 @@ function abrirReserva(id) {
   ${podeCrono(r) ? vCrono(r) : ""}
   ${r.status === "pendente" ? `<p class="st">${r.pago ? "A cliente informou que pagou o sinal. Confira no banco." : "Ainda não informou o pagamento."}</p>` : ""}
   ${r.status === "pendente" ? `<div class="row" style="margin-top:0"><button class="btn w" data-propor="${r.id}">🔁 Propor outro horário</button></div>` : ""}
-  <div class="row">${r.status === "pendente" ? `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>` : ""}${r.status === "confirmado" && !r.historico ? `<button class="btn w" data-comp="${r.id}">Mensagem e agenda</button>` : ""}${r.status === "confirmado" && !r.sinalPago && !r.historico ? `<button class="btn w" data-sinal="${r.id}">Marcar sinal pago</button>` : ""}${r.status === "confirmado" && passou ? `<button class="btn w" data-falta="${r.id}">🚫 Não veio</button>` : r.status === "faltou" ? `<button class="btn w" data-veio="${r.id}">Desfazer falta (ela veio)</button>` : ""}${ativa(r) && !r.historico ? `<button class="btn d w" data-canc="${r.id}">${r.status === "pendente" ? "Recusar" : "Cancelar"}</button>` : ""}${r.estorno === "pendente" ? `<button class="btn w" data-estorno="${r.id}">Estorno feito</button>` : ""}</div>
+  <div class="row">${r.status === "pendente" ? `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>` : ""}${r.status === "confirmado" && !r.historico ? `<button class="btn w" data-comp="${r.id}">Mensagem e agenda</button>` : ""}${r.status === "confirmado" && !r.pacote ? `<button class="btn w" data-sinal="${r.id}">${!r.sinalPago ? "🔖 Marcar sinal pago" : excessoComSinal(r) ? "⚠️ Corrigir sinal e pagamento" : "🔖 Data do sinal"}</button>` : ""}${r.status === "confirmado" && passou ? `<button class="btn w" data-falta="${r.id}">🚫 Não veio</button>` : r.status === "faltou" ? `<button class="btn w" data-veio="${r.id}">Desfazer falta (ela veio)</button>` : ""}${ativa(r) && !r.historico ? `<button class="btn d w" data-canc="${r.id}">${r.status === "pendente" ? "Recusar" : "Cancelar"}</button>` : ""}${r.estorno === "pendente" ? `<button class="btn w" data-estorno="${r.id}">Estorno feito</button>` : ""}</div>
   <div class="row"><button class="btn w" data-vercli="${esc(r.cid)}">Ver cliente</button>${r.fone ? `<a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}<button class="btn w" data-act="close">Fechar</button></div>`);
 }
 
@@ -2726,7 +2776,8 @@ document.addEventListener("click", async ev => {
   if (d.copytxt) { const t = textoComprovante(r(d.copytxt)); try { await navigator.clipboard.writeText(t); b.textContent = "Copiado!"; } catch (e) { b.textContent = "Não foi possível copiar"; } return; }
   if (d.rmpk) { const l = lerPacs(); l.splice(+d.rmpk, 1); document.getElementById("pked").innerHTML = l.map(linhaPac).join(""); return; }
   if (d.comp) { const rc = r(d.comp); fecharSheet(); return abrirSheet(vComprovante(rc)); }
-  if (d.sinal) return agir(() => updateDoc(doc(db, "reservas", d.sinal), { sinalPago: true, sinalEm: Date.now() }), "Sinal registrado.");
+  if (d.sinal) return abrirSinal(r(d.sinal));
+  if (d.tirasinal) return tirarSinal(r(d.tirasinal));
   if (d.addper !== undefined) { const lst = document.querySelector(`[data-per="${d.addper}"] .perl`), ult = lerPer(d.addper).map(lePer).filter(Boolean).pop();
     const ini = ult ? Math.min(toM(ult[1]) + 60, 22 * 60) : 9 * 60; lst.insertAdjacentHTML("beforeend", linhaPer(fromM(ini), fromM(Math.min(ini + 180, 23 * 60 + 30)))); return; }
   if (d.hdia !== undefined) return abrirHoraDia(d.hdia || somaDias(hoje(), 1));
@@ -2817,6 +2868,7 @@ document.addEventListener("submit", async ev => {
   if (f === "metaf") { const m = ev.target.dataset.m; return salvarFin({ metas: { ...(fin.metas || {}), [m]: Math.max(0, Math.round(+val("mtv") || 0)) } }, "Meta salva."); }
   if (f === "retf") { const v = numBR(val("rtv")), ls = ev.target.dataset.lista === "rendimentos" ? "rendimentos" : "retiradas"; if (!(v > 0)) return;
     return salvarFin({ caixa: { ...(fin.caixa || {}), [ls]: [...(fin.caixa?.[ls] || []), { data: val("rtd") || hoje(), valor: v, motivo: val("rtm") }] } }, `${ls === "rendimentos" ? "Rendimento" : "Retirada"} de ${reais(v)} registrado${ls === "rendimentos" ? "" : "a"}.`); }
+  if (f === "sinf") return salvarSinal(reservas.find(y => y.id === ev.target.dataset.id));
   if (f === "bxf") return salvarBaixa(ev.target.dataset.m);
   if (f === "cxsf") return salvarFin({ cxStudio: { desde: val("csd") || cxDesde(), inicial: numBR(val("csi")) } }, "Começo da conta salvo.");
   if (f === "cxf") return salvarFin({ caixa: { ...(fin.caixa || {}), inicial: numBR(val("cxv")), desde: val("cxd") || mesInicial() } }, "Caixinha salva.");
