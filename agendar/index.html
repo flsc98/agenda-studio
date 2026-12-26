@@ -412,7 +412,7 @@ function vSeparar() {
   const sep = ehSep(), n = principais().length;
   return `<div class="box"><b>Quer fazer tudo no mesmo horário?</b><p class="st" style="margin:4px 0 0">Se não tiver horário para tudo junto, ou se preferir, dá para marcar cada procedimento num horário (ou dia) diferente.</p>
   <div class="row"><button class="btn w ${sep ? "" : "p"}" data-act="juntos" aria-pressed="${!sep}">Tudo junto</button><button class="btn w ${sep ? "p" : ""}" data-act="separar" aria-pressed="${sep}">Em horários separados</button></div>
-  ${sep ? `<p class="note">Toque em cada procedimento abaixo e escolha o horário dele. Cada horário tem o seu sinal de ${reais(cfg.sinal)} (${n} horários = ${reais(cfg.sinal * n)}, num Pix só).</p>` : ""}</div>`;
+  ${sep ? `<p class="note">Toque em cada procedimento abaixo e escolha o horário dele. Cada horário tem o seu sinal de ${reais(cfg.sinal)} (${n} horários = ${reais(cfg.sinal * n)}${linkCartao() ? "" : ", num Pix só"}).</p>` : ""}</div>`;
 }
 function vHorario() {
   conferePartes();
@@ -495,7 +495,7 @@ function vConfirmar() {
   ${p ? "" : vFicha()}
   ${vOriAceite()}
   <p class="note">${p ? "Este agendamento usa o saldo do seu pacote, sem sinal. O studio confirma em seguida." :
-    `Ao confirmar, ${multi ? "os horários ficam guardados" : "o horário fica guardado"} por <b>${prazoMin(cfg)} minutos</b> para você pagar o sinal de <b>${reais(cfg.sinal * ps.length)}</b> por Pix${multi ? ` (${reais(cfg.sinal)} por horário, descontado do total de cada um)` : " (descontado do total)"}. Se você repetir um procedimento dentro do prazo de retorno, o valor de retorno é aplicado na confirmação.`}</p>
+    `Ao confirmar, ${multi ? "os horários ficam guardados" : "o horário fica guardado"} por <b>${prazoMin(cfg)} minutos</b> para você pagar o sinal de <b>${reais(cfg.sinal * ps.length)}</b> por Pix${linkCartao() ? " ou cartão" : ""}${multi ? ` (${reais(cfg.sinal)} por horário, descontado do total de cada um)` : " (descontado do total)"}. Se você repetir um procedimento dentro do prazo de retorno, o valor de retorno é aplicado na confirmação.`}</p>
   ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
   <div class="row"><button type="button" class="btn w" data-act="ir2">Voltar</button><button class="btn p w" ${ui.enviando ? "disabled" : ""}>${ui.enviando ? "Enviando…" : p ? "Confirmar agendamento" : "Confirmar e ir para o pagamento"}</button></div></form>`;
 }
@@ -507,6 +507,20 @@ function blocoPix(valor, txid) {
   setTimeout(() => { const q = document.getElementById("qr"); if (q && window.QRCode && !q.children.length) new QRCode(q, { text: code, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M }); }, 0);
   return `<div class="qr" id="qr"></div><label>Pix copia e cola</label><div class="pix" id="pixc">${esc(code)}</div>
   <div class="row"><button class="btn w" data-act="copiar">Copiar código Pix</button></div><p class="note" id="cn">No app do banco: Pix → Pix copia e cola.</p>`;
+}
+/* ---------- sinal no cartão (link de pagamento fixo da InfinitePay, reutilizável) ----------
+ * config/studio.linkCartao: sem o campo vale LINK_CARTAO; vazio = não oferece. O valor vem no fim do link ("-25,00"):
+ * se for diferente do sinal dos Ajustes, o botão some, para não cobrar errado. (LINK_CARTAO também está em gestao/index.html) */
+const LINK_CARTAO = "https://link.infinitepay.io/caroline-ronchi/VC1D-vkiKVwQtfR-25,00";
+const linkCartao = () => { const u = String(cfg.linkCartao ?? LINK_CARTAO).trim(), v = u.match(/-(\d+),(\d{2})$/);
+  return !/^https:\/\//i.test(u) || !(+cfg.sinal > 0) || (v && Math.abs(+(v[1] + "." + v[2]) - cfg.sinal) > 0.004) ? "" : u; };
+function blocoCartao(n) {
+  const u = linkCartao();
+  if (!u) return "";
+  return `<div class="box"><h3>Ou pague no cartão</h3>
+  <p class="st">${n > 1 ? `O link cobra ${reais(cfg.sinal)} por vez. Como são ${n} horários, <b>pague o link ${n} vezes</b> (${reais(cfg.sinal * n)} no total).` : `Abre a página segura da InfinitePay para pagar os ${reais(cfg.sinal)} do sinal.`} Pode haver a taxa do cartão; o valor final aparece antes de pagar.</p>
+  <div class="row"><a class="btn w" data-cartao="1" href="${esc(u)}" target="_blank" rel="noopener">💳 Pagar no cartão</a></div>
+  <p class="note" style="margin-bottom:0">Depois de pagar, guarde o comprovante, volte aqui e toque em <b>Já paguei</b>.</p></div>`;
 }
 const confirmadoBox = l => `<div class="box ok-box"><h3>Agendamento confirmado!</h3><p>A Carol aprovou ${l.length > 1 ? "seus horários" : "seu horário"}. Até lá!</p></div>
   ${l.map(r => { const ev = { titulo: "Unhas — " + cfg.nome, dia: r.dia, ini: r.hora, fim: fromM(Math.min(toM(r.hora) + (r.dur || 60), 1439)), detalhes: r.serv || r.servs.join(" + "), local: cfg.endereco, alarme: 120 };
@@ -543,7 +557,7 @@ function vPagamento() {
   const ST = { confirmado: "✓ aprovado", pago: "aguardando aprovação", recusado: "não confirmado", expirado: "prazo acabou", pendente: "" };
   const motivoFotos = r.pac ? "" : [temAlong(todos) && "alongamento", r.fotoD && "manchas ou fungos"].filter(Boolean).join(" e ");
   const resumoBox = `<div class="box">${l.map((x, i) => `${i ? `<div style="border-top:1px solid var(--line);margin:8px 0"></div>` : ""}${multi ? `<span class="st">${i + 1}º horário${ST[est[i]] ? " · " + ST[est[i]] : ""}</span><br>` : ""}<b>${esc(x.serv || x.servs.join(" + "))}</b><br>${quando(x)} · ${r.pac ? "pelo pacote" : "total " + reais(x.total)}`).join("")}</div>`;
-  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz ${multi ? `uma reserva de ${l.length} horários` : "uma reserva"} pelo site e já paguei o sinal:\n${l.map(x => `${x.serv || x.servs.join(" + ")}\n${quando(x)}`).join("\n\n")}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(sinalT)}${multi ? ` (${reais(cfg.sinal)} por horário)` : ""}.${motivoFotos ? `\nTambém vou enviar as fotos das minhas unhas para a análise (${motivoFotos}).` : ""}`)}` : "";
+  const wa = cfg.whatsapp ? `https://api.whatsapp.com/send?phone=${foneWa(cfg.whatsapp)}&text=${encodeURIComponent(`Olá! Fiz ${multi ? `uma reserva de ${l.length} horários` : "uma reserva"} pelo site e já paguei o sinal${r.cartao ? " no cartão" : ""}:\n${l.map(x => `${x.serv || x.servs.join(" + ")}\n${quando(x)}`).join("\n\n")}\nNome: ${r.nome}\nSegue o comprovante do sinal de ${reais(sinalT)}${multi ? ` (${reais(cfg.sinal)} por horário)` : ""}.${motivoFotos ? `\nTambém vou enviar as fotos das minhas unhas para a análise (${motivoFotos}).` : ""}`)}` : "";
   const fotos = !r.pac && (r.fotoD || temAlong(todos)) ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent"><b>📸 Fotos das unhas (${motivoFotos})</b><br>${r.fotoD
     ? `Como você marcou manchas, fungos ou outro problema na unha, envie no WhatsApp do studio, junto com o comprovante do sinal, <b>fotos das suas unhas</b> (de perto, com boa luz, de cima e de lado). A Carol avalia antes de aprovar o horário. Se não for possível fazer o atendimento, o valor do sinal será estornado.`
     : `Se é sua primeira vez fazendo alongamento no studio, ${FOTOS_TXT}`} No WhatsApp, toque no 📎 ou na câmera para anexar as fotos.</div>` : "";
@@ -559,6 +573,7 @@ function vPagamento() {
     ${fotos}${wa ? `<div class="row"><a class="btn ok w" href="${esc(wa)}" target="_blank" rel="noopener">${fotos ? "Enviar comprovante e fotos no WhatsApp" : "Enviar comprovante no WhatsApp"}</a></div>` : ""}`) + nova;
   return passos(4) + `<div class="box"><h3>Pague o sinal em até</h3><div class="cnt" id="cnt">${mmss(restaMs())}</div><p class="st">${multi ? "Seus horários ficam guardados" : "Seu horário fica guardado"} enquanto o tempo corre.</p></div>${resumoBox}
   ${fotos}<div class="box"><h3>Sinal · ${reais(sinalT)}</h3>${multi ? `<p class="st">${reais(cfg.sinal)} por horário × ${l.length} horários, num Pix só.</p>` : ""}${blocoPix(sinalT, "SINAL" + r.dia.replace(/-/g, "").slice(2) + r.hora.replace(":", ""))}</div>
+  ${blocoCartao(l.length)}
   ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
   <div class="row"><button class="btn p w" data-act="paguei" ${ui.enviando ? "disabled" : ""}>${ui.enviando ? "Enviando…" : "Já paguei"}</button></div>
   <div class="row"><button class="btn d w" data-act="desistir">${multi ? "Desistir destes horários" : "Desistir deste horário"}</button></div>`;
@@ -657,6 +672,8 @@ async function reservar() {
     app.insertAdjacentHTML("afterbegin", `<p class="err">${pac ? "Não foi possível agendar (o horário foi ocupado ou o pacote não está ativo)." : n > 1 ? "Um dos horários acabou de ser reservado por outra pessoa." : "Esse horário acabou de ser reservado por outra pessoa."} Escolha outro, por favor.</p>`);
   }
 }
+/** Tocou em "Pagar no cartão": a mensagem do comprovante avisa a Carol que foi no cartão. */
+app.addEventListener("click", ev => { if (ev.target.closest?.("[data-cartao]") && feita) { feita.cartao = true; ls.set("minha-reserva", feita); } });
 async function jaPaguei() {
   ui.enviando = true; ui.erro = ""; render();
   try {
@@ -712,6 +729,7 @@ document.addEventListener("click", async ev => {
   if (a === "desistir") { feita = null; ls.set("minha-reserva", null); pararAcomp(); ui.passo = 1; await carregar().catch(() => {}); render(); }
   if (a === "nova") { if (estado !== "pendente" && estado !== "pago") { feita = null; ls.set("minha-reserva", null); } ui = { ...ui, passo: 1, hora: null, erro: "" }; await carregar().catch(() => {}); render(); scrollTo(0, 0); }
   if (a === "copiar") {
+    if (feita?.cartao) { feita.cartao = false; ls.set("minha-reserva", feita); } // voltou para o Pix
     const t = document.getElementById("pixc").textContent, n = document.getElementById("cn");
     try { await navigator.clipboard.writeText(t); n.textContent = "Código copiado! Cole no app do seu banco (Pix copia e cola)."; }
     catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById("pixc")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); n.textContent = "Código selecionado — toque em Copiar."; }
