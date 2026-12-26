@@ -1617,7 +1617,11 @@ function vExtratoCaixa(m, C) {
   const dif = r2(tot0 - ini0 - todos.reduce((t, x) => t + x.v, 0)), val_ = v => `${v < 0 ? "− " : ""}${reais(Math.abs(v))}`;
   const dias_ = []; let sd = ini;
   l.forEach(x => { sd = r2(sd + x.v); let d = dias_[dias_.length - 1]; if (!d || d.dia !== x.dia) dias_.push(d = { dia: x.dia, l: [] }); d.l.push(x); d.sd = sd; });
-  return `<h3 class="cat" style="margin:16px 0 4px">📄 Extrato de ${nomeMes(m).toLowerCase()}</h3>
+  // recolhido ou aberto (6.36): fica como a Carol deixou
+  const ab = !!ui.cxExt, nf = F === "tudo" ? foraDoExtrato(m, C).falta.length : 0;
+  const cab = `<button type="button" id="cxext" class="slot livre" data-act="tgext" aria-expanded="${ab}" style="grid-template-columns:1fr auto;min-height:50px;margin-top:16px${ab ? ";border-color:var(--acc)" : ""}"><span>${ab ? "▾" : "▸"} <b>📄 Extrato de ${nomeMes(m).toLowerCase()}</b><div class="sv">${l.length} lançamento${l.length === 1 ? "" : "s"}${nf ? ` · <b style="color:var(--warn)">⚠️ ${nf} atendimento${nf === 1 ? "" : "s"} fora</b>` : ""} · ${ab ? "toque para recolher" : "toque para abrir"}</div></span><b style="white-space:nowrap">${val_(fim)}</b></button>`;
+  if (!ab) return cab;
+  return `${cab}
     <div class="row" style="margin:0 0 8px">${[["tudo", "Tudo"], ["din", "💵 Dinheiro"], ["banco", "🏦 Banco"]].map(([k, t]) => `<button class="btn mini w${F === k ? " p" : ""}" data-cxfiltro="${k}" aria-pressed="${F === k}">${t}</button>`).join("")}</div>
     <p class="st" style="margin:0 0 6px">Cada valor no dia em que entrou ou saiu, do mais novo para o mais antigo. Toque para abrir.</p>
     <div class="svc"><span>Saldo no começo</span><b>${val_(ini)}</b></div><div class="svc"><span>Entrou</span><b style="color:var(--ok)">+ ${reais(ent)}</b></div><div class="svc"><span>Saiu</span><b style="color:var(--warn)">− ${reais(-sai)}</b></div>
@@ -1626,7 +1630,8 @@ function vExtratoCaixa(m, C) {
     ${dias_.reverse().map(d => `<div class="svc" style="margin:14px 0 4px;align-items:baseline"><b>${DS[parse(d.dia).getDay()]}, ${dma(d.dia)}</b><span class="st">saldo ${val_(d.sd)}</span></div>
       ${d.l.reverse().map(x => `<${x.attr ? "button" : "div"} class="slot passado" ${x.attr} style="grid-template-columns:1fr auto;min-height:48px"><span><div class="who">${esc(x.nome)}</div><div class="sv">${esc(x.desc)}</div></span><b style="white-space:nowrap;color:${x.v < 0 ? "var(--warn)" : "var(--ok)"}">${x.v < 0 ? "− " : "+ "}${reais(Math.abs(x.v))}</b></${x.attr ? "button" : "div"}>`).join("")}`).join("") || `<p class="st">Nenhum valor entrou ou saiu neste mês.</p>`}
     ${Math.abs(dif) >= 0.01 ? `<p class="st" style="color:var(--warn)">⚠️ ${val_(dif)} da conta de hoje não aparecem no extrato (registro sem data ou sem cliente).</p>` : ""}
-    <p class="note" style="margin-bottom:0">O sinal aparece no dia em que a cliente tocou em "Já paguei". Sem isso, aparece no dia em que você marcou o sinal ou em que o horário foi agendado.</p>`;
+    <p class="note" style="margin-bottom:0">O sinal aparece no dia em que a cliente tocou em "Já paguei". Sem isso, aparece no dia em que você marcou o sinal ou em que o horário foi agendado.</p>
+    <div class="row"><button class="btn mini w" data-act="tgext">▴ Recolher o extrato</button></div>`;
 }
 /* ---------- sinal pago com valor e data, também em atendimento já feito (6.27; valor na 6.29) ----------
  * reservas/{id}.sinalValor (R$; sem ele vale o sinal dos Ajustes), .sinalEm (ms) e
@@ -2937,6 +2942,7 @@ document.addEventListener("click", async ev => {
   if (d.act === "rendimento") return abrirRetirada("rendimentos");
   if (d.cexp) { const k = d.cexp, ab = x => ui.cexp && x in ui.cexp ? !!ui.cexp[x] : x === ui.mes, atual = ab(k); ui.cexp = { ...(ui.cexp || {}), [ui.mes]: ab(ui.mes), [k]: !atual }; if (!atual) ui.mes = k; salvaUI(); return render(); }
   if (d.act === "cxinicial") return abrirCxInicial();
+  if (d.act === "tgext") { ui.cxExt = !ui.cxExt; salvaUI(); render(); if (!ui.cxExt) document.getElementById("cxext")?.scrollIntoView({ block: "center" }); return; }
   if (d.cxfiltro) { ui.cxFiltro = d.cxfiltro; return render(); }
   if (d.novomov) return abrirMovCx(d.novomov);
   if (d.movcx) return abrirMovFeito(d.movcx);
