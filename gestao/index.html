@@ -294,8 +294,11 @@ async function agir(fn, ok) {
   try { await fn(); aviso = ok || ""; erro = ""; } catch (e) { console.error(e); aviso = ""; erro = "Não deu certo: " + (e.code === "permission-denied" ? "sem permissão" : e.message); }
   fecharSheet(); render();
 }
+/** Tempo do atendimento: num pedido que ainda não pagou o sinal, a mudança de tempo fica em durNova e só entra na agenda ao aprovar (6.38). */
+const durDe = r => r.durNova || r.dur || G;
+const durNovaTxt = r => r.status === "pendente" && r.durNova ? `Ao aprovar, o tempo passa de ${tempo(r.dur || G)} para ${tempo(r.durNova)} (${r.hora}–${fromM(toM(r.hora) + r.durNova)})` : "";
 /** Aprova o pedido. novo = { dia, hora }: muda para outro horário (proposto à cliente) e aprova na mesma hora. */
-const confirmar = (r, novo = null) => { const al = novo ? { ...r, ...novo } : r; return agir(async () => {
+const confirmar = (r, novo = null) => { const al = { ...r, ...(novo || {}), dur: durDe(r) }; return agir(async () => {
   const b = writeBatch(db), meu = (dia, t) => { const o = ocupDoc[idHorario(dia, t)]; return o && dia === r.dia && o.ini === r.hora && ms(o.criado) === ms(r.criado) && (o.st === "pendente" || o.st === "pago"); };
   const novos = blocosDe(al.hora, al.dur);
   novos.forEach(t => {
@@ -303,8 +306,8 @@ const confirmar = (r, novo = null) => { const al = novo ? { ...r, ...novo } : r;
     if (o && !minha && !vencido(o, cfg)) throw new Error(`o horário das ${t} já foi ocupado por outro atendimento`);
     b.set(doc(db, "ocupados", idHorario(al.dia, t)), { dia: al.dia, hora: t, ini: al.hora, st: "agendado", criado: minha ? o.criado : serverTimestamp() });
   });
-  // mudou de horário: libera os blocos do pedido original que não fazem parte do novo
-  if (novo) blocosDe(r.hora, r.dur).forEach(t => { if (meu(r.dia, t) && !(r.dia === al.dia && novos.includes(t))) b.delete(doc(db, "ocupados", idHorario(r.dia, t))); });
+  // mudou de horário ou de tempo: libera os blocos do pedido original que não fazem parte do novo
+  blocosDe(r.hora, r.dur).forEach(t => { if (meu(r.dia, t) && !(r.dia === al.dia && novos.includes(t))) b.delete(doc(db, "ocupados", idHorario(r.dia, t))); });
   if (r.pacote) {
     const p = pacs.find(x => x.cod === r.pacote);
     if (!p || !pacAtivo(p)) throw new Error("o pacote não está ativo");
@@ -312,7 +315,8 @@ const confirmar = (r, novo = null) => { const al = novo ? { ...r, ...novo } : r;
     Object.entries(r.itensPac || {}).forEach(([k, n]) => { if ((p.saldo?.[k] || 0) < n) throw new Error(`o pacote não tem saldo de ${k}`); upd["saldo." + k] = increment(-n); });
     if (Object.keys(upd).length) b.update(doc(db, "pacotes", p.cod), upd);
   }
-  const mud = novo ? { dia: al.dia, hora: al.hora, acrescimo: acrescimoDia(cfg, al.dia, dias[al.dia]), acrHora: acrescimoAtend(cfg, al.hora, r.servs, r.dur), pedidoOriginal: `${r.dia} ${r.hora}` } : {};
+  const mud = novo ? { dia: al.dia, hora: al.hora, acrescimo: acrescimoDia(cfg, al.dia, dias[al.dia]), acrHora: acrescimoAtend(cfg, al.hora, r.servs, al.dur), pedidoOriginal: `${r.dia} ${r.hora}` } : {};
+  if (r.durNova) Object.assign(mud, { dur: al.dur, durNova: deleteField() });
   b.update(doc(db, "reservas", r.id), r.pacote ? { status: "confirmado", ag: agCod(r), ...mud } : { status: "confirmado", sinalPago: true, ...(r.pagoEm ? {} : { sinalEm: Date.now() }), ag: agCod(r), ...mud });
   b.set(doc(db, "clientes", r.cid), clienteDoc(r.cid, r.nome, r.fone), { merge: true });
   await b.commit();
@@ -974,9 +978,10 @@ function vAvisos() {
   if (!ab.length && !es.length && !cp.length) return tr + (window.Notification && Notification.permission === "default" ? `<div class="row" style="margin-top:0;margin-bottom:12px"><button class="btn w" data-act="notif">Ativar aviso de novos pedidos</button></div>` : "");
   return tr + ab.map(r => `<div class="ped" style="background:${r.pago ? "var(--okbg)" : "var(--warnbg)"};border-color:transparent">
     <b>${r.pacote ? "Agendamento pelo pacote" : r.pago ? "Cliente informou que pagou o sinal" : "Novo pedido · aguardando pagamento"}</b><br>
-    ${esc(r.nome)} · ${esc(servLbl(r))}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${reais(totalDe(r))}${passaTxt(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${fichaChip(r)}
+    ${esc(r.nome)} · ${esc(servLbl(r))}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${reais(totalDe(r))}${passaTxt(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${fichaChip(r)}${durNovaTxt(r) ? `<div class="st" style="color:var(--warn)">⏱️ ${durNovaTxt(r)}</div>` : ""}
     <div class="st">${r.pacote ? `Usa saldo do pacote: ${esc(Object.entries(r.itensPac || {}).map(([k, n]) => n + "x " + k).join(", "))}.` : r.pago ? `Confira se caiu o sinal de ${reais(sinalDe(r))} (Pix no banco ou cartão na InfinitePay).` : `Prazo para pagar: <b class="cd" data-criado="${ms(r.criado)}">${mmss(restaMs(r.criado, cfg))}</b>`}</div>
     <div class="row"><button class="btn ok w" data-conf="${r.id}">Aprovar</button><button class="btn d w" data-canc="${r.id}">Recusar</button>${r.fone ? `<a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div>
+    <div class="row" style="margin-top:6px"><button class="btn w" data-procs="${r.id}">✏️ Alterar procedimentos</button></div>
     <div class="row" style="margin-top:6px"><button class="btn w" data-propor="${r.id}">🔁 Propor outro horário</button></div></div>`).join("")
   + cartCompra + es.map(r => `<div class="ped" style="border:2px solid var(--acc)"><b>Estorno a fazer</b><br>Devolver ${reais(r.ehPac ? r.valor : r.estornoValor ?? sinalDe(r))} para <b>${esc(r.nome)}</b> (${esc(r.fone)}) · ${r.ehPac ? esc(r.tipo) : `pedido de ${dm(r.dia)} às ${r.hora}`}
     <div class="st">No app do banco: extrato → Pix recebido de ${esc(String(r.nome).split(" ")[0])} → “Devolver”.</div>
@@ -1017,9 +1022,9 @@ function cartaoPedido(r) {
   const perdeu = !meu && blocosDe(r.hora, r.dur).some(t => { const o = ocupDoc[idHorario(r.dia, t)]; return o && !vencido(o, cfg) && !(o.ini === r.hora && ms(o.criado) === ms(r.criado)); });
   const wa = `https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(`Oi, ${String(r.nome).split(" ")[0]}! Recebi seu pedido para ${DL[parse(r.dia).getDay()].toLowerCase()}, ${dm(r.dia)} às ${r.hora}.`)}`;
   return `<div class="ped"><b>${esc(r.nome)}</b> · ${esc(servLbl(r))}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${esc(r.fone)}
-  <div class="st">${linhaValores(r)}</div>${fichaChip(r)}
+  <div class="st">${linhaValores(r)}</div>${fichaChip(r)}${durNovaTxt(r) ? `<div class="st" style="color:var(--warn)">⏱️ ${durNovaTxt(r)}</div>` : ""}
   <div class="st">${perdeu ? "Prazo vencido — outro atendimento pegou o horário" : !meu || venc ? `Não pagou em ${prazoMin(cfg)} min — o horário voltou a ficar livre` : r.pago ? "Cliente informou que pagou — confira no banco" : "Aguardando pagamento"}</div>
-  <div class="row">${perdeu ? "" : `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>`}<button class="btn d w" data-canc="${r.id}">${perdeu || venc ? "Descartar" : "Recusar"}</button><a class="btn w" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a></div></div>`;
+  <div class="row">${perdeu ? "" : `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>`}<button class="btn d w" data-canc="${r.id}">${perdeu || venc ? "Descartar" : "Recusar"}</button><a class="btn w" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a></div>${perdeu ? "" : `<div class="row" style="margin-top:6px"><button class="btn w" data-procs="${r.id}">✏️ Alterar procedimentos</button></div>`}</div>`;
 }
 function vPedidos() {
   const p = pendentes(), prox = reservas.filter(r => r.status === "confirmado" && r.dia >= hoje()).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora));
@@ -1247,24 +1252,32 @@ function notaRegistrar() {
 
 /* ---------- duração de um atendimento já marcado ---------- */
 function abrirDuracao(r) {
-  const est = resumo(cfg, r.servs || []).max || G, atual = r.dur || est, ops = [...new Set([...Array.from({ length: 32 }, (_, i) => (i + 1) * 15), est, atual])].sort((a, b) => a - b);
+  const est = resumo(cfg, r.servs || []).max || G, atual = r.durNova || r.dur || est, ops = [...new Set([...Array.from({ length: 32 }, (_, i) => (i + 1) * 15), est, atual])].sort((a, b) => a - b);
   abrirSheet(`<h3>⏱️ Duração do atendimento</h3><p class="st">${esc(r.nome)} · ${dm(r.dia)} às ${r.hora} · ${esc(servLbl(r))}</p>
   <form id="duf" data-id="${r.id}"><label for="duv">Duração reservada</label><select id="duv">${ops.map(m => `<option value="${m}" ${m === atual ? "selected" : ""}>${tempo(m)}${m === est ? " (estimado)" : ""}</option>`).join("")}</select>
   <p class="st">Hoje: ${r.hora}–${fimDe(r)}. Diminuir libera o resto do horário na agenda; aumentar só dá se o horário seguinte estiver livre.</p>
   <p class="err" id="duerr" role="alert"></p>
   <div class="row"><button class="btn p w">Salvar duração</button><button type="button" class="btn w" data-res="${r.id}">Voltar</button></div></form>`);
 }
-/** Troca a duração: libera ou ocupa os blocos de 30 min da agenda e grava reservas/{id}.dur. */
-async function mudarDuracao(r, dur) {
+/** Primeiro bloco já ocupado por outra pessoa se o atendimento r passar a durar dur minutos (ou "" se cabe). */
+function conflitoDur(r, dur) {
+  if (toM(r.hora) + dur > 24 * 60) return "24:00";
+  return blocosDe(r.hora, dur).find(t => { const o = ocupDoc[idHorario(r.dia, t)]; return o && !vencido(o, cfg) && (o.ini !== r.hora || o.st === "bloqueado"); }) || "";
+}
+/** Troca a duração: libera ou ocupa os blocos de 30 min da agenda e grava reservas/{id}.dur (extra = outros campos; b = lote já começado).
+ * Pedido sem sinal pago: não mexe nos blocos (o "Já paguei" da cliente muda exatamente os blocos que ela reservou); grava durNova e a aprovação aplica. */
+async function mudarDuracao(r, dur, extra = {}, b = writeBatch(db)) {
   const velhos = blocosDe(r.hora, r.dur || G), novos = blocosDe(r.hora, dur), oc = t => ocupDoc[idHorario(r.dia, t)];
   const meu = t => { const o = oc(t); return o && o.ini === r.hora && o.st !== "bloqueado" && !vencido(o, cfg); };
   if (toM(r.hora) + dur > 24 * 60) throw new Error("passaria da meia-noite");
   const ref = velhos.map(oc).find(o => o && o.ini === r.hora) || {};
   novos.forEach(t => { const o = oc(t); if (o && !vencido(o, cfg) && !meu(t)) throw new Error(`o horário das ${t} já está ocupado`); });
-  const b = writeBatch(db);
-  velhos.filter(t => !novos.includes(t) && meu(t)).forEach(t => b.delete(doc(db, "ocupados", idHorario(r.dia, t))));
-  novos.filter(t => !meu(t)).forEach(t => b.set(doc(db, "ocupados", idHorario(r.dia, t)), { dia: r.dia, hora: t, ini: r.hora, st: ref.st || "agendado", criado: ref.criado || serverTimestamp(), ...(ref.pac ? { pac: ref.pac } : {}) }));
-  b.update(doc(db, "reservas", r.id), { dur });
+  if (r.status === "pendente" && !r.pago) b.update(doc(db, "reservas", r.id), { ...extra, durNova: dur === (r.dur || G) ? deleteField() : dur });
+  else {
+    velhos.filter(t => !novos.includes(t) && meu(t)).forEach(t => b.delete(doc(db, "ocupados", idHorario(r.dia, t))));
+    novos.filter(t => !meu(t)).forEach(t => b.set(doc(db, "ocupados", idHorario(r.dia, t)), { dia: r.dia, hora: t, ini: r.hora, st: ref.st || "agendado", criado: ref.criado || serverTimestamp(), ...(ref.pac ? { pac: ref.pac } : {}) }));
+    b.update(doc(db, "reservas", r.id), { ...extra, dur, ...(r.durNova ? { durNova: deleteField() } : {}) });
+  }
   await b.commit();
 }
 /* ---------- alterar procedimentos e adicionais de um atendimento (agendado ou já feito) ---------- */
@@ -1273,7 +1286,7 @@ function abrirProcs(r) {
   [...tem].filter(n => cfg.servicos.find(s => s.nome === n)?.adicional).forEach(a => { const l = (r.adics?.[a] || []).filter(p => princ.includes(p)); sel[a] = l.length ? l : princ.slice(0, 1); });
   // procedimentos que não estão mais na tabela continuam aparecendo marcados
   const fora = princ.filter(n => !cfg.servicos.some(s => s.nome === n && !s.adicional));
-  abrirSheet(`<h3>✏️ Procedimentos do atendimento</h3><p class="st">${esc(r.nome)} · ${dm(r.dia)} às ${r.hora}</p>
+  abrirSheet(`<h3>✏️ Alterar procedimentos</h3><p class="st">${esc(r.nome)} · ${dm(r.dia)} às ${r.hora}<br>${r.manual ? "Marcado agora" : "Ela escolheu"}: <b>${esc(r.manual ? servLbl(r) : r.servPedido || servLbl(r))}</b></p><p class="st">Desmarque o que ela não precisa e marque o que falta. Adicionais e remoções ficam dentro de cada procedimento, no fim da lista.</p>
   <form id="prf" data-id="${r.id}">
   ${categorias(cfg).filter(cat => cfg.servicos.some(x => x.cat === cat && !x.adicional)).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(x => x.cat === cat && !x.adicional).map(x => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(x.nome)}" ${tem.has(x.nome) ? "checked" : ""} style="width:22px;min-height:22px;flex:none"> ${esc(x.nome)} · ${precoTxt(x)}</label>`).join("")).join("")}
   ${fora.map(n => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(n)}" checked style="width:22px;min-height:22px;flex:none"> ${esc(n)}</label>`).join("")}
@@ -1282,27 +1295,44 @@ function abrirProcs(r) {
   <div class="row"><button class="btn p w">Salvar</button><button type="button" class="btn w" data-res="${r.id}">Voltar</button></div></form>`);
   atualizarProcs(); prTotal();
 }
+/** Itens do pacote que o atendimento r passa a usar com servs: o saldo de agora mais o que ele já tinha descontado (só depois de aprovado). */
+function itensPacNovo(r, servs) {
+  if (!r.pacote) return {};
+  const p = pacs.find(x => x.cod === r.pacote), disp = p && pacAtivo(p) ? { ...(p.saldo || {}) } : {};
+  if (r.status === "confirmado" || !Object.keys(disp).length) Object.entries(r.itensPac || {}).forEach(([k, n]) => disp[k] = (disp[k] || 0) + n);
+  return itensUsados(disp, servs);
+}
+/** Taxa de horário com os procedimentos novos; se a Carol tinha mudado a taxa à mão, fica como ela deixou. */
+function acrHoraNova(r, servs, dur) {
+  const agora = +r.acrHora || 0;
+  return r.historico || r.dia < hoje() || agora !== acrescimoAtend(cfg, r.hora, r.servs || [], durDe(r)) ? agora : acrescimoAtend(cfg, r.hora, servs, dur);
+}
 /** Mostra o valor e o tempo com os procedimentos marcados. */
 function atualizarProcs() {
   const f = document.getElementById("prf"); if (!f) return;
   const r = reservas.find(x => x.id === f.dataset.id); if (!r) return;
   const { servs, adics } = lerServsAdmin(f), base = { ...r, valorFixo: null, valorItens: null }, exN = lerExtras(f);
-  const velho = valores(base).tot, novo = servs.length || exN.length ? valores({ ...base, servs, adics, extras: exN }).tot : 0, dif = Math.round((novo - velho) * 100) / 100, fixo = valores(r).fixo;
-  const est = resumo(cfg, servs).max || G, atual = r.dur || G, podeDur = ativa(r) && !r.historico && r.dia >= hoje() && est !== atual;
-  const el = document.getElementById("prinfo"), mud = { dur: document.getElementById("prdur")?.checked };
+  const est = resumo(cfg, servs).max || G, atual = durDe(r), podeDur = servs.length && ativa(r) && !r.historico && r.dia >= hoje() && est !== atual, bate = podeDur ? conflitoDur(r, est) : "";
+  // o tempo já vem marcado para mudar quando os procedimentos mudaram; se só o tempo é diferente (a Carol escolheu outro), vem desmarcado
+  const cx = document.getElementById("prdur"), marcaDur = !bate && (cx && !cx.disabled && cx.dataset.est === String(est) ? cx.checked : est !== (resumo(cfg, r.servs || []).max || G));
+  const itensPac = itensPacNovo(r, servs), nova = { ...base, servs, adics, extras: exN, itensPac, acrHora: acrHoraNova(r, servs, podeDur && marcaDur ? est : atual) };
+  const velho = valores(base).tot, novo = servs.length || exN.length ? valores(nova).tot : 0, dif = Math.round((novo - velho) * 100) / 100, fixo = valores(r).fixo, pagou = pagoAte(r);
+  const pacTxt = l => Object.entries(l || {}).map(([k, n]) => n + "x " + k).join(", ") || "nada";
+  const el = document.getElementById("prinfo");
   // valor combinado: um campo por procedimento; quem continua mantém o valor combinado, o que entra começa com o da tabela
-  const itensNovos = servs.length ? valores({ ...base, servs, adics, extras: [] }).pr.itens.filter(i => !i.pacote && !i.extra) : [], chaveIt = itensNovos.map(i => i.nome).join("|");
+  const itensNovos = servs.length ? valores({ ...nova, extras: [] }).pr.itens.filter(i => !i.pacote && !i.extra) : [], chaveIt = itensNovos.map(i => i.nome).join("|");
   const velhoW = document.getElementById("pritw"), digit = {};
   velhoW?.querySelectorAll("[data-vi]").forEach(x => { if (x.value !== "") digit[x.dataset.vi] = x.value; });
   const comb = {}; if (fixo) valores(r).pr.itens.filter(i => !i.pacote && !i.extra).forEach(i => comb[i.nome] = +i.preco || 0);
-  if (velhoW && velhoW.dataset.k === chaveIt && fixo) { prTotal(); return; } // só digitou um valor: não redesenha
-  el.innerHTML = `<div class="box" style="margin-top:12px"><div class="svc"><span>Valor pela tabela</span><b>${reais(velho)} → ${reais(novo)}</b></div>
+  if (velhoW && velhoW.dataset.k === chaveIt && fixo && velhoW.dataset.dur === `${est}|${bate}`) { prTotal(); return; } // só digitou um valor: não redesenha
+  el.innerHTML = `<div class="box" style="margin-top:12px"><div class="svc"><span>Valor pela tabela</span><b>${reais(velho)} → ${reais(novo)}</b></div>${r.pacote ? `<p class="st" style="margin:4px 0">🎁 Do pacote este horário usa: ${esc(pacTxt(itensPac))}${pacTxt(itensPac) !== pacTxt(r.itensPac) ? ` (antes: ${esc(pacTxt(r.itensPac))}). ${r.status === "confirmado" ? "O saldo do pacote é acertado ao salvar." : "O saldo é descontado ao aprovar."}` : "."} O que não está no pacote é cobrado à parte.</p>` : ""}
   ${fixo ? `<p class="st" style="margin:6px 0 4px">Valor combinado de cada procedimento (R$). Os que já estavam mantêm o valor combinado; os novos começam com o valor da tabela.</p>
-    <div id="pritw" data-k="${esc(chaveIt)}">${camposItens(itensNovos.map(i => ({ nome: i.nome, preco: digit[i.nome] != null ? numBR(digit[i.nome]) : comb[i.nome] != null ? comb[i.nome] : +i.preco || 0 })))}</div>
+    <div id="pritw" data-k="${esc(chaveIt)}" data-dur="${est}|${bate}">${camposItens(itensNovos.map(i => ({ nome: i.nome, preco: digit[i.nome] != null ? numBR(digit[i.nome]) : comb[i.nome] != null ? comb[i.nome] : +i.preco || 0 })))}</div>
     <div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span><b>Total combinado</b> <span class="st">(antes ${reais(valores(r).tot)})</span></span><b id="prtot"></b></div>
     <div class="row"><button type="button" class="btn mini w" data-act="prtab">Usar os valores da tabela</button></div>` : ""}
   ${r.pgto && dif > 0 ? `<p class="st" style="color:var(--warn)">O pagamento já registrado foi de ${reais(+r.pgto.valor || 0)}. Se ela pagar a diferença (${reais(dif)}), use "Cobrar" → "Excluir pagamento" e registre de novo, ou anote em observação.</p>` : ""}
-  ${podeDur ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="prdur" ${mud.dur === false ? "" : "checked"}> Mudar o tempo reservado de ${tempo(atual)} para ${tempo(est)} (${r.hora}–${fromM(toM(r.hora) + est)})</label>` : ""}</div>`;  prTotal();
+  ${!fixo && !r.pacote && pagou > novo + 0.001 ? `<p class="st" style="color:var(--warn)">⚠️ Ela já pagou ${reais(pagou)}, ${reais(pagou - novo)} a mais que o valor novo. O app não devolve sozinho: combine com ela a devolução ou deixe como saldo na ficha da cliente.</p>` : ""}
+  ${podeDur ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="prdur" data-est="${est}" ${marcaDur ? "checked" : ""} ${bate ? "disabled" : ""}> Mudar o tempo reservado de ${tempo(atual)} para ${tempo(est)} (${r.hora}–${fromM(toM(r.hora) + est)})</label>${bate ? `<p class="st" style="color:var(--warn)">⚠️ ${bate === "24:00" ? "Passaria da meia-noite" : `O horário das ${bate} já está ocupado`}. Se salvar assim, o tempo continua ${tempo(atual)}. Para caber tudo, mude o horário antes.</p>` : r.status === "pendente" && !r.pago ? `<p class="st">Ela ainda não pagou o sinal: o tempo novo entra na agenda quando você aprovar.</p>` : ""}` : ""}</div>`;  prTotal();
 }
 function prTotal() { const w = document.getElementById("pritw"), t = document.getElementById("prtot"); if (!w || !t) return; const li = lerItens(w); t.textContent = li ? reais(li.soma) : "—"; }
 async function salvarProcs(f) {
@@ -1310,14 +1340,50 @@ async function salvarProcs(f) {
   const { servs, adics } = lerServsAdmin(f), err = document.getElementById("prerr");
   const ex = lerExtras(f);
   if (!servs.some(n => !cfg.servicos.find(s => s.nome === n)?.adicional) && !ex.length) return err.textContent = "Marque pelo menos um procedimento (ou um outro procedimento).";
-  const base = { ...r, valorFixo: null, valorItens: null }, dif = valores({ ...base, servs, adics }).tot - valores(base).tot, v0 = valores(r);
+  const v0 = valores(r), antes = servLbl(r), rs = resumo(cfg, servs), cx = document.getElementById("prdur"), novaDur = cx?.checked && !cx.disabled ? rs.max || G : null;
   const upd = { servs, serv: servCompleto(servs, adics, ex), adics: Object.keys(adics).length ? adics : deleteField(), extras: ex.length ? ex : deleteField() };
-  if (v0.fixo) { const li = lerItens(document.getElementById("pritw") || f); if (!li) return err.textContent = "Preencha o valor de cada procedimento.";
+  if (!r.manual && !r.servPedido) upd.servPedido = antes; // o que a cliente escolheu no site
+  if (v0.fixo) { const w = document.getElementById("pritw"), li = w?.querySelector("[data-vi]") ? lerItens(w) : { soma: 0, valorItens: {} }; if (!li) return err.textContent = "Preencha o valor de cada procedimento.";
     upd.valorFixo = li.soma; upd.valorItens = li.valorItens; }
-  if (r.historico) upd.dur = resumo(cfg, servs).max || G;
-  const novaDur = document.getElementById("prdur")?.checked ? resumo(cfg, servs).max || G : null;
-  return agir(async () => { await updateDoc(doc(db, "reservas", r.id), upd); if (novaDur) await mudarDuracao({ ...r, ...upd }, novaDur); }, "Procedimentos atualizados.")
-    .then(() => { if (!erro) abrirReserva(r.id); });
+  if (r.historico) upd.dur = rs.max || G;
+  const acrHora = acrHoraNova(r, servs, novaDur || durDe(r)); if (acrHora !== (+r.acrHora || 0)) upd.acrHora = acrHora;
+  const b = writeBatch(db);
+  if (r.pacote) { // acerta o saldo do pacote pela diferença (antes de aprovar, o saldo ainda não foi descontado)
+    const ip = itensPacNovo(r, servs), velho = r.itensPac || {}, sal = {}; upd.itensPac = ip;
+    if (r.status === "confirmado") [...new Set([...Object.keys(ip), ...Object.keys(velho)])].forEach(k => { const d = (velho[k] || 0) - (ip[k] || 0); if (d) sal["saldo." + k] = increment(d); });
+    if (Object.keys(sal).length && pacs.some(x => x.cod === r.pacote)) b.update(doc(db, "pacotes", r.pacote), sal);
+  }
+  const bt = f.querySelector(".btn.p"); if (bt) bt.disabled = true;
+  // erro aparece aqui mesmo, sem fechar a tela nem perder o que foi marcado
+  try { if (novaDur) await mudarDuracao(r, novaDur, upd, b); else { b.update(doc(db, "reservas", r.id), upd); await b.commit(); } }
+  catch (e) { console.error(e); if (bt) bt.disabled = false; err.textContent = "Não deu: " + (e.code === "permission-denied" ? "sem permissão" : e.message) + "."; return; }
+  aviso = "Procedimentos atualizados."; erro = ""; fecharSheet(); render();
+  const y = reservas.find(x => x.id === r.id); if (!y) return;
+  if (r.historico || r.dia < hoje() || r.concluido) return abrirReserva(r.id);
+  abrirSheet(vProcsMudou(y, antes, v0.tot));
+}
+/** Mensagem para a cliente com os procedimentos corrigidos. */
+function textoProcs(r) {
+  const v = valores(r), pend = r.status === "pendente", resta = restaDe(r);
+  return [`Oi, ${String(r.nome).trim().split(" ")[0]}! Ajustei os procedimentos do seu ${pend ? "pedido" : "horário"} 💅🏻🤍`, ``,
+    `📅 *${DL[parse(r.dia).getDay()]}, ${dm(r.dia)}* às *${r.hora}* (até ${fromM(toM(r.hora) + durDe(r))})`, ``,
+    `💅🏻 *${v.pr.itens.length > 1 ? "Procedimentos" : "Procedimento"}*`,
+    ...v.pr.itens.map(i => `• ${rotProc(i.nome)}${i.pacote ? " — pacote" : v.fixo && !i.extra ? "" : ` — ${reais(i.preco)}`}${i.normal ? " (retorno)" : ""}`),
+    ...(v.acr ? [`• Acréscimo de ${diaEspecial(r.dia, dias[r.dia]) === "Domingo" ? "domingo" : "feriado"} — ${reais(v.acr)}`] : []), ...(v.acrH ? [`• Horário especial — ${reais(v.acrH)}`] : []), ``,
+    `💰 ${v.fixo ? "Valor combinado" : "Total"}: ${reais(v.tot)}`,
+    ...(pend ? (r.pacote ? [] : [`O sinal de ${reais(sinalDe(r))} é descontado desse valor.`]) : [...(v.sinal ? [`Reserva paga: − ${reais(v.sinal)}`] : []), r.pgto ? `✅ Pagamento já registrado: ${reais(+r.pgto.valor || 0)}` : `*A pagar no dia: ${reais(resta)}*`]), ``,
+    pend ? `Está certinho assim?` : `Se tiver algo diferente, é só me avisar por aqui!`,
+    ...(pend ? [] : [``, `🔎 *Ver detalhes:* ${linkAgend(r)}`])].join("\n");
+}
+/** Depois de salvar: o que mudou, a mensagem para a cliente e, se for pedido, a aprovação. */
+function vProcsMudou(r, antes, totAntes) {
+  const tot = totalDe(r), pend = r.status === "pendente", txt = textoProcs(r);
+  return `<h3>✏️ Procedimentos alterados</h3><p class="st">${esc(r.nome)} · ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · ${r.hora}–${fromM(toM(r.hora) + durDe(r))}</p>
+  <div class="box"><div class="st">Antes: ${esc(antes)} · ${reais(totAntes)}</div><div style="margin-top:4px"><b>Agora: ${esc(servLbl(r))} · ${reais(tot)}</b></div></div>
+  ${r.fone ? `<div class="row"><a class="btn ok w" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">💬 Avisar a cliente no WhatsApp</a></div>` : ""}
+  <details style="margin-top:8px"><summary class="st">Ver a mensagem</summary><div class="prev">${esc(txt)}</div></details>
+  ${pend ? `<div class="row"><button class="btn p w" data-conf="${r.id}">Aprovar o pedido</button></div>` : `<p class="note">Se você já pôs este atendimento no Google Agenda ou no iPhone, o evento antigo não muda sozinho.</p>`}
+  <div class="row"><button class="btn w" data-res="${r.id}">Ver o atendimento</button><button class="btn w" data-act="close">Fechar</button></div>`;
 }
 /* ---------- valor personalizado de um atendimento ---------- */
 const numBR = x => Math.max(0, Math.round((Number(String(x).replace(",", ".")) || 0) * 100) / 100);
@@ -1846,6 +1912,28 @@ function sugestaoBaixa(m) {
   const R = resultadoMes(m), mv = movMes(m), cartao = r2(R.cm.filter(x => !custoAVista(x.c)).reduce((t, x) => t + x.valor, 0)), antes = Math.max(0, mv.antes);
   return { R, mv, cartao, antes, valor: Math.max(0, r2(R.liq + cartao - antes - mv.retirado)) };
 }
+/** O que tem que ficar no caixa para os meses seguintes a m, depois da baixa de m (6.37): sinais e pagamentos de atendimentos dos próximos meses,
+ *  o saldo das clientes e os estornos a fazer, mesmo os que entraram antes do começo da conta (`fora`, que vêm do "já estava no caixa").
+ *  livre = o que sobra além disso (de antes do começo da conta e das baixas já feitas): dá para dividir ou guardar. */
+function ficaProximo(m, C) {
+  const h = hoje().slice(0, 7), M = m >= cxDesde() && m <= h ? m : h, tudo = [...C.L.l, ...C.fora], prox = x => x.rm > M;
+  const sin = tudo.filter(x => x.g === "adiantado" && prox(x)).sort((a, b) => a.rm.localeCompare(b.rm) || a.t - b.t);
+  const sinais = somaL(sin), jaMov = somaL(tudo.filter(x => x.g === "mes" && prox(x))), saldo = somaL(tudo.filter(x => x.g === "saldo")), est = somaL(tudo.filter(x => x.g === "est"));
+  const deAntes = somaL(C.fora.filter(x => x.g === "saldo" || x.g === "est" || prox(x)));
+  const livre = r2(C.inicial - deAntes + C.atrasado + C.fechados.filter(x => x.m <= M).reduce((t, x) => t + x.resto, 0));
+  return { M, prox: mesAdd(M, 1), sin, nSin: new Set(sin.map(x => x.rid)).size, sinais, jaMov, saldo, est, livre, valor: r2(sinais + jaMov + saldo + est) };
+}
+function vFicaProximo(m, C) {
+  const F = ficaProximo(m, C), px = nomeMes(F.prox).toLowerCase(), feita = !!baixaDe(F.M), sinal = v => `${v < 0 ? "− " : ""}${reais(Math.abs(v))}`;
+  const li = (t, v) => v ? `<div class="svc"><span>${t}</span><b style="white-space:nowrap">${sinal(v)}</b></div>` : "";
+  return `<div class="box" style="margin:0 0 8px"><div class="st">📌 Tem que ficar para ${px}</div>
+    <div style="font-size:clamp(20px,5.5vw,28px);font-weight:700;color:${F.valor < 0 ? "var(--warn)" : "var(--plum)"}">${sinal(F.valor)}</div>
+    <p class="st" style="margin:2px 0 6px">${feita ? `A baixa de ${nomeMes(F.M).toLowerCase()} já foi feita. Este valor não entra na divisão.` : `Não divida este valor na baixa de ${nomeMes(F.M).toLowerCase()}.`}</p>
+    ${li(`🔖 Sinais e pagamentos de ${px} em diante <span class="st">· ${F.nSin} atendimento${F.nSin === 1 ? "" : "s"}</span>`, F.sinais)}${li(`Já entrou e saiu de ${px} em diante`, F.jaMov)}${li("Saldo das clientes guardado", F.saldo)}${li("Estornos a fazer", F.est)}
+    ${F.sin.length ? `<details style="margin:6px 0"><summary class="st">Ver de quem são os sinais e pagamentos</summary>${F.sin.map(x => `<button class="slot livre" ${x.attr} style="grid-template-columns:62px 1fr auto;min-height:48px"><span class="h" style="font-size:14px">${dm(chave(new Date(x.t)))}</span><span><div class="who">${esc(x.nome)}</div><div class="sv">${esc(x.desc)}</div></span><b style="white-space:nowrap">${sinal(x.v)}</b></button>`).join("")}</details>` : ""}
+    ${F.livre > 0 ? `<p class="st" style="margin:6px 0 0">Além disso, há <b>${reais(F.livre)}</b> de sobra de antes${feita ? "" : ` de ${nomeMes(F.M).toLowerCase()}`}. Vocês podem dividir ou deixar guardado. Se deixarem, ficam <b>${reais(r2(F.valor + F.livre))}</b> no caixa.</p>`
+      : F.livre < 0 ? `<p class="st" style="margin:6px 0 0;color:var(--warn)">⚠️ Faltam ${reais(-F.livre)} no caixa para guardar esse valor inteiro: já saiu mais do que tinha entrado.</p>` : ""}</div>`;
+}
 function vCaixaHoje(m) {
   const C = caixaHoje(), h = hoje().slice(0, 7), b = baixaDe(m);
   const lin = (t, v, sn = "+") => v ? `<div class="svc"><span>${t}</span><b style="white-space:nowrap">${(sn === "-") !== (v < 0) ? "− " : "+ "}${reais(Math.abs(v))}</b></div>` : "";
@@ -1861,7 +1949,8 @@ function vCaixaHoje(m) {
   <div class="row" style="margin:0 0 8px">${Object.entries(MOV_CX).map(([k, x]) => `<button class="btn mini w" data-novomov="${k}">${x.t}</button>`).join("")}</div>
   ${C.din < 0 ? `<p class="st" style="margin:0 0 6px;color:var(--warn)">⚠️ O dinheiro ficou negativo. Confira se faltou registrar um pagamento em dinheiro ou o que já havia em "Começo da conta".</p>` : ""}
   <p class="st" style="margin:0 0 8px">Banco + dinheiro, com os sinais já pagos e sem os custos pagos no Pix ou em dinheiro. Não muda com o mês.</p>
-  ${cart ? `<p class="st" style="margin:0 0 6px">💳 Desse valor, <b>${reais(cart)}</b> ainda vão para os custos lançados em cartão (só saem do caixa na baixa).</p>` : ""}
+  ${vFicaProximo(m, C)}
+  ${cart ? `<p class="st" style="margin:0 0 6px">💳 Do total em caixa, <b>${reais(cart)}</b> ainda vão para os custos lançados em cartão (só saem do caixa na baixa).</p>` : ""}
   ${semF ? `<p class="st" style="margin:0 0 6px;color:var(--warn)">⚠️ ${reais(semF)} em custos sem forma de pagamento não foram descontados. Escreva Pix ou Dinheiro no custo, se foi assim que pagou.</p>` : ""}
   ${sem.length ? `<details style="margin:0 0 6px"><summary class="st" style="color:var(--warn)">⚠️ ${sem.length} atendimento${sem.length === 1 ? "" : "s"} sem pagamento registrado (${reais(vSem)}): não ${sem.length === 1 ? "entra" : "entram"} até você registrar (toque no nome)</summary>${sem.map(r => `<button class="btn mini w" style="margin-top:6px" data-regpag="${r.id}">${dm(r.dia)} ${r.hora} · ${esc(r.nome)} · ${reais(valores(r).falta)}</button>`).join("")}</details>` : ""}
   ${(() => { const l = pagosDepois(); return l.length ? `<details style="margin:0 0 6px"><summary class="st" style="color:var(--warn)">📅 ${l.length} pagamento${l.length === 1 ? "" : "s"} com data depois do atendimento: confira o dia</summary><p class="st" style="margin:6px 0">O app tinha gravado o dia do registro. Toque no nome para corrigir ou confirmar a data.</p>${l.map(r => `<button class="btn mini w" style="margin-top:6px" data-datapg="${r.id}">${dm(r.dia)} · ${esc(r.nome)} · ${reais(+r.pgto.valor || 0)} · está em ${dm(diaDe(r.pgto.em))}</button>`).join("")}<div class="row"><button class="btn w" data-act="pagosdia">Passar todos para o dia do atendimento</button></div></details>` : ""; })()}
@@ -1890,7 +1979,7 @@ function vCaixaHoje(m) {
 }
 function abrirBaixa(m) {
   if (baixaDe(m) || m < cxDesde() || m > hoje().slice(0, 7)) return;
-  const { R, mv, cartao, antes, valor } = sugestaoBaixa(m), d = divisao(), sem = semRegistro(m), dif = r2(mv.liquido - mv.cVem - valor), aberto = m === hoje().slice(0, 7);
+  const C = caixaHoje(), F = ficaProximo(m, C), { R, mv, cartao, antes, valor } = sugestaoBaixa(m), d = divisao(), sem = semRegistro(m), dif = r2(mv.liquido - mv.cVem - valor), aberto = m === hoje().slice(0, 7);
   abrirSheet(`<h3>✓ Dar baixa em ${nomeMes(m).toLowerCase()}</h3>
   <p class="st">Use quando a divisão do mês for feita e o dinheiro sair do caixa. Os sinais dos próximos atendimentos continuam no caixa.</p>
   ${aberto ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent">⚠️ O mês ainda não acabou. O melhor é dar baixa depois do último atendimento.</div>` : ""}
@@ -1902,9 +1991,10 @@ function abrirBaixa(m) {
     ${mv.retirado ? `<div class="svc"><span>Já retirado em dinheiro no mês</span><b>− ${reais(mv.retirado)}</b></div>` : ""}
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Sai do caixa</b></span><b>${reais(valor)}</b></div></div>
   ${Math.abs(dif) >= 0.01 ? `<p class="st">${dif < 0 ? `Deste mês entraram ${reais(-dif)} a menos do que sai (valores que as clientes ainda devem ou sem registro). O caixa fica com essa diferença até elas pagarem.` : `Deste mês entraram ${reais(dif)} a mais do que sai. Essa diferença continua no caixa.`}</p>` : ""}
+  <div class="box"><b>📌 Tem que ficar para ${nomeMes(F.prox).toLowerCase()}: ${F.valor < 0 ? "− " : ""}${reais(Math.abs(F.valor))}</b><br><span class="st">Sinais e pagamentos dos próximos meses, saldo das clientes e estornos a fazer.${F.livre > 0 ? ` Há mais ${reais(F.livre)} de sobra de antes: para dividir também, some no valor abaixo.` : ""}</span></div>
   <form id="bxf" data-m="${m}" novalidate><label for="bxv">Quanto saiu do caixa (R$)</label><input id="bxv" type="number" min="0" step="0.01" inputmode="decimal" value="${valor.toFixed(2)}">
   <p class="st">Mude se saiu um valor diferente.</p>
-  <label for="bxd">Desse valor, quanto saiu em dinheiro (R$)</label><input id="bxd" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00"><p class="st">Deve ter ${reais(caixaHoje().din)} em dinheiro. Deixe vazio se saiu tudo do banco.</p><p class="err" id="bxerr"></p>
+  <label for="bxd">Desse valor, quanto saiu em dinheiro (R$)</label><input id="bxd" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00"><p class="st">Deve ter ${reais(C.din)} em dinheiro. Deixe vazio se saiu tudo do banco.</p><p class="err" id="bxerr"></p>
   <div class="row"><button class="btn p w">Confirmar a baixa</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
 }
 function salvarBaixa(m) {
@@ -2681,7 +2771,7 @@ function lerServsAdmin(f) {
   Object.entries(sel).forEach(([a, l]) => { const v = (l || []).filter(p => princ.includes(p)); if (v.length) limpo[a] = v; });
   if (w && w.dataset.k !== princ.join("|")) { w.dataset.k = princ.join("|");
     const blocos = princ.map(p => ({ p, ads: adicsPara(cfg, p) })).filter(x => x.ads.length);
-    w.innerHTML = blocos.length ? `<div class="box" style="margin:12px 0 0;padding:10px 12px"><b>✚ Adicionais</b> <span class="st">(dentro de cada procedimento)</span>
+    w.innerHTML = blocos.length ? `<div class="box" style="margin:12px 0 0;padding:10px 12px"><b>✚ Adicionais e remoções</b> <span class="st">(dentro de cada procedimento)</span>
       ${blocos.map(({ p, ads }) => `<div style="margin-top:8px"><div class="st">${esc(p)}</div><div class="pills">${ads.map(a => `<button type="button" data-aalvo="${esc(a.nome)}" data-alvo="${esc(p)}" aria-pressed="${(limpo[a.nome] || []).includes(p)}">${esc(a.nome)} · ${precoTxt(a)}${notaAdic(cfg, a.nome, p) ? ` <small>(${esc(notaAdic(cfg, a.nome, p))})</small>` : ""}</button>`).join("")}</div></div>`).join("")}</div>` : ""; }
   return servsComAdics(cfg, [...princ, ...Object.keys(limpo)], limpo, +f.querySelector("[name=unhas]")?.value || 1);
 }
@@ -2825,7 +2915,7 @@ function recusarTroca(t) {
 /* ---------- propor outro horário para um pedido ---------- */
 /** Inícios livres para mudar o pedido r (os blocos do próprio pedido contam como livres). */
 function iniciosProp(r, dia) {
-  const exp = new Set(grade(cfg, dia, dias[dia])), oc = ocup[dia] || {}, dur = r.dur || G, out = [];
+  const exp = new Set(grade(cfg, dia, dias[dia])), oc = ocup[dia] || {}, dur = durDe(r), out = [];
   const livre = t => { const o = oc[t]; return !o || vencido(o, cfg) || (dia === r.dia && o.ini === r.hora && ms(o.criado) === ms(r.criado)); };
   for (let m = 6 * 60; m + dur <= 24 * 60; m += G) { const t = fromM(m), bl = blocosDe(t, dur);
     if (bl.every(livre) && !(dia === r.dia && t === r.hora) && (dia > hoje() || m > new Date().getHours() * 60 + new Date().getMinutes())) out.push({ t, fora: !bl.every(b => exp.has(b)) }); }
@@ -2835,7 +2925,7 @@ const textoProposta = (r, dia, hora) => [`Oi, ${String(r.nome).trim().split(" ")
   `Esse horário não vai dar certo, mas posso te atender *${DL[parse(dia).getDay()].toLowerCase()}, ${dm(dia)} às ${hora}*. Pode ser?`, ``, `Se for bom pra você, me responde aqui que eu já confirmo! 🤍`].join("\n");
 function abrirPropor(r) {
   if (!r) return;
-  abrirSheet(`<h3>🔁 Propor outro horário</h3><p class="st">${esc(r.nome)} pediu ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora} · ${esc(servLbl(r))} · ${tempo(r.dur || G)}</p>
+  abrirSheet(`<h3>🔁 Propor outro horário</h3><p class="st">${esc(r.nome)} pediu ${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} às ${r.hora} · ${esc(servLbl(r))} · ${tempo(durDe(r))}</p>
   <form id="ppf" data-id="${r.id}"><div class="g2"><div><label for="ppd">Novo dia</label><input id="ppd" type="date" min="${hoje()}" value="${r.dia >= hoje() ? r.dia : hoje()}"></div><div><label for="pph">Novo horário</label><select id="pph"></select></div></div>
   <label for="ppm">Mensagem para a cliente</label><textarea id="ppm" rows="7"></textarea>
   <div class="row"><a class="btn ok w" id="ppwa" target="_blank" rel="noopener">💬 Enviar proposta no WhatsApp</a></div>
@@ -2857,7 +2947,7 @@ function abrirReserva(id) {
   const r = reservas.find(x => x.id === id); if (!r) return;
   const v = valores(r), passou = r.dia < hoje() || (r.dia === hoje() && toM(r.hora) < new Date().getHours() * 60 + new Date().getMinutes());
   abrirSheet(`<h3>${esc(r.nome)}</h3><p class="st">${DL[parse(r.dia).getDay()]}, ${dma(r.dia)} · ${r.hora}–${fimDe(r)} · ${statusLbl(r)}</p>
-  <div class="box"><b>${esc(servLbl(r))}</b><br>${esc(r.fone || "")}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${grupoChip(r)}</div>${vFichaBox(r)}${vOriBox(r)}
+  <div class="box"><b>${esc(servLbl(r))}</b><br>${esc(r.fone || "")}${r.servPedido && r.servPedido !== servLbl(r) ? `<div class="st">✏️ Alterado. Ela tinha escolhido: ${esc(r.servPedido)}</div>` : ""}${durNovaTxt(r) ? `<div class="st" style="color:var(--warn)">⏱️ ${durNovaTxt(r)}</div>` : ""}${r.obs ? "<br>" + esc(r.obs) : ""}${passaTxt(r) && ativa(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${grupoChip(r)}</div>${vFichaBox(r)}${vOriBox(r)}
   <div class="box">${v.pr.itens.map(i => `<div class="svc"><span>${esc(rotProc(i.nome))}${i.normal ? ` <span class="st">(retorno, último ${dm(i.retorno)})</span>` : ""}</span><b>${i.pacote ? "pacote" : reais(i.preco)}</b></div>`).join("")}
   ${v.acr ? `<div class="svc"><span>${esc(diaEspecial(r.dia, dias[r.dia]) || "Feriado")}</span><b>+ ${reais(v.acr)}</b></div>` : ""}${v.acrH ? `<div class="svc"><span>Horário especial</span><b>+ ${reais(v.acrH)}</b></div>` : ""}<div class="svc" style="border-top:1px solid var(--line);padding-top:6px"><span>${v.fixo ? "Valor combinado" : "Total"}</span><b>${reais(v.tot)}</b></div>
   ${v.sinal ? `<div class="svc"><span>Sinal pago <span class="st">(${dm(chave(new Date(sinalQuando(r))))})</span></span><b>− ${reais(v.sinal)}</b></div>` : ""}${parciaisDe(r).length ? `<div class="svc"><span>Pago em parte</span><b>− ${reais(recebParc(r))}</b></div>` : ""}<div class="svc"><span><b>${r.pgto ? (r.pgto.antecipado ? `${v.sinal || parciaisDe(r).length ? "Resto, pago" : "Pago tudo"} adiantado em ${dm(chave(new Date(r.pgto.em)))}` : diaDe(r.pgto.em) !== r.dia ? `Recebido em ${dm(diaDe(r.pgto.em))}` : "Recebido no dia") : deveDe(r) ? "💸 Ainda deve" : "Falta receber"}</b></span><b>${reais(r.pgto ? r2((+r.pgto.valor || 0) + sobraDe(r)) : restaDe(r))}</b></div>${r.pgto ? `<div class="st" style="color:var(--ok)">✓ Pago · ${esc(pgTxt(sobraDe(r) > 0 ? { ...r.pgto, valor: r2((+r.pgto.valor || 0) + sobraDe(r)) } : r.pgto))}</div>${juntoHtml(r.pgto, sobraDe(r))}` : ""}${r.pgto && !r.pacote && sobraDe(r) > 0 ? `<div class="svc" style="color:var(--ok)"><span>💚 ${reais(sobraDe(r))} a mais foi para o saldo dela</span></div><div class="svc"><span><b>Pagou ao todo</b></span><b>${reais(r2(pagoAte(r) + sobraDe(r)))}</b></div>` : ""}${devolvidoDe(r) ? `<div class="svc"><span>↩️ Devolvido à cliente</span><b>− ${reais(devolvidoDe(r))}</b></div>` : ""}</div>
@@ -2871,8 +2961,8 @@ function abrirReserva(id) {
     : `<div class="row" style="margin-top:-6px"><button class="btn ok w" data-conc="${r.id}">✅ Concluir atendimento</button></div>`) : ""}
   ${podeLembrar(r) ? `<div class="row" style="margin-top:-6px">${btnLembrete(r, "mini ")}</div>` : ""}
   ${r.status === "confirmado" && !r.concluido ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-remarcar="${r.id}">📅 Alterar data e horário</button></div>` : ""}
-  ${["confirmado", "pendente"].includes(r.status) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-procs="${r.id}">✏️ Alterar ou adicionar procedimentos</button></div>` : ""}
-  ${ativa(r) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-durac="${r.id}">⏱️ Duração: ${tempo(r.dur || G)} (mudar)</button></div>` : ""}
+  ${["confirmado", "pendente"].includes(r.status) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-procs="${r.id}">✏️ Alterar procedimentos (trocar, tirar ou incluir)</button></div>` : ""}
+  ${ativa(r) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-durac="${r.id}">⏱️ Duração: ${tempo(durDe(r))} (mudar)</button></div>` : ""}
   ${ativa(r) || r.dia >= somaDias(hoje(), -60) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-valor="${r.id}">${v.fixo ? "Alterar valor combinado" : "Alterar valor (personalizado)"}</button></div>` : ""}
   ${podeCrono(r) ? vCrono(r) : ""}
   ${r.status === "pendente" ? `<p class="st">${r.pago ? "A cliente informou que pagou o sinal. Confira no banco." : "Ainda não informou o pagamento."}</p>` : ""}
@@ -3160,7 +3250,7 @@ document.addEventListener("submit", async ev => {
     return agir(() => remarcar(x, dia, hora), `Horário mudado para ${dm(dia)} às ${hora}.`).then(() => { const y = reservas.find(z => z.id === id); if (erro || !y) return; if (x.historico) abrirReserva(id); else abrirSheet(vComprovante(y, "📅 Horário alterado")); }); }
   if (f === "duf") { const id = ev.target.dataset.id, x = reservas.find(y => y.id === id), dur = +document.getElementById("duv")?.value, e = document.getElementById("duerr");
     if (!x || !dur) { if (e) e.textContent = "Escolha a duração."; return; }
-    if (dur === (x.dur || G)) { if (e) e.textContent = "Essa já é a duração atual."; return; }
+    if (dur === durDe(x)) { if (e) e.textContent = "Essa já é a duração atual."; return; }
     // erro (ex.: horário seguinte ocupado) aparece aqui mesmo, sem fechar a tela
     try { if (x.historico) await updateDoc(doc(db, "reservas", id), { dur }); else await mudarDuracao(x, dur); }
     catch (err) { console.error(err); if (e) e.textContent = "Não deu: " + (err.code === "permission-denied" ? "sem permissão" : err.message) + "."; return; }
