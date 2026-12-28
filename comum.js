@@ -101,7 +101,6 @@ Agradecemos a compreensão e esperamos você! 💅🏻🤍`;
 /** "O que inclui" padrão de cada procedimento/pacote (campo desc). */
 export const DESC_PADRAO = {
   [MAN_AL]: "Inclui remoção do alongamento anterior, cuticulagem, lixamento, preparação da unha, preparação e aplicação do Soft Gel, esmalte em gel e top coat.",
-  [MAN_GEL]: "Inclui remoção da esmaltação em gel anterior, cuticulagem, lixamento, preparação da unha, blindagem com duas camadas de gel base, esmalte em gel e top coat.",
   "Alongamento Soft Gel": "Inclui cuticulagem, lixamento, preparação da unha, preparação e aplicação do Soft Gel, esmalte em gel e top coat.",
   "Banho de gel": "Inclui cuticulagem, lixamento, preparação da unha, aplicação do gel construtor, lixamento, esmalte em gel e top coat.",
   "Esmaltação em gel com blindagem nas mãos": "Inclui cuticulagem, lixamento, preparação da unha, blindagem com duas camadas de gel base, esmalte em gel e top coat.",
@@ -138,7 +137,7 @@ export function migrarReconstrucao(c) {
   if (!l.some(x => x?.nome === REC_AD)) { const i = l.findIndex(x => /^Remoção/.test(x?.nome || "")); l.splice(i >= 0 ? i : l.length, 0, { ...pad(REC_AD) }); }
   return l;
 }
-/** 6.40, uma vez: inclui os dois procedimentos da Manutenção no começo da lista, tira as remoções dela (já estão incluídas)
+/** 6.40, uma vez: inclui a manutenção de alongamento (a de esmaltação em gel saiu na 6.42) no começo da lista, tira as remoções dela (já estão incluídas)
  * e passa o Alongamento Soft Gel para R$ 130 (retorno R$ 125). Devolve { servicos, precosAntes } ou null.
  * precosAntes = valor antigo, para os atendimentos marcados antes da troca não mudarem de valor (ver cfgDe no app da Carol).
  * O app da Carol grava (migr.manut: true), então o que ela mudar em Ajustes depois não volta. */
@@ -152,7 +151,7 @@ export function migrarManutencao(c) {
     }
     return x?.adicional && /^Remo/i.test(x.nome || "") && !(x.semCat || []).includes(MANUT) ? { ...x, semCat: [...(x.semCat || []), MANUT] } : x;
   });
-  const novos = [[MAN_AL, "Alongamento Soft Gel"], [MAN_GEL, GEL_MAO]].filter(([n]) => !l.some(x => x?.nome === n)).map(([n, base]) => {
+  const novos = [[MAN_AL, "Alongamento Soft Gel"]].filter(([n]) => !l.some(x => x?.nome === n)).map(([n, base]) => {
     const p = CFG_PADRAO.servicos.find(x => x.nome === n), b = l.find(x => x?.nome === base); // mesma duração do procedimento normal
     return { ...p, ...(b ? { min: b.min, max: b.max } : {}) };
   });
@@ -166,6 +165,11 @@ export function migrarManutFora(c) {
   const i = l.findIndex(x => x?.adicional && /^Remo/i.test(x.nome || "")); l.splice(i >= 0 ? i : l.length, 0, { ...CFG_PADRAO.servicos.find(ehManutFora) });
   return l;
 }
+/** Procedimentos que saíram da tabela: o valor continua valendo para quem já tinha marcado (só em precos(); não aparecem para escolher). */
+const SAIRAM = [{ nome: MAN_GEL, preco: 80, precoRet: 75, diasRet: 15 }];
+/** 6.42, uma vez: tira a manutenção de esmaltação em gel dos procedimentos salvos. Devolve a lista nova ou null.
+ * O app da Carol grava (migr.semManutGel: true), então dá para incluir de novo em Ajustes. */
+export const migrarSemManutGel = c => c?.migr?.semManutGel || !Array.isArray(c?.servicos) ? null : c.servicos.filter(x => x?.nome !== MAN_GEL);
 export const CFG_PADRAO = {
   nome: "Studio Carol Cardoso",
   dias: [1, 2, 3, 4, 5, 6],
@@ -175,7 +179,6 @@ export const CFG_PADRAO = {
   // min/max = tempo estimado em minutos (a agenda reserva o máximo); adicional = só junto com outro procedimento
   servicos: [
     { cat: MANUT, nome: MAN_AL, preco: 140, precoRet: 135, diasRet: 15, min: 180, max: 210, desc: DESC_PADRAO[MAN_AL] },
-    { cat: MANUT, nome: MAN_GEL, preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO[MAN_GEL] },
     { cat: ALONG, nome: "Alongamento Soft Gel", preco: 130, precoRet: 125, diasRet: 15, min: 180, max: 210, desc: DESC_PADRAO["Alongamento Soft Gel"] },
     { cat: GEL, nome: "Banho de gel", preco: 90, precoRet: 85, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Banho de gel"] },
     { cat: GEL, nome: "Esmaltação em gel com blindagem nas mãos", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Esmaltação em gel com blindagem nas mãos"] },
@@ -242,6 +245,7 @@ export function normalizaCfg(c) {
   if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; if (Array.isArray(d.pacotes)) cfg.pacotes = d.pacotes; }
   if (!c?.migr?.manut) { const m = migrarManutencao({ servicos: cfg.servicos, precosAntes: cfg.precosAntes }); if (m) Object.assign(cfg, m); }
   if (!c?.migr?.manutFora) { const f = migrarManutFora({ servicos: cfg.servicos }); if (f) cfg.servicos = f; }
+  if (!c?.migr?.semManutGel) cfg.servicos = migrarSemManutGel({ servicos: cfg.servicos });
   if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
@@ -538,7 +542,7 @@ export const acrescimoAtend = (cfg, hora, nomes, dur) => +faixaAtend(cfg, hora, 
 export function precos(cfg, servs, dia, historico = [], ignorarId = null, pac = {}) {
   const usados = { ...pac };
   const itens = servs.map(nome => {
-    const s = cfg.servicos.find(x => x.nome === nomeAtual(nome)) || { nome, preco: 0, desconhecido: true };
+    const s = cfg.servicos.find(x => x.nome === nomeAtual(nome)) || SAIRAM.find(x => x.nome === nome) || { nome, preco: 0, desconhecido: true };
     if (usados[nome] > 0) { usados[nome]--; return { nome, preco: 0, pacote: true }; }
     if (s.precoRet != null && s.precoRet !== "" && s.diasRet) {
       const ant = historico.filter(r => r.id !== ignorarId && r.status === "confirmado" && r.dia < dia && (r.servs || []).some(x => contaRetorno(nome, x)) && difDias(r.dia, dia) <= s.diasRet)
