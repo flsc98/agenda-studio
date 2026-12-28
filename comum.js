@@ -15,6 +15,9 @@ export const G = 30;
 const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação tradicional", ADIC = "Adicionais", RECON = "Reconstrução", MANUT = "Manutenção";
 /** Manutenção (6.40): já inclui a remoção do que a cliente está usando. */
 const MAN_AL = "Manutenção de Alongamento Soft Gel", MAN_GEL = "Manutenção de esmaltação em gel";
+/** Acréscimo da manutenção quando o procedimento anterior foi feito em outro lugar (6.41). É um adicional com nome começando por "Manutenção". */
+const MAN_FORA = "Manutenção de procedimento feito em outro lugar";
+export const ehManutFora = a => !!a?.adicional && /^manuten/i.test(a.nome || "");
 /** Reconstrução de unha (16/12/2026): avulsa R$25 ou adicional R$15, por unha (até 30 min cada). */
 const REC = "Reconstrução de unha", REC_AD = "Reconstrução de unha (adicional)";
 /** Filtros da página da cliente, na ordem em que aparecem (as categorias + Pacotes). */
@@ -155,6 +158,14 @@ export function migrarManutencao(c) {
   });
   return { servicos: [...novos, ...l], precosAntes };
 }
+/** 6.41, uma vez: inclui o acréscimo da manutenção de procedimento feito em outro lugar (R$ 20). Devolve a lista nova ou null.
+ * O app da Carol grava (migr.manutFora: true); depois o valor se muda em Ajustes, e apagar o adicional tira a pergunta. */
+export function migrarManutFora(c) {
+  if (c?.migr?.manutFora || !Array.isArray(c?.servicos)) return null;
+  const l = [...c.servicos]; if (l.some(ehManutFora)) return l;
+  const i = l.findIndex(x => x?.adicional && /^Remo/i.test(x.nome || "")); l.splice(i >= 0 ? i : l.length, 0, { ...CFG_PADRAO.servicos.find(ehManutFora) });
+  return l;
+}
 export const CFG_PADRAO = {
   nome: "Studio Carol Cardoso",
   dias: [1, 2, 3, 4, 5, 6],
@@ -176,6 +187,7 @@ export const CFG_PADRAO = {
     { cat: ADIC, nome: "Acabamento cromado", preco: 10, min: 0, max: 15, adicional: true, semCat: [TRAD] },
     { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true, semCat: [TRAD] },
     { cat: ADIC, nome: REC_AD, preco: 15, min: 0, max: 30, adicional: true, porUnha: true, semCat: [RECON], desc: DESC_PADRAO[REC_AD] },
+    { cat: ADIC, nome: MAN_FORA, preco: 20, min: 0, max: 0, adicional: true },
     { cat: ADIC, nome: "Remoção de alongamento feito por outra profissional", preco: 30, min: 30, max: 30, adicional: true, semCat: [MANUT] },
     { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true, semCat: [MANUT] },
     { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true, semCat: [MANUT] }
@@ -229,6 +241,7 @@ export function normalizaCfg(c) {
   if (!c?.migr?.adicTrad) { const t = migrarAdicTrad({ servicos: cfg.servicos }); if (t) cfg.servicos = t; }
   if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; if (Array.isArray(d.pacotes)) cfg.pacotes = d.pacotes; }
   if (!c?.migr?.manut) { const m = migrarManutencao({ servicos: cfg.servicos, precosAntes: cfg.precosAntes }); if (m) Object.assign(cfg, m); }
+  if (!c?.migr?.manutFora) { const f = migrarManutFora({ servicos: cfg.servicos }); if (f) cfg.servicos = f; }
   if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
@@ -287,7 +300,7 @@ export function resumo(cfg, nomes = []) {
 const ehAdic = (cfg, n) => !!(cfg.servicos || []).find(s => s.nome === n)?.adicional;
 /** Adicionais que podem ir num procedimento (semCat = categorias onde aquele adicional não é oferecido). */
 export const adicsPara = (cfg, nome) => { const p = (cfg.servicos || []).find(s => s.nome === nome), cat = p?.cat || "Outros";
-  return (cfg.servicos || []).filter(a => a.adicional && !(a.semCat || []).includes(cat)); };
+  return (cfg.servicos || []).filter(a => a.adicional && !(a.semCat || []).includes(cat) && (!ehManutFora(a) || cat === MANUT)); };
 /** Observação de um adicional dentro de um procedimento (aparece no botão). */
 export const notaAdic = (cfg, adNome, procNome) => {
   const cat = (cfg.servicos || []).find(s => s.nome === procNome)?.cat;

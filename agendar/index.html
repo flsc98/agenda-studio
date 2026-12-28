@@ -73,7 +73,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.29";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, ehManutFora, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.30";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -81,7 +81,7 @@ let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {};
 let ui = { ficha: { nova: "", maior: "", marc: [], obs: "", aceite: false }, oriOk: false, filtro: "Todos", passo: 1, servs: ls.get("sacolinha", []), adics: ls.get("sacolinha-adics", {}), rem: ls.get("sacolinha-rem", {}), unhas: qtdUnhas(ls.get("sacolinha-unhas", 1)), dia: null, hora: null, nome: "", fone: "", erro: "", enviando: false, pac: null, compra: null, sep: false, grp: {}, ph: {}, pAt: 1 };
 // "agendar de novo" vindo da área da cliente: index.html?servs=Mão|Pé
 const qsv = new URLSearchParams(location.search).get("servs");
-if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(Boolean))].slice(0, 12); ls.set("sacolinha", ui.servs); }
+if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(n => n && !/^manuten.*outro lugar/i.test(n)))].slice(0, 12); ls.set("sacolinha", ui.servs); }
 // nome e WhatsApp já conhecidos pela área da cliente
 const meus = ls.get("minha-area-dados", null);
 if (meus) { ui.nome = meus.nome || ""; ui.fone = meus.fone || ""; }
@@ -294,7 +294,10 @@ function arrumaAdics() {
  * As remoções continuam sendo procedimentos adicionais nos Ajustes (nome com "Remoção", "Remover" ou "Retirada"), mas aqui viram uma pergunta própria
  * em cada procedimento. ui.rem[procedimento] = "nao" | "sim" (falta dizer qual) | "a:nome" (opção normal) | "g:nome" (gel feito aqui no studio). */
 const ehRem = a => /remoc|remover|retirad|retirar/i.test(String(a?.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")); // sem acento: "ç" pode vir gravado de dois jeitos
-const remsDe = p => ehRem({ nome: p }) ? [] : adicsPara(cfg, p).filter(ehRem); // numa remoção avulsa a pergunta não faz sentido
+/** Manutenção (6.41): no lugar da remoção, pergunta se foi feito aqui no studio. "nao" = foi aqui, sem acréscimo; "a:nome" = foi em outro lugar. */
+const ehPerg = a => ehRem(a) || ehManutFora(a);
+const foraDe = p => adicsPara(cfg, p).find(ehManutFora);
+const remsDe = p => ehRem({ nome: p }) ? [] : adicsPara(cfg, p).filter(ehPerg); // numa remoção avulsa a pergunta não faz sentido
 /** Gel feito aqui no studio e gel de novo: não cobra (mesma regra do notaAdic). */
 const remGratis = (v, p) => String(v || "").startsWith("g:") && !!notaAdic(cfg, v.slice(2), p);
 /** Resposta da cliente para o procedimento p, sempre de acordo com o que está na sacolinha ("" = ainda não respondeu). */
@@ -318,7 +321,14 @@ const opcoesRem = p => remsDe(p).flatMap(a => {
   if (!along && /gel/i.test(a.nome) && !aqui && !fora) return [["a:" + a.nome, "Esmaltação em gel feita em outro lugar", a], ["g:" + a.nome, "Esmaltação em gel feita aqui no studio", a]];
   return [["a:" + a.nome, a.nome, a]];
 });
+function vFeitoAqui(s, a) {
+  const v = remDe(s.nome), k = "a:" + a.nome, along = /along/i.test(s.nome), bt = (r, t, on) => `<button type="button" class="btn w ${on ? "p" : ""}" data-rem="${esc(r)}" data-remp="${esc(s.nome)}" aria-pressed="${on}">${t}</button>`;
+  return `<div class="caixa-extra"><h4>${along ? "Seu alongamento atual foi feito" : "Sua esmaltação em gel atual foi feita"} aqui no studio?</h4><p class="st" style="margin:2px 0 0">Se foi em outro lugar, a manutenção tem um acréscimo de ${reais(a.preco)}.</p>
+  ${ui.faltaRem === s.nome ? `<p class="err" style="margin:6px 0 0">Responda para escolher o horário.</p>` : ""}
+  <div class="row" style="margin-top:8px">${bt("nao", "Sim, foi aqui", v === "nao")}${bt(k, `Não, foi em outro lugar<br><small>+ ${reais(a.preco)}</small>`, v === k)}</div></div>`;
+}
 function vRemocao(s) {
+  const fora = foraDe(s.nome); if (fora) return vFeitoAqui(s, fora);
   const ops = opcoesRem(s.nome); if (!ops.length) return "";
   const v = remDe(s.nome), sim = v && v !== "nao", bt = (k, t, on) => `<button type="button" class="btn w ${on ? "p" : ""}" data-rem="${k}" data-remp="${esc(s.nome)}" aria-pressed="${!!on}">${t}</button>`;
   const op = ([k, t, a]) => { const on = v === k, gr = remGratis(k, s.nome);
@@ -332,10 +342,10 @@ function vRemocao(s) {
 function vAdicsDe(s) {
   if (s.adicional) return "";
   const todos = adicsPara(cfg, s.nome); if (!todos.length) return "";
-  const ads = todos.filter(a => !ehRem(a)), temRem = remsDe(s.nome).length > 0, v = temRem ? remDe(s.nome) : "nao", gratis = remGratis(v, s.nome);
+  const ads = todos.filter(a => !ehPerg(a)), temRem = remsDe(s.nome).length > 0, v = temRem ? remDe(s.nome) : "nao", gratis = remGratis(v, s.nome);
   const meus = todos.filter(a => temAd(a.nome, s.nome)), unhas = meus.some(a => a.porUnha) ? vUnhas() : "", cor = ads.length ? corCat(ads[0].cat || "Outros") : "";
   // sem resposta da remoção, a caixa fica aberta (ex.: sacolinha guardada de outra visita, "agendar de novo" ou outro procedimento adicionado depois)
-  if (ui.abrirAd !== s.nome && v !== "" && v !== "sim") { const res = [...meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`), ...(gratis ? ["Remoção do gel feito aqui (sem custo)"] : [])], oq = !temRem ? "adicionais" : ads.length ? "remoção e adicionais" : "remoção";
+  if (ui.abrirAd !== s.nome && v !== "" && v !== "sim") { const res = [...meus.map(a => `${esc(a.nome)} (${precoTxt(a)})`), ...(gratis ? ["Remoção do gel feito aqui (sem custo)"] : []), ...(v === "nao" && foraDe(s.nome) ? ["Feito aqui no studio"] : [])], oq = foraDe(s.nome) ? "resposta e adicionais" : !temRem ? "adicionais" : ads.length ? "remoção e adicionais" : "remoção";
     return `<div style="grid-column:1/-1">${res.length ? `<div class="st" style="margin-bottom:4px">✚ ${res.join(" · ")}</div>` : ""}${unhas}
   <button type="button" class="btn mini" data-abrirad="${esc(s.nome)}">✚ ${res.length ? "Mudar" : "Ver"} ${oq}</button></div>`; }
   const op = a => { const on = temAd(a.nome, s.nome);
