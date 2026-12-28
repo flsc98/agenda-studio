@@ -99,8 +99,10 @@ const ORIENTACOES_V1 = `• Se acontecer algum imprevisto, pedimos que avise com
 • Para procedimentos de esmaltação em gel — incluindo Alongamento Soft Gel e Banho de Gel — há cuidados recomendados para prolongar o resultado. As orientações serão explicadas durante o atendimento.
 Agradecemos a compreensão e esperamos você! 💅🏻🤍`;
 /** "O que inclui" padrão de cada procedimento/pacote (campo desc). */
+/** Texto da manutenção até a 6.42: onde ele ainda está salvo, normalizaCfg mostra o novo (6.43). Se a Carol escrever outro em Ajustes, vale o dela. */
+const DESC_MAN_AL_V1 = "Inclui remoção do alongamento anterior, cuticulagem, lixamento, preparação da unha, preparação e aplicação do Soft Gel, esmalte em gel e top coat.";
 export const DESC_PADRAO = {
-  [MAN_AL]: "Inclui remoção do alongamento anterior, cuticulagem, lixamento, preparação da unha, preparação e aplicação do Soft Gel, esmalte em gel e top coat.",
+  [MAN_AL]: DESC_MAN_AL_V1 + " O valor é maior que o do alongamento porque é preciso remover o alongamento anterior, o que exige mais trabalho e tempo.",
   "Alongamento Soft Gel": "Inclui cuticulagem, lixamento, preparação da unha, preparação e aplicação do Soft Gel, esmalte em gel e top coat.",
   "Banho de gel": "Inclui cuticulagem, lixamento, preparação da unha, aplicação do gel construtor, lixamento, esmalte em gel e top coat.",
   "Esmaltação em gel com blindagem nas mãos": "Inclui cuticulagem, lixamento, preparação da unha, blindagem com duas camadas de gel base, esmalte em gel e top coat.",
@@ -245,6 +247,7 @@ export function normalizaCfg(c) {
   if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; if (Array.isArray(d.pacotes)) cfg.pacotes = d.pacotes; }
   if (!c?.migr?.manut) { const m = migrarManutencao({ servicos: cfg.servicos, precosAntes: cfg.precosAntes }); if (m) Object.assign(cfg, m); }
   if (!c?.migr?.manutFora) { const f = migrarManutFora({ servicos: cfg.servicos }); if (f) cfg.servicos = f; }
+  cfg.servicos = cfg.servicos.map(x => x.nome === MAN_AL && x.desc === DESC_MAN_AL_V1 ? { ...x, desc: DESC_PADRAO[MAN_AL] } : x);
   if (!c?.migr?.semManutGel) cfg.servicos = migrarSemManutGel({ servicos: cfg.servicos });
   if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
   // categorias da versão anterior
