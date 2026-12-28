@@ -12,11 +12,13 @@ export const auth = app ? getAuth(app) : null;
 export const G = 30;
 
 // Configuração padrão do studio (usada até a Carol salvar os Ajustes)
-const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação tradicional", ADIC = "Adicionais", RECON = "Reconstrução";
+const ALONG = "Alongamento", GEL = "Esmaltação em gel", TRAD = "Esmaltação tradicional", ADIC = "Adicionais", RECON = "Reconstrução", MANUT = "Manutenção";
+/** Manutenção (6.40): já inclui a remoção do que a cliente está usando. */
+const MAN_AL = "Manutenção de Alongamento Soft Gel", MAN_GEL = "Manutenção de esmaltação em gel";
 /** Reconstrução de unha (16/12/2026): avulsa R$25 ou adicional R$15, por unha (até 30 min cada). */
 const REC = "Reconstrução de unha", REC_AD = "Reconstrução de unha (adicional)";
 /** Filtros da página da cliente, na ordem em que aparecem (as categorias + Pacotes). */
-export const FILTROS = [ALONG, GEL, TRAD, RECON, ADIC]; // 16/12/2026: pacotes não são mais vendidos na página das clientes
+export const FILTROS = [MANUT, ALONG, GEL, TRAD, RECON, ADIC]; // 16/12/2026: pacotes não são mais vendidos na página das clientes
 export const ORIENTACOES_PADRAO = `📌 *Orientações importantes*
 Para que seu atendimento seja tranquilo e a agenda funcione bem para todas:
 
@@ -95,6 +97,8 @@ const ORIENTACOES_V1 = `• Se acontecer algum imprevisto, pedimos que avise com
 Agradecemos a compreensão e esperamos você! 💅🏻🤍`;
 /** "O que inclui" padrão de cada procedimento/pacote (campo desc). */
 export const DESC_PADRAO = {
+  [MAN_AL]: "Inclui remoção do alongamento anterior, cuticulagem, lixamento, preparação da unha, preparação e aplicação do Soft Gel, esmalte em gel e top coat.",
+  [MAN_GEL]: "Inclui remoção da esmaltação em gel anterior, cuticulagem, lixamento, preparação da unha, blindagem com duas camadas de gel base, esmalte em gel e top coat.",
   "Alongamento Soft Gel": "Inclui cuticulagem, lixamento, preparação da unha, preparação e aplicação do Soft Gel, esmalte em gel e top coat.",
   "Banho de gel": "Inclui cuticulagem, lixamento, preparação da unha, aplicação do gel construtor, lixamento, esmalte em gel e top coat.",
   "Esmaltação em gel com blindagem nas mãos": "Inclui cuticulagem, lixamento, preparação da unha, blindagem com duas camadas de gel base, esmalte em gel e top coat.",
@@ -131,6 +135,26 @@ export function migrarReconstrucao(c) {
   if (!l.some(x => x?.nome === REC_AD)) { const i = l.findIndex(x => /^Remoção/.test(x?.nome || "")); l.splice(i >= 0 ? i : l.length, 0, { ...pad(REC_AD) }); }
   return l;
 }
+/** 6.40, uma vez: inclui os dois procedimentos da Manutenção no começo da lista, tira as remoções dela (já estão incluídas)
+ * e passa o Alongamento Soft Gel para R$ 130 (retorno R$ 125). Devolve { servicos, precosAntes } ou null.
+ * precosAntes = valor antigo, para os atendimentos marcados antes da troca não mudarem de valor (ver cfgDe no app da Carol).
+ * O app da Carol grava (migr.manut: true), então o que ela mudar em Ajustes depois não volta. */
+export function migrarManutencao(c) {
+  if (c?.migr?.manut || !Array.isArray(c?.servicos)) return null;
+  const precosAntes = [...(Array.isArray(c.precosAntes) ? c.precosAntes : [])];
+  const l = c.servicos.map(x => {
+    if (x?.nome === "Alongamento Soft Gel" && +x.preco !== 130) {
+      precosAntes.push({ nome: x.nome, preco: +x.preco || 0, precoRet: x.precoRet ?? null, ate: Date.now(), dia: hoje() });
+      return { ...x, preco: 130, precoRet: 125, diasRet: 15 };
+    }
+    return x?.adicional && /^Remo/i.test(x.nome || "") && !(x.semCat || []).includes(MANUT) ? { ...x, semCat: [...(x.semCat || []), MANUT] } : x;
+  });
+  const novos = [[MAN_AL, "Alongamento Soft Gel"], [MAN_GEL, GEL_MAO]].filter(([n]) => !l.some(x => x?.nome === n)).map(([n, base]) => {
+    const p = CFG_PADRAO.servicos.find(x => x.nome === n), b = l.find(x => x?.nome === base); // mesma duração do procedimento normal
+    return { ...p, ...(b ? { min: b.min, max: b.max } : {}) };
+  });
+  return { servicos: [...novos, ...l], precosAntes };
+}
 export const CFG_PADRAO = {
   nome: "Studio Carol Cardoso",
   dias: [1, 2, 3, 4, 5, 6],
@@ -139,7 +163,9 @@ export const CFG_PADRAO = {
   // preco = valor normal; precoRet = valor de retorno se a cliente fez o MESMO procedimento há até diasRet dias
   // min/max = tempo estimado em minutos (a agenda reserva o máximo); adicional = só junto com outro procedimento
   servicos: [
-    { cat: ALONG, nome: "Alongamento Soft Gel", preco: 125, precoRet: 120, diasRet: 15, min: 180, max: 210, desc: DESC_PADRAO["Alongamento Soft Gel"] },
+    { cat: MANUT, nome: MAN_AL, preco: 140, precoRet: 135, diasRet: 15, min: 180, max: 210, desc: DESC_PADRAO[MAN_AL] },
+    { cat: MANUT, nome: MAN_GEL, preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO[MAN_GEL] },
+    { cat: ALONG, nome: "Alongamento Soft Gel", preco: 130, precoRet: 125, diasRet: 15, min: 180, max: 210, desc: DESC_PADRAO["Alongamento Soft Gel"] },
     { cat: GEL, nome: "Banho de gel", preco: 90, precoRet: 85, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Banho de gel"] },
     { cat: GEL, nome: "Esmaltação em gel com blindagem nas mãos", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Esmaltação em gel com blindagem nas mãos"] },
     { cat: GEL, nome: "Esmaltação em gel com blindagem nos pés", preco: 80, precoRet: 75, diasRet: 15, min: 120, max: 150, desc: DESC_PADRAO["Esmaltação em gel com blindagem nos pés"] },
@@ -150,9 +176,9 @@ export const CFG_PADRAO = {
     { cat: ADIC, nome: "Acabamento cromado", preco: 10, min: 0, max: 15, adicional: true, semCat: [TRAD] },
     { cat: ADIC, nome: "Acabamento magnético", preco: 15, min: 0, max: 15, adicional: true, semCat: [TRAD] },
     { cat: ADIC, nome: REC_AD, preco: 15, min: 0, max: 30, adicional: true, porUnha: true, semCat: [RECON], desc: DESC_PADRAO[REC_AD] },
-    { cat: ADIC, nome: "Remoção de alongamento feito por outra profissional", preco: 30, min: 30, max: 30, adicional: true },
-    { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true },
-    { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true }
+    { cat: ADIC, nome: "Remoção de alongamento feito por outra profissional", preco: 30, min: 30, max: 30, adicional: true, semCat: [MANUT] },
+    { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true, semCat: [MANUT] },
+    { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true, semCat: [MANUT] }
   ],
   // pacotes: pagos à vista; o saldo vale por "validade" dias a partir da aprovação do pagamento
   pacotes: [
@@ -179,6 +205,10 @@ const REM_GEL_V1 = "Remoção de esmaltação em gel feita por outra profissiona
 const GEL_MAO_V1 = "Esmaltação em gel com blindagem", GEL_MAO = "Esmaltação em gel com blindagem nas mãos", GEL_PES = "Esmaltação em gel com blindagem nos pés";
 const RENOMEADOS = { [REM_GEL_V1]: REM_GEL, [GEL_MAO_V1]: GEL_MAO, "Esmaltação em gel nos pés": GEL_PES };
 export const nomeAtual = n => RENOMEADOS[n] || n;
+/** O procedimento feito dá o valor de retorno para "nome"? O mesmo procedimento sempre; na manutenção vale também o procedimento normal
+ * (alongamento → manutenção do alongamento; esmaltação em gel das mãos ou dos pés → manutenção da esmaltação em gel). */
+export const contaRetorno = (nome, feito) => { const n = nomeAtual(nome), f = nomeAtual(feito);
+  return f === n || (n === MAN_AL && f === "Alongamento Soft Gel") || (n === MAN_GEL && (f === GEL_MAO || f === GEL_PES)); };
 /** Mudanças nos procedimentos salvos (06/12/2026): renomeia a remoção de gel e o gel das mãos e inclui o gel nos pés uma vez.
  * Devolve a lista nova ou null se não precisa mudar. O app da Carol grava (config/studio.servicos + migr.gelPes). */
 export function migrarServicos(c) {
@@ -198,6 +228,7 @@ export function normalizaCfg(c) {
   if (!c?.migr?.reconst) { const r = migrarReconstrucao({ servicos: cfg.servicos }); if (r) cfg.servicos = r; }
   if (!c?.migr?.adicTrad) { const t = migrarAdicTrad({ servicos: cfg.servicos }); if (t) cfg.servicos = t; }
   if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; if (Array.isArray(d.pacotes)) cfg.pacotes = d.pacotes; }
+  if (!c?.migr?.manut) { const m = migrarManutencao({ servicos: cfg.servicos, precosAntes: cfg.precosAntes }); if (m) Object.assign(cfg, m); }
   if (!cfg.taxasCartao || typeof cfg.taxasCartao !== "object") cfg.taxasCartao = { debito: null, credito: {} };
   // categorias da versão anterior
   cfg.servicos = cfg.servicos.map(x => x.cat === "Remoções" ? { ...x, cat: ADIC } : x.cat === "Procedimentos em gel" ? { ...x, cat: /alongamento/i.test(x.nome) ? ALONG : GEL } : x);
@@ -497,7 +528,7 @@ export function precos(cfg, servs, dia, historico = [], ignorarId = null, pac = 
     const s = cfg.servicos.find(x => x.nome === nomeAtual(nome)) || { nome, preco: 0, desconhecido: true };
     if (usados[nome] > 0) { usados[nome]--; return { nome, preco: 0, pacote: true }; }
     if (s.precoRet != null && s.precoRet !== "" && s.diasRet) {
-      const ant = historico.filter(r => r.id !== ignorarId && r.status === "confirmado" && r.dia < dia && (r.servs || []).some(x => nomeAtual(x) === nomeAtual(nome)) && difDias(r.dia, dia) <= s.diasRet)
+      const ant = historico.filter(r => r.id !== ignorarId && r.status === "confirmado" && r.dia < dia && (r.servs || []).some(x => contaRetorno(nome, x)) && difDias(r.dia, dia) <= s.diasRet)
         .sort((a, b) => b.dia.localeCompare(a.dia))[0];
       if (ant) return { nome, preco: +s.precoRet, normal: +s.preco, retorno: ant.dia };
     }

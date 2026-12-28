@@ -45,13 +45,15 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 <script type="module">
 import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, onSnapshot, writeBatch, serverTimestamp, deleteField, Timestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, migrarReconstrucao, unhasDe, qtdUnhas, precoTxt, fmtFone, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
+import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, migrarReconstrucao, migrarManutencao, contaRetorno, unhasDe, qtdUnhas, precoTxt, fmtFone, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.28";
+  normalizaCfg, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.29";
 
 const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
 let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{código do agendamento})
+/** Versão mostrada no fim de Ajustes: mudar aqui em TODA versão nova (mesmo que só outro arquivo mude). */
+const VERSAO = "6.40", VERSAO_DIA = "27/12/2026";
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
@@ -78,8 +80,10 @@ function ouvir() {
         // cromado e magnético não vão na esmaltação tradicional (uma vez)
         else { const nt = migrarAdicTrad(s.data()); if (nt) setDoc(doc(db, "config", "studio"), { servicos: nt, migr: { ...(s.data().migr || {}), adicTrad: true } }, { merge: true }).catch(e => console.warn("adicionais:", e));
           // reconstrução de unha avulsa e adicional (16/12/2026), uma vez
-          else { const nr = migrarReconstrucao(s.data()); if (nr) setDoc(doc(db, "config", "studio"), { servicos: nr, migr: { ...(s.data().migr || {}), reconst: true } }, { merge: true }).catch(e => console.warn("reconstrução:", e)); } } } }
-    else setDoc(doc(db, "config", "studio"), { ...CFG_PADRAO, migr: { gelPes: true, descricoes: true, adicTrad: true, reconst: true } }).catch(falha);
+          else { const nr = migrarReconstrucao(s.data()); if (nr) setDoc(doc(db, "config", "studio"), { servicos: nr, migr: { ...(s.data().migr || {}), reconst: true } }, { merge: true }).catch(e => console.warn("reconstrução:", e));
+            // categoria Manutenção e alongamento a R$ 130 (27/12/2026), uma vez
+            else { const nm = migrarManutencao(s.data()); if (nm) setDoc(doc(db, "config", "studio"), { ...nm, migr: { ...(s.data().migr || {}), manut: true } }, { merge: true }).catch(e => console.warn("manutenção:", e)); } } } } }
+    else setDoc(doc(db, "config", "studio"), { ...CFG_PADRAO, migr: { gelPes: true, descricoes: true, adicTrad: true, reconst: true, manut: true } }).catch(falha);
     render();
   }, falha));
   pararOuvir.push(onSnapshot(query(collection(db, "dias"), where(documentId(), ">=", ini)), s => { dias = {}; s.forEach(d => dias[d.id] = d.data()); render(); }, falha));
@@ -127,9 +131,16 @@ const LINK_CARTAO = "https://link.infinitepay.io/caroline-ronchi/VC1D-vkiKVwQtfR
 const valorLink = u => { const m = String(u || "").trim().match(/-(\d+),(\d{2})$/); return m ? +(m[1] + "." + m[2]) : null; };
 const avisoLink = c => { const u = String(c.linkCartao ?? LINK_CARTAO).trim(), v = valorLink(u); return u && v != null && Math.abs(v - (+c.sinal || 0)) > 0.004 ? `O link é de ${reais(v)} e o sinal é de ${reais(c.sinal)}. O botão do cartão não aparece para as clientes até os dois valores ficarem iguais.` : ""; };
 const sinalDe = r => r.sinalValor != null ? +r.sinalValor || 0 : +cfg.sinal || 0;
+/** Ajustes com os preços que valiam para o atendimento r (6.40). cfg.precosAntes = [{ nome, preco, precoRet, ate (ms da troca), dia }]:
+ * marcado antes da troca, ou de dia anterior a ela, fica com o valor antigo; sem isso o Faturamento e o caixa de meses passados mudariam. */
+function cfgDe(r) {
+  const c = ms(r.criado), l = (Array.isArray(cfg.precosAntes) ? cfg.precosAntes : []).filter(p => (c > 0 && c < p.ate) || (r.dia && r.dia < p.dia)).sort((a, b) => a.ate - b.ate);
+  if (!l.length || !(r.servs || []).some(n => l.some(p => p.nome === n))) return cfg;
+  return { ...cfg, servicos: cfg.servicos.map(s => { const p = l.find(x => x.nome === s.nome); return p ? { ...s, preco: p.preco, precoRet: p.precoRet } : s; }) };
+}
 /** Valores da reserva: preços com retorno, itens do pacote, acréscimo de domingo/feriado e sinal. */
 function valores(r) {
-  const pr = precos(cfg, r.servs, r.dia, histDe(r.cid), r.id, r.itensPac || {});
+  const pr = precos(cfgDe(r), r.servs, r.dia, histDe(r.cid), r.id, r.itensPac || {});
   if (r.adics && Object.keys(r.adics).length) { const rot = rotulosItens(r.servs, r.adics); pr.itens = pr.itens.map((i, k) => ({ ...i, base: i.nome, nome: rot[k] })); }
   // procedimento renomeado/removido: usa o valor gravado na reserva
   if (pr.itens.some(i => i.desconhecido) && r.total != null) pr.soma = +r.total;
@@ -243,7 +254,7 @@ function montarArea(cid) {
   const ats = [...fut, ...pas].sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)).map(r => { const v = valores(r);
     return { dia: r.dia, hora: r.hora, fim: fimDe(r), servs: [...new Set(r.servs || []), ...extrasDe(r).map(e => e.nome)], status: r.status, total: v.tot, falta: r.status === "confirmado" ? v.falta : v.tot, sinal: v.sinal, pacote: !!r.pacote, ...(r.concluido ? { feito: true } : {}), ...(r.pgto ? { pagoDia: true } : {}), ...(deveDe(r) > 0 ? { deve: deveDe(r) } : {}), ...(r.ag && r.dia >= hoje() ? { ag: r.ag } : {}) }; });
   const at = statsDe(cid).at;
-  const retornos = cfg.servicos.filter(x => x.diasRet && x.precoRet != null && x.precoRet !== "").map(x => { const u = at.find(r => (r.servs || []).includes(x.nome)); const ate = u ? somaDias(u.dia, +x.diasRet) : null;
+  const retornos = cfg.servicos.filter(x => x.diasRet && x.precoRet != null && x.precoRet !== "").map(x => { const u = at.find(r => (r.servs || []).some(n => contaRetorno(x.nome, n))); const ate = u ? somaDias(u.dia, +x.diasRet) : null;
     return ate && ate >= hoje() ? { nome: x.nome, preco: +x.precoRet, normal: +x.preco, ate } : null; }).filter(Boolean);
   const pacotes = pacsDe(cid).filter(p => p.status === "ativo" || p.status === "aguardando").map(p => p.cod).sort();
   // valores em aberto (a pagar / pagamento parcial): a cliente vê na área dela e pode pagar com Pix
@@ -1094,7 +1105,7 @@ const LEGENDA_FREQ = Object.values(FREQ).map(f => `${f.ic} ${f.nome} <span style
 /** Ícone de cada categoria de procedimento. */
 function icCat(cat) {
   const c = String(cat || "").toLowerCase();
-  return c.includes("along") ? "💅" : c.includes("gel") ? "✨" : c.includes("tradic") ? "🌸" : c.includes("adicion") || c.includes("remo") ? "➕" : c.includes("pacote") ? "🎁" : c.includes("reconstr") ? "🩹" : "🏷️";
+  return c.includes("manuten") ? "🔁" : c.includes("along") ? "💅" : c.includes("gel") ? "✨" : c.includes("tradic") ? "🌸" : c.includes("adicion") || c.includes("remo") ? "➕" : c.includes("pacote") ? "🎁" : c.includes("reconstr") ? "🩹" : "🏷️";
 }
 /** Nome para listas (Estatísticas, Faturamento): procedimentos da esmaltação tradicional ganham "(tradicional)". */
 const rotProc = n => /tradicional/i.test(cfg.servicos.find(x => x.nome === n)?.cat || "") && !/tradicional/i.test(n) ? `${n} (tradicional)` : n;
@@ -1182,7 +1193,7 @@ function vFicha(cid) {
   const c = listaClientes().find(x => x.id === cid);
   if (!c) { ui.cli = null; return vClientes(); }
   const s = statsDe(cid), f = freqDe(s), pc = pacsDe(cid).filter(p => p.status === "ativo" || p.status === "aguardando");
-  const retornos = cfg.servicos.filter(x => x.diasRet).map(x => { const u = s.at.find(r => (r.servs || []).includes(x.nome)); const ate = u ? somaDias(u.dia, +x.diasRet) : null; return ate && ate >= hoje() ? `${x.nome}: ${reais(x.precoRet)} até ${dm(ate)}` : null; }).filter(Boolean);
+  const retornos = cfg.servicos.filter(x => x.diasRet).map(x => { const u = s.at.find(r => (r.servs || []).some(n => contaRetorno(x.nome, n))); const ate = u ? somaDias(u.dia, +x.diasRet) : null; return ate && ate >= hoje() ? `${x.nome}: ${reais(x.precoRet)} até ${dm(ate)}` : null; }).filter(Boolean);
   const hist = s.h.slice().sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora));
   return `<div class="row" style="margin-top:0"><button class="btn" data-act="voltarcli">‹ Clientes</button></div>
   <h2 style="margin-top:12px">${esc(c.nome)} ${icFreq(f)}</h2><p class="st">${esc(c.fone || "sem telefone")}${c.semCadastro ? " · ainda sem cadastro completo" : ""}</p>
@@ -1530,10 +1541,11 @@ function mesInicial() {
   const l = [...reservas.filter(r => r.status === "confirmado").map(r => r.dia.slice(0, 7)), ...custos.map(c => String(c.data || "").slice(0, 7))].filter(Boolean).sort();
   return fin.caixa?.desde || l[0] || hoje().slice(0, 7);
 }
-/** Saldo da caixinha até o mês m: saldo inicial + parte da caixinha de cada mês − retiradas. */
+/** Saldo da caixinha até o mês m: saldo inicial + parte da caixinha de cada mês (a de verdade, `divisaoMes`; 6.39) − retiradas. */
 function saldoCaixinha(m = hoje().slice(0, 7)) {
   let s = +fin.caixa?.inicial || 0;
-  for (let k = [mesInicial(), divDesde()].sort()[1]; k <= m; k = mesAdd(k, 1)) s += resultadoMes(k).grupos.caixinha;
+  const C = caixaHoje();
+  for (let k = [mesInicial(), divDesde()].sort()[1]; k <= m; k = mesAdd(k, 1)) s += divisaoMes(k, C).grupos.caixinha;
   (fin.caixa?.retiradas || []).forEach(x => { if (String(x.data).slice(0, 7) <= m) s -= +x.valor || 0; });
   (fin.caixa?.rendimentos || []).forEach(x => { if (String(x.data).slice(0, 7) <= m) s += +x.valor || 0; }); // rendimentos lançados (CDB, poupança…)
   return r2(s);
@@ -1547,16 +1559,23 @@ const salvarFin = (dados, ok) => agir(() => setDoc(doc(db, "financeiro", "geral"
 
 /* ---------- divisão do líquido e caixinha (no Faturamento) ---------- */
 function vDivisao(m) {
-  const R = resultadoMes(m), d = divisao(), h = hoje().slice(0, 7);
-  return `<div class="box"><h3>Divisão do líquido</h3><p class="st" style="margin-top:0">Calculada sobre o líquido ${m === h ? "de agora (vai mudando durante o mês)" : "do mês"}. Porcentagens em Ajustes.</p>
-    ${R.temDiv ? GRUPOS.map(([k, t]) => `<div class="svc"><span>${t} <span class="st">(${+d[k] || 0}%)</span></span><b>${reais(R.grupos[k])}</b></div>`).join("") : `<p class="st">A divisão começou em ${nomeMes(divDesde()).toLowerCase()}: neste mês não há divisão.</p>`}
+  const C = caixaHoje(), D = divisaoMes(m, C), { R, S, b } = D, h = hoje().slice(0, 7), nm = nomeMes(m).toLowerCase();
+  const corpo = !R.temDiv ? `<p class="st">A divisão começou em ${nomeMes(divDesde()).toLowerCase()}: neste mês não há divisão.</p>`
+    : S ? `<div class="st">${m === h ? "Dá para dividir hoje" : `Dá para dividir de ${nm}`}</div><div style="font-size:clamp(20px,5.5vw,28px);font-weight:700;color:var(--plum)">${reais(D.total)}</div>
+      ${vGrupos(D.grupos)}
+      <details style="margin:6px 0"><summary class="st">Ver a conta</summary>${vContaDivisao(S)}</details>
+      <p class="st" style="margin:6px 0">Depois de dividir${S.cartao ? ` e pagar os ${reais(S.cartao)} de custos em cartão ou sem forma` : ""}, ficam ${C.total - S.valor < 0 ? "− " : ""}${reais(Math.abs(r2(C.total - S.valor)))} no caixa.${m === h ? " O valor muda até o fim do mês." : ""}</p>
+      ${S.abertoAntes ? `<p class="st" style="margin:6px 0;color:var(--warn)">⚠️ ${nomeMes(S.abertoAntes)} ainda está sem baixa: o dinheiro desse mês não está nesta conta.</p>` : ""}`
+    : `${b ? `<p class="st" style="margin:0 0 6px;color:var(--ok)">✓ ${b.dividido != null ? "Valor dividido na baixa" : "Baixa feita"}: ${reais(D.total)}</p>` : ""}${vGrupos(D.grupos)}`;
+  return `<div class="box"><h3>Divisão do líquido</h3><p class="st" style="margin-top:0">${S ? "Só o dinheiro que está mesmo no caixa, sem o que foi pago antes e sem o que tem que ficar guardado." : b ? "" : `Calculada sobre o líquido do mês.`} Porcentagens em Ajustes.</p>
+    ${corpo}
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span>🐷 Saldo da caixinha <span class="st">(acumulado até ${nomeMes(m).toLowerCase()})</span></span><b>${reais(saldoCaixinha(m))}</b></div>
     <div class="row"><button class="btn mini w" data-act="rendimento">+ Rendimento</button><button class="btn mini w" data-act="retirada">− Retirada</button><button class="btn mini w" data-act="cxinicial">Saldo inicial</button></div>
     ${[["rendimentos", "Rendimento", "+"], ["retiradas", "Retirada", "−"]].map(([l, t, sn]) => (fin.caixa?.[l] || []).filter(x => String(x.data).slice(0, 7) === m).map(x => `<div class="svc"><span class="st">${t} ${dm(x.data)}${x.motivo ? " · " + esc(x.motivo) : ""} <button class="btn mini" data-apagret="${esc(x.data + "|" + x.valor + "|" + (x.motivo || ""))}" data-lista="${l}">excluir</button></span><span class="st">${sn} ${reais(x.valor)}</span></div>`).join("")).join("")}
     <p class="note" style="margin-bottom:0">⚠️ O saldo da caixinha é calculado pelo app e <b>pode não bater exatamente</b> com o do banco por causa dos rendimentos (CDB, poupança…). Lance os rendimentos em "+ Rendimento" conferindo com o extrato${(fin.caixa?.rendimentos || []).length ? ` (último lançado: ${dm([...fin.caixa.rendimentos].sort((a, b) => String(b.data).localeCompare(String(a.data)))[0].data)})` : ""}.</p></div>`;
 }
 /* ---------- quanto deve ter em caixa (no Faturamento; 6.25) ----------
- * financeiro/geral.cxStudio = { desde: "AAAA-MM", inicial } · financeiro/geral.baixas = { "AAAA-MM": { valor, em (ms), sugerido, cartao, salario, studio, caixinha } }
+ * financeiro/geral.cxStudio = { desde: "AAAA-MM", inicial } · financeiro/geral.baixas = { "AAAA-MM": { valor, em (ms), sugerido, cartao, dividido (6.39: valor − cartao), salario, studio, caixinha } }
  * É sempre o valor de HOJE: tudo o que entrou de verdade (sinais, pagamentos, pacotes, saldo das clientes) nos meses a partir de "desde",
  * menos devoluções, custos pagos no Pix ou em dinheiro e as baixas (o que saiu na divisão do mês).
  * Mês com baixa: o que sobra ou falta dele (recebido − custos − baixa) continua na conta, então pagamento atrasado entra sozinho. */
@@ -1906,11 +1925,32 @@ function pagosParaODia() {
   // um lote por atendimento: dois da mesma cliente podem mexer no mesmo cadastro
   return agir(async () => { for (const x of l) { const r = reservas.find(y => y.id === x.id), b = writeBatch(db); if (!r?.pgto) continue; mudaDataPg(b, r, r.dia, r.pgto.forma in FORMAS ? r.pgto.forma : "cartao"); await b.commit(); } }, `${l.length} pagamento(s) passaram para o dia do atendimento.`);
 }
-/** Valor sugerido da baixa: o líquido do mês (que é dividido) + os custos que não saíram no Pix/dinheiro (fatura dos cartões etc.)
- *  − o que entrou antes do começo da conta (já não está neste caixa; 6.28). */
-function sugestaoBaixa(m) {
-  const R = resultadoMes(m), mv = movMes(m), cartao = r2(R.cm.filter(x => !custoAVista(x.c)).reduce((t, x) => t + x.valor, 0)), antes = Math.max(0, mv.antes);
-  return { R, mv, cartao, antes, valor: Math.max(0, r2(R.liq + cartao - antes - mv.retirado)) };
+/** Baixa sugerida (6.39). dividir = o que dá para dividir de verdade: líquido do mês − o que entrou antes do começo da conta − o já retirado em dinheiro
+ *  + dif (o que as clientes ainda devem, negativo, ou o que entrou a mais) + sobra (de antes; só no mês aberto mais antigo, para não contar duas vezes).
+ *  valor = o que sai do caixa: dividir + os custos que não saíram no Pix/dinheiro (fatura dos cartões etc.). semSobra = o mesmo, deixando a sobra guardada. */
+function sugestaoBaixa(m, C = caixaHoje()) {
+  const R = resultadoMes(m), mv = movMes(m, C.L), cartao = r2(R.cm.filter(x => !custoAVista(x.c)).reduce((t, x) => t + x.valor, 0)), antes = Math.max(0, mv.antes);
+  const base = r2(R.liq - antes - mv.retirado), dif = r2(mv.liquido - mv.cVem - cartao - base), abertoAntes = C.abertos.map(x => x.m).filter(k => k < m)[0] || "", sobra = abertoAntes ? 0 : ficaProximo(m, C).livre;
+  const dividir = Math.max(0, r2(base + dif + sobra));
+  return { R, mv, cartao, antes, dif, sobra, abertoAntes, dividir, valor: r2(dividir + cartao), semSobra: r2(Math.max(0, r2(base + dif)) + cartao) };
+}
+/** Reparte um valor pelas porcentagens dos Ajustes. */
+const repartir = v => { const d = divisao(); return Object.fromEntries(GRUPOS.map(([k]) => [k, r2(v * (+d[k] || 0) / 100)])); };
+/** A divisão de um mês (6.39): { total, grupos, R, S, b }. Sem baixa: o que dá para dividir hoje (S = a conta). Com baixa: o que foi dividido nela.
+ *  Meses de antes do começo da conta do caixa (e baixas de antes da 6.39): sobre o líquido, como sempre foi. */
+function divisaoMes(m, C = caixaHoje()) {
+  const R = resultadoMes(m), b = m >= cxDesde() ? baixaDe(m) : null;
+  if (!R.temDiv || m < cxDesde() || m > hoje().slice(0, 7) || (b && b.dividido == null)) return { R, b, total: R.liq, grupos: R.grupos };
+  if (b) return { R, b, total: +b.dividido || 0, grupos: Object.fromEntries(GRUPOS.map(([k]) => [k, +b[k] || 0])) };
+  const S = sugestaoBaixa(m, C); return { R, S, total: S.dividir, grupos: repartir(S.dividir) };
+}
+const vGrupos = g => { const d = divisao(); return GRUPOS.map(([k, t]) => `<div class="svc"><span>${t} <span class="st">(${+d[k] || 0}%)</span></span><b>${reais(g[k])}</b></div>`).join(""); };
+function vContaDivisao(S) {
+  const li = (t, v, neg) => v ? `<div class="svc"><span>${t}</span><b style="white-space:nowrap">${neg ? "− " : "+ "}${reais(Math.abs(v))}</b></div>` : "", ini = nomeMes(cxDesde()).toLowerCase();
+  return `<div class="svc"><span>Líquido do mês <span class="st">(já sem todos os custos)</span></span><b style="white-space:nowrap">${S.R.liq < 0 ? "− " : ""}${reais(Math.abs(S.R.liq))}</b></div>
+    ${li(`Pago antes de ${ini} <span class="st">(já saiu do caixa)</span>`, S.antes, true)}${li("Já retirado em dinheiro no mês", S.mv.retirado, S.mv.retirado > 0)}
+    ${li(S.dif < 0 ? `Ainda não entrou <span class="st">(clientes devem ou falta registrar)</span>` : "Entrou a mais neste mês", S.dif, S.dif < 0)}${li(S.sobra < 0 ? "Falta de antes" : `Sobra de antes <span class="st">(podem deixar guardada)</span>`, S.sobra, S.sobra < 0)}
+    <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Dá para dividir</b></span><b>${reais(S.dividir)}</b></div>`;
 }
 /** O que tem que ficar no caixa para os meses seguintes a m, depois da baixa de m (6.37): sinais e pagamentos de atendimentos dos próximos meses,
  *  o saldo das clientes e os estornos a fazer, mesmo os que entraram antes do começo da conta (`fora`, que vêm do "já estava no caixa").
@@ -1977,31 +2017,33 @@ function vCaixaHoje(m) {
     : b ? `<b style="color:var(--ok)">✓ Baixa de ${nomeMes(m).toLowerCase()} feita</b><br><span class="st">${b.em ? `Em ${dma(chave(new Date(b.em)))} · ` : ""}saíram ${reais(+b.valor || 0)} do caixa${+b.dinheiro ? `, sendo ${reais(+b.dinheiro)} em dinheiro` : ""}</span><div class="row"><button class="btn mini w" data-act="desfbaixa">Desfazer a baixa</button></div>`
     : `<b>${nomeMes(m)}: ainda sem baixa</b><div class="row"><button class="btn p w" data-act="baixa">✓ Dar baixa no caixa e dividir o mês</button></div>`}</div></div>`;
 }
+/** Quanto vai para cada grupo com o valor digitado na baixa (sem a parte das faturas). */
+const vBaixaGrupos = (v, cartao) => { const t = Math.max(0, r2(v - cartao)); return `<div class="svc"><span><b>Para dividir</b>${cartao ? ` <span class="st">(sem os ${reais(cartao)} das faturas)</span>` : ""}</span><b>${reais(t)}</b></div>${vGrupos(repartir(t))}`; };
+const atualizaBxg = () => { const e = document.getElementById("bxg"); if (e) e.innerHTML = vBaixaGrupos(numBR(val("bxv")) || 0, +e.dataset.cartao || 0); };
 function abrirBaixa(m) {
   if (baixaDe(m) || m < cxDesde() || m > hoje().slice(0, 7)) return;
-  const C = caixaHoje(), F = ficaProximo(m, C), { R, mv, cartao, antes, valor } = sugestaoBaixa(m), d = divisao(), sem = semRegistro(m), dif = r2(mv.liquido - mv.cVem - valor), aberto = m === hoje().slice(0, 7);
+  const C = caixaHoje(), F = ficaProximo(m, C), S = sugestaoBaixa(m, C), { R, cartao, valor } = S, sem = semRegistro(m), aberto = m === hoje().slice(0, 7);
   abrirSheet(`<h3>✓ Dar baixa em ${nomeMes(m).toLowerCase()}</h3>
   <p class="st">Use quando a divisão do mês for feita e o dinheiro sair do caixa. Os sinais dos próximos atendimentos continuam no caixa.</p>
   ${aberto ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent">⚠️ O mês ainda não acabou. O melhor é dar baixa depois do último atendimento.</div>` : ""}
   ${sem.length ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent">⚠️ ${sem.length} atendimento${sem.length === 1 ? "" : "s"} sem pagamento registrado (${reais(sem.reduce((t, r) => t + valores(r).falta, 0))}). Registre antes no Cobrar para a conta fechar.</div>` : ""}
-  <div class="box">${R.temDiv ? GRUPOS.map(([k, t]) => `<div class="svc"><span>${t} <span class="st">(${+d[k] || 0}%)</span></span><b>${reais(R.grupos[k])}</b></div>`).join("") : ""}
-    <div class="svc"${R.temDiv ? ` style="border-top:1px solid var(--line);padding-top:8px"` : ""}><span>Líquido do mês</span><b>${reais(R.liq)}</b></div>
-    ${cartao ? `<div class="svc"><span>Custos em cartão ou sem forma <span class="st">(para pagar as faturas)</span></span><b>${reais(cartao)}</b></div>` : ""}
-    ${antes ? `<div class="svc"><span>Entrou antes de ${nomeMes(cxDesde()).toLowerCase()} <span class="st">(fora desta conta)</span></span><b>− ${reais(antes)}</b></div>` : ""}
-    ${mv.retirado ? `<div class="svc"><span>Já retirado em dinheiro no mês</span><b>− ${reais(mv.retirado)}</b></div>` : ""}
+  ${S.abertoAntes ? `<div class="box" style="background:var(--warnbg);color:var(--warn);border-color:transparent">⚠️ ${nomeMes(S.abertoAntes)} ainda está sem baixa. Dê a baixa desse mês antes.</div>` : ""}
+  <div class="box">${vContaDivisao(S)}
+    ${cartao ? `<div class="svc"><span>Custos em cartão ou sem forma <span class="st">(para pagar as faturas)</span></span><b style="white-space:nowrap">+ ${reais(cartao)}</b></div>` : ""}
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Sai do caixa</b></span><b>${reais(valor)}</b></div></div>
-  ${Math.abs(dif) >= 0.01 ? `<p class="st">${dif < 0 ? `Deste mês entraram ${reais(-dif)} a menos do que sai (valores que as clientes ainda devem ou sem registro). O caixa fica com essa diferença até elas pagarem.` : `Deste mês entraram ${reais(dif)} a mais do que sai. Essa diferença continua no caixa.`}</p>` : ""}
-  <div class="box"><b>📌 Tem que ficar para ${nomeMes(F.prox).toLowerCase()}: ${F.valor < 0 ? "− " : ""}${reais(Math.abs(F.valor))}</b><br><span class="st">Sinais e pagamentos dos próximos meses, saldo das clientes e estornos a fazer.${F.livre > 0 ? ` Há mais ${reais(F.livre)} de sobra de antes: para dividir também, some no valor abaixo.` : ""}</span></div>
+  <div class="box"><b>📌 Tem que ficar para ${nomeMes(F.prox).toLowerCase()}: ${F.valor < 0 ? "− " : ""}${reais(Math.abs(F.valor))}</b><br><span class="st">Sinais e pagamentos dos próximos meses, saldo das clientes e estornos a fazer.</span></div>
   <form id="bxf" data-m="${m}" novalidate><label for="bxv">Quanto saiu do caixa (R$)</label><input id="bxv" type="number" min="0" step="0.01" inputmode="decimal" value="${valor.toFixed(2)}">
-  <p class="st">Mude se saiu um valor diferente.</p>
+  <p class="st">Mude se saiu um valor diferente.${S.sobra > 0 ? ` Já inclui os ${reais(S.sobra)} de sobra de antes.` : ""}</p>
+  ${S.sobra > 0 ? `<div class="row"><button type="button" class="btn mini w" data-bxusar="${S.semSobra.toFixed(2)}">Deixar a sobra guardada</button><button type="button" class="btn mini w" data-bxusar="${valor.toFixed(2)}">Dividir a sobra também</button></div>` : ""}
+  ${R.temDiv ? `<div class="box" id="bxg" data-cartao="${cartao}">${vBaixaGrupos(valor, cartao)}</div>` : ""}
   <label for="bxd">Desse valor, quanto saiu em dinheiro (R$)</label><input id="bxd" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00"><p class="st">Deve ter ${reais(C.din)} em dinheiro. Deixe vazio se saiu tudo do banco.</p><p class="err" id="bxerr"></p>
   <div class="row"><button class="btn p w">Confirmar a baixa</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
 }
 function salvarBaixa(m) {
   const t = val("bxv"), v = numBR(t); if (t === "" || isNaN(Number(String(t).replace(",", ".")))) { document.getElementById("bxerr").textContent = "Digite o valor que saiu."; return; }
   const vd = numBR(val("bxd")); if (vd > v) { document.getElementById("bxerr").textContent = "O valor em dinheiro não pode ser maior que o total que saiu."; return; }
-  const s = sugestaoBaixa(m);
-  return salvarFin({ baixas: { [m]: { valor: v, dinheiro: vd, em: Date.now(), sugerido: s.valor, cartao: s.cartao, ...s.R.grupos } } }, `Baixa de ${nomeMes(m).toLowerCase()} feita: ${reais(v)} saíram do caixa.`);
+  const s = sugestaoBaixa(m), dividido = Math.max(0, r2(v - s.cartao));
+  return salvarFin({ baixas: { [m]: { valor: v, dinheiro: vd, em: Date.now(), sugerido: s.valor, cartao: s.cartao, dividido, ...(s.R.temDiv ? repartir(dividido) : s.R.grupos) } } }, `Baixa de ${nomeMes(m).toLowerCase()} feita: ${reais(v)} saíram do caixa.`);
 }
 function abrirDesfazerBaixa(m) {
   const b = baixaDe(m); if (!b) return;
@@ -2697,7 +2739,8 @@ function vAjustes() {
   <div class="box"><h3>Cópia de segurança</h3><p class="st">Baixa um arquivo com tudo do app (agendamentos, clientes, pacotes, horários e ajustes). Guarde no computador ou no OneDrive. Bom fazer uma vez por semana. É mais fácil pelo computador.</p>
   <p class="st">${(() => { let u = ""; try { u = localStorage.getItem("backup-ultimo") || ""; } catch (e) {} return u ? "Última cópia baixada neste aparelho: " + esc(u) : "Nenhuma cópia baixada neste aparelho ainda."; })()}</p>
   <div class="row"><button type="button" class="btn w" data-act="backup">⬇️ Baixar cópia de segurança</button></div></div>
-  <div class="row"><button class="btn w" data-act="sair">Sair da conta</button></div>`;
+  <div class="row"><button class="btn w" data-act="sair">Sair da conta</button></div>
+  <p class="st" style="text-align:center;margin:16px 0 4px">Versão do app: <b>${VERSAO}</b> · ${VERSAO_DIA}</p>`;
 }
 
 /* ================= cópia de segurança ================= */
@@ -3136,6 +3179,7 @@ document.addEventListener("click", async ev => {
   if (d.tirasinal) return tirarSinal(r(d.tirasinal));
   if (d.excsinal) return abrirExcluirSinal(r(d.excsinal));
   if (d.datapg) return abrirDataPg(r(d.datapg));
+  if (d.bxusar) { const i = document.getElementById("bxv"); if (i) { i.value = d.bxusar; atualizaBxg(); } return; }
   if (d.dpgdia) { const i = document.getElementById("dpgd"); if (i) i.value = d.dpgdia; return; }
   if (d.act === "pagosdia") return pagosParaODia();
   if (d.regpag) return abrirAdiantado(r(d.regpag), "dia");
@@ -3320,6 +3364,7 @@ document.addEventListener("submit", async ev => {
   }
 });
 document.addEventListener("input", ev => {
+  if (ev.target.id === "bxv") return atualizaBxg();
   if (ev.target.closest?.(".exw")) atualizarFormAtual();
   if (ev.target.closest?.("#cuf")) atualizarCusto();
   if (ev.target.id === "sinv") sinalPrevia();
