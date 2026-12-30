@@ -85,6 +85,24 @@ if (qsv) { ui.servs = [...new Set(qsv.split("|").filter(n => n && !/^manuten.*ou
 // nome e WhatsApp já conhecidos pela área da cliente
 const meus = ls.get("minha-area-dados", null);
 if (meus) { ui.nome = meus.nome || ""; ui.fone = meus.fone || ""; }
+/* ---------- horário para outra pessoa (6.44) ----------
+ * A cliente marca para a mãe, uma amiga… com o próprio WhatsApp. O cadastro da outra pessoa é "telefone-nome" (sem histórico e sem
+ * valor de retorno de quem marcou), e a conta Google de quem marcou não é ligada a ele. idOutra também está em gestao/index.html. */
+let outra = { q: "", nome: "" }; // q: "" (não respondeu) | "eu" | "outra"; nome = o campo que não está na tela
+const ehOutra = () => !ui.pac && outra.q === "outra";
+const idOutra = (fone, nome) => (idCliente(fone, nome) + "-" + idCliente("", nome).slice(4)).slice(0, 39).replace(/-$/, "");
+const TX_OUTRA = { nome: ["Seu nome", "Nome de quem vai fazer as unhas"], fone: ["Seu WhatsApp", "Seu WhatsApp (para o studio falar com você)"] };
+const vParaQuem = () => ui.pac ? "" : `<div class="box" id="paraquem"><h3>Para quem é o horário?</h3>
+  <label class="chk enc"><input type="radio" name="pq" value="eu" ${outra.q === "eu" ? "checked" : ""}><span>Para mim</span></label>
+  <label class="chk enc"><input type="radio" name="pq" value="outra" ${outra.q === "outra" ? "checked" : ""}><span>Para outra pessoa (mãe, filha, amiga…)</span></label>
+  <p class="note" id="pqdica" style="margin-bottom:0" ${outra.q === "outra" ? "" : "hidden"}>Coloque o nome de <b>quem vai fazer as unhas</b> e o seu WhatsApp. As perguntas abaixo também são sobre ela. O valor de retorno considera só os atendimentos dela.</p></div>`;
+/** Trocou a resposta: muda os textos e o nome na tela, sem redesenhar (para não apagar o que foi digitado). */
+function trocaParaQuem(q) {
+  const el = document.getElementById("nome"), era = outra.q === "outra", vai = q === "outra"; outra.q = q;
+  if (era !== vai && el) { const n = el.value; ui.nome = el.value = outra.nome; outra.nome = n; el.autocomplete = vai ? "off" : "name"; }
+  Object.entries(TX_OUTRA).forEach(([k, t]) => { const l = document.querySelector(`label[for=${k}]`); if (l) l.textContent = t[+vai]; });
+  const d = document.getElementById("pqdica"); if (d) d.hidden = !vai;
+}
 // cliente conectada com o Google (pela área): o agendamento fica ligado à conta dela
 let conta = null;
 if (auth) onAuthStateChanged(auth, u => { conta = u && (u.providerData || []).some(p => p.providerId === "google.com") ? u : null; });
@@ -502,8 +520,8 @@ function vConfirmar() {
   return passos(3) + `<h2>Confira e confirme</h2>${ps.map(caixa).join("")}
   ${multi ? `<div class="box"><div class="svc"><span><b>Total dos ${ps.length} horários</b></span><b>${reais(ps.reduce((a, q) => a + valores(q.dia, q).total, 0))}</b></div></div>` : ""}
   ${avisoAlong()}
-  <form id="f"><label for="nome">Seu nome</label><input id="nome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">
-  <label for="fone">Seu WhatsApp</label><input id="fone" required inputmode="tel" autocomplete="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}">
+  <form id="f">${vParaQuem()}<label for="nome">${TX_OUTRA.nome[+ehOutra()]}</label><input id="nome" required minlength="2" maxlength="70" autocomplete="${ehOutra() ? "off" : "name"}" value="${esc(ui.nome)}">
+  <label for="fone">${TX_OUTRA.fone[+ehOutra()]}</label><input id="fone" required inputmode="tel" autocomplete="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}">
   ${p ? "" : vFicha()}
   ${vOriAceite()}
   <p class="note">${p ? "Este agendamento usa o saldo do seu pacote, sem sinal. O studio confirma em seguida." :
@@ -641,6 +659,7 @@ async function reservar() {
   ui.nome = document.getElementById("nome").value.trim(); ui.fone = fmtFone(document.getElementById("fone").value.trim());
   if (soDigitos(ui.fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
   ui.oriOk = !!document.getElementById("oriok")?.checked;
+  if (!ui.pac && !outra.q) { ui.erro = "Responda para quem é o horário."; if (document.getElementById("ficha")) lerFicha(); render(); return document.getElementById("paraquem")?.scrollIntoView({ block: "start" }); }
   if (cfg.orientacoes && !ui.oriOk) { ui.erro = "Para enviar o pedido, leia as orientações e marque \"Li e concordo\"."; render(); return document.getElementById("oribox")?.scrollIntoView({ block: "start" }); }
   if (!ui.pac) { lerFicha(); const ef = erroFicha(); if (ef) { ui.erro = ef; render(); return document.getElementById("ficha")?.scrollIntoView({ block: "start" }); } }
   ui.erro = ""; ui.enviando = true; render();
@@ -653,10 +672,10 @@ async function reservar() {
   const pac = ui.pac, n = ps.length, grupo = n > 1 ? codigo() : null, fx = pac ? null : dadosFicha();
   const itens = ps.map((p, i) => {
     const r = R(p), v = valores(p.dia, p), fin = FIN(p), rref = doc(collection(db, "reservas"));
-    const dados = { dia: p.dia, hora: p.hora, nome: ui.nome, fone: ui.fone, cid: idCliente(ui.fone, ui.nome), servs: fin.servs, serv: servTexto(fin.servs, fin.adics), ...(Object.keys(fin.adics).length ? { adics: fin.adics } : {}),
+    const dados = { dia: p.dia, hora: p.hora, nome: ui.nome, fone: ui.fone, cid: ehOutra() ? idOutra(ui.fone, ui.nome) : idCliente(ui.fone, ui.nome), servs: fin.servs, serv: servTexto(fin.servs, fin.adics), ...(Object.keys(fin.adics).length ? { adics: fin.adics } : {}),
       dur: r.max, total: v.soma, acrescimo: v.acr, ...(v.acrH ? { acrHora: v.acrH } : {}), status: "pendente", criado: serverTimestamp() };
     if (pac) Object.assign(dados, { pacote: pac, itensPac: itensPac(p), pago: true });
-    if (conta) dados.uid = conta.uid;
+    if (conta && !ehOutra()) dados.uid = conta.uid; // para outra pessoa: não liga a conta de quem marcou ao cadastro dela
     if (fx && i === 0) dados.ficha = fx; // a ficha vai no 1º horário
     if (cfg.orientacoes && ui.oriOk) dados.oriAceite = { frase: ORI_ACEITE, texto: String(cfg.orientacoes).slice(0, 8000) }; // prova do "Li e concordo"
     if (grupo) Object.assign(dados, { grupo, parte: i + 1, partes: n });
@@ -675,6 +694,8 @@ async function reservar() {
     const l = itens.map(({ p, r, v, rref, dados }) => ({ rid: rref.id, dia: p.dia, hora: p.hora, dur: r.max, servs: dados.servs, serv: exibTexto(cfg, dados.servs, dados.adics), total: v.total })); // serv aqui é só para mostrar (no aparelho)
     feita = { ...l[0], ...(n > 1 ? { partes: l, grupo } : {}), fotoD: !pac && tipoMarcado("d"), nome: ui.nome, criadoMs: Date.now(), pago: !!pac, pac: !!pac };
     ls.set("minha-reserva", feita); ui.ficha = { nova: "", maior: "", marc: [], obs: "", aceite: false }; ui.oriOk = false; ui.servs = []; ui.adics = {}; ui.rem = {}; ls.set("sacolinha-rem", {}); ui.unhas = 1; ls.set("sacolinha-unhas", 1); ui.pac = null; ui.sep = false; ui.grp = {}; ui.ph = {}; ui.pAt = 1; ls.set("sacolinha", []); ls.set("sacolinha-adics", {}); estado = feita.pago ? "pago" : "pendente"; acompanhar();
+    if (ehOutra()) ui.nome = outra.nome; // no próximo pedido, volta o nome de quem marcou
+    outra = { q: "", nome: "" };
     ui.passo = 4; ui.enviando = false; render(); window.scrollTo(0, 0);
   } catch (e) {
     console.error(e);
@@ -748,6 +769,7 @@ document.addEventListener("click", async ev => {
   }
 });
 app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) { lerFicha(ev.target); const u = document.getElementById("uwa"); if (u) u.href = linkUrgente(); }
+  if (ev.target.name === "pq") trocaParaQuem(ev.target.value);
   if (ev.target.id === "oriok") ui.oriOk = ev.target.checked;
   if ((ev.target.id === "fone" || ev.target.id === "pfone") && ev.target.value) ev.target.value = fmtFone(ev.target.value); }); // WhatsApp no formato (47) 92001-4431
 // horário urgente: só abre o WhatsApp com a ficha respondida (cliente nova ou não, e como estão as unhas)
