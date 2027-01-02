@@ -277,12 +277,74 @@ export const dm = k => { const d = parse(k); return pad(d.getDate()) + "/" + pad
 export const dma = k => dm(k) + "/" + k.slice(2, 4);
 export const reais = v => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
 export const soDigitos = s => String(s || "").replace(/\D/g, "");
-export const foneWa = s => { const d = soDigitos(s); return d.length === 10 || d.length === 11 ? "55" + d : d; };
+/* ---------- telefones de outros países (6.45) ----------
+ * Número de fora fica gravado como "+598 99123456" (código do país, espaço, número do país); o do Brasil continua "(47) 92001-4431". */
+/** [código, país, quantidade de números sem o código (0 = varia), fala espanhol] */
+export const PAISES = [["55", "Brasil", 0], ["49", "Alemanha", 0], ["54", "Argentina", 11, 1], ["61", "Austrália", 9], ["591", "Bolívia", 8, 1], ["56", "Chile", 9, 1], ["57", "Colômbia", 10, 1],
+  ["506", "Costa Rica", 8, 1], ["53", "Cuba", 8, 1], ["593", "Equador", 9, 1], ["503", "El Salvador", 8, 1], ["34", "Espanha", 9, 1], ["1", "Estados Unidos, Canadá", 10], ["33", "França", 9], ["502", "Guatemala", 8, 1],
+  ["504", "Honduras", 8, 1], ["353", "Irlanda", 9], ["39", "Itália", 0], ["81", "Japão", 0], ["52", "México", 10, 1], ["505", "Nicarágua", 8, 1], ["31", "Países Baixos", 9], ["507", "Panamá", 8, 1], ["595", "Paraguai", 9, 1],
+  ["51", "Peru", 9, 1], ["351", "Portugal", 9], ["44", "Reino Unido", 10], ["41", "Suíça", 9], ["598", "Uruguai", 8, 1], ["58", "Venezuela", 10, 1]];
+const paisDe = d => PAISES.find(p => d.startsWith(p[0]));
+const DDDS = new Set("11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 51 53 54 55 61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 91 92 93 94 95 96 97 98 99".split(" "));
+/** Celular ou fixo do Brasil que existe de verdade (DDD válido; com 11 números, o terceiro é 9). d = só números, sem o 55. */
+const brOk = d => DDDS.has(d.slice(0, 2)) && (d.length === 10 || (d.length === 11 && d[2] === "9"));
+/** Números (com o código do país) → "+598 99123456". Tira o zero da frente e arruma Argentina (9 do celular) e México (1 antigo). */
+function fmtFora(d) {
+  const p = paisDe(d); if (!p || p[0] === "55") return "+" + d;
+  let n = d.slice(p[0].length); if (p[0] !== "39") n = n.replace(/^0+/, "");
+  if (p[0] === "54") { const m = n.length === 12 && n.match(/^(\d{2,4}?)15(\d+)$/); if (m) n = m[1] + m[2]; if (n.length === 10) n = "9" + n; }
+  if (p[0] === "52" && n.length === 11 && n[0] === "1") n = n.slice(1);
+  return ("+" + p[0] + " " + n).trim();
+}
+/** Número de outro país? Devolve os números com o código do país, ou "". Vale com + ou 00 na frente, e também para os que foram gravados
+ * no formato do Brasil por engano antes da 6.45 (ex.: "(59) 89912-3456" = Uruguai): só códigos que não são DDD, para não confundir. */
+function foraDoBrasil(s) {
+  const t = String(s || "").replace(/[^\d+]/g, ""), d = soDigitos(t);
+  if (/^\+/.test(t)) return d && !d.startsWith("55") ? d : "";
+  if (/^00[1-9]\d{8,}$/.test(t)) return d.startsWith("0055") ? "" : d.slice(2);
+  return /^(50[2-7]\d{8}|569\d{8}|59[18]\d{8}|549\d{10}|59[35]\d{9}|57[36]\d{9}|58\d{10}|52\d{10})$/.test(d) ? d : "";
+}
+/** Número para o link do WhatsApp: só números, com o código do país. */
+export const foneWa = s => { const f = fmtFone(s), d = soDigitos(f); return f[0] !== "+" && (d.length === 10 || d.length === 11) ? "55" + d : d; };
+/** Separa um telefone em { ddi, num } para o campo com a lista de países (ddi "" = país fora da lista). */
+export const partesFone = s => { const f = fmtFone(s); if (f[0] !== "+" || soDigitos(f).startsWith("55")) return { ddi: "55", num: f };
+  const d = soDigitos(f), p = paisDe(d); return p ? { ddi: p[0], num: d.slice(p[0].length) } : { ddi: "", num: f }; };
+/** País escolhido + o que foi digitado → telefone no formato que o app grava. */
+export function juntaFone(ddi, txt) {
+  const t = String(txt || "").trim(), d = soDigitos(t);
+  if (!d) return "";
+  if (ddi === "55" || /^\s*(\+|00[1-9])/.test(t.replace(/[^\d+]/g, ""))) return fmtFone(t);
+  if (!ddi) return fmtFone("+" + d);
+  return fmtFone("+" + ddi + (d.startsWith(ddi) && d.length > 10 ? d.slice(ddi.length) : d)); // digitou o código de novo: não repete
+}
+/** O que está errado no telefone ("" = certo). */
+export function erroFone(s) {
+  const f = fmtFone(s), d = soDigitos(f);
+  if (f[0] !== "+") return brOk(d) ? "" : "Confira o WhatsApp: coloque o DDD e o número. Se o número é de outro país, escolha o país na lista.";
+  const p = paisDe(d), n = p ? d.length - p[0].length : d.length;
+  return (p && p[2] ? n === p[2] : d.length >= 9 && d.length <= 15) ? "" : `Confira o WhatsApp${p ? ` (${p[1]})` : ""}: o número parece incompleto ou com números a mais.`;
+}
+/** Telefone de um país que fala espanhol? */
+export const foneEs = s => { const f = fmtFone(s); return f[0] === "+" && !!paisDe(soDigitos(f))?.[3]; };
+const dicaFone = ddi => ddi === "55" ? "(11) 91234-5678" : ddi ? "número com código de área" : "+ código do país e número";
+/** Campo de WhatsApp com a lista de países (páginas das clientes). Ler com lerFone(id); ajustaFone(id) arruma o que foi digitado. */
+export const campoFone = (id, fone, extra = "") => { const p = partesFone(fone);
+  return `<div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px"><select id="${id}-pais" data-pais="${id}" aria-label="País do WhatsApp">${[...PAISES, ["", "Outro país"]].map(([c, n]) =>
+    `<option value="${c}" ${c === p.ddi ? "selected" : ""}>${n}${c ? ` +${c}` : ""}</option>`).join("")}</select><input id="${id}" ${extra} inputmode="tel" autocomplete="tel" maxlength="30" placeholder="${dicaFone(p.ddi)}" value="${esc(p.num)}"></div>`; };
+export const lerFone = id => juntaFone(document.getElementById(id + "-pais")?.value ?? "55", document.getElementById(id)?.value);
+export function ajustaFone(id) {
+  const i = document.getElementById(id), s = document.getElementById(id + "-pais"); if (!i || !s) return;
+  if (soDigitos(i.value)) { const p = partesFone(lerFone(id)); s.value = p.ddi; i.value = p.num; }
+  i.placeholder = dicaFone(s.value);
+}
 /** Telefone no formato (47) 92001-4431, aceitando +55, espaços, traços e o jeito que o WhatsApp copia; se não reconhecer, deixa como veio. */
-export const fmtFone = s => { const d = soDigitos(s).replace(/^55(?=\d{10,11}$)/, "").replace(/^0(?=\d{10,11}$)/, "");
+export const fmtFone = s => { const fora = foraDoBrasil(s); if (fora) return fmtFora(fora);
+  const d = soDigitos(s).replace(/^55(?=\d{10,11}$)/, "").replace(/^0(?=\d{10,11}$)/, "");
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(s || "").trim(); };
-/** Identificador da cliente = telefone só com números (sem o 55). */
+/** Identificador da cliente = telefone só com números (sem o 55). De outro país: com o código do país (e 00 na frente se puder
+ * ser confundido com um número do Brasil, ex.: Peru +51 9… e Porto Alegre (51) 9…). */
 export const idCliente = (fone, nome = "") => {
+  const fora = fmtFone(fone); if (fora[0] === "+" && !soDigitos(fora).startsWith("55")) { const x = soDigitos(fora); if (x.length >= 9) return brOk(x) ? "00" + x : x; }
   const d = soDigitos(fone).replace(/^55(?=\d{10,11}$)/, "");
   return d.length >= 10 ? d : "sem-" + String(nome).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 };

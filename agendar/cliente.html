@@ -59,7 +59,7 @@ details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 <script type="module">
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, collection, query, where, getDocs, writeBatch, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM, fmtFone, soDigitos } from "../comum.js?v=5.32";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM, campoFone, lerFone, ajustaFone, erroFone } from "../comum.js?v=5.33";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
@@ -313,18 +313,19 @@ function vSemArea() {
     <div class="row"><button class="btn mini w" data-act="pacancelar">Corrigir nome ou WhatsApp</button></div>`
   : `<div class="box"><h3>Pedir acesso à minha área</h3>
     <label for="panome">Seu nome</label><input id="panome" autocomplete="name" maxlength="70" value="${esc(nome)}" placeholder="Nome e sobrenome">
-    <label for="pafone">Seu WhatsApp</label><input id="pafone" inputmode="tel" autocomplete="tel" value="${esc(fone)}" placeholder="(47) 91234-5678">
+    <label for="pafone">Seu WhatsApp</label>${campoFone("pafone", fone)}
     <p class="st" style="margin:6px 0 0">Use o mesmo WhatsApp que você usa com o studio.</p>
     ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
     <div class="row"><button class="btn p w" data-act="pedir" ${ui.pedindo ? "disabled" : ""}>${ui.pedindo ? "Enviando…" : "Pedir acesso"}</button></div></div>${waBtn}`}
   <div class="row"><a class="btn w" href="index.html">Agendar um horário</a></div>
   <div class="row"><button class="btn w" data-act="sair">Sair da conta Google</button></div>`;
 }
+document.addEventListener("change", ev => { if ((ev.target.dataset?.pais || ev.target.id) === "pafone") ajustaFone("pafone"); });
 async function pedirAcesso() {
-  const nome = (document.getElementById("panome")?.value || "").trim(), fone = fmtFone((document.getElementById("pafone")?.value || "").trim());
+  const nome = (document.getElementById("panome")?.value || "").trim(), fone = lerFone("pafone"), ef = erroFone(fone);
   ui.paNome = nome; ui.paFone = fone; ui.erro = "";
   if (nome.length < 2) { ui.erro = "Escreva seu nome."; return render(); }
-  if (soDigitos(fone).replace(/^55(?=\d{10,11}$)/, "").length < 10) { ui.erro = "Escreva seu WhatsApp com DDD."; return render(); }
+  if (ef) { ui.erro = ef; return render(); }
   ui.pedindo = true; render();
   try { await setDoc(doc(db, "pedidosArea", conta.uid), { nome: nome.slice(0, 70), fone, email: String(conta.email || "").slice(0, 120), criado: serverTimestamp() }); }
   catch (e) { console.warn(e); ui.erro = "Não foi possível enviar o pedido agora. Avise o studio pelo WhatsApp."; }

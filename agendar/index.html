@@ -73,7 +73,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, ehManutFora, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.32";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, campoFone, lerFone, ajustaFone, erroFone, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, ehManutFora, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.33";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -521,7 +521,7 @@ function vConfirmar() {
   ${multi ? `<div class="box"><div class="svc"><span><b>Total dos ${ps.length} horários</b></span><b>${reais(ps.reduce((a, q) => a + valores(q.dia, q).total, 0))}</b></div></div>` : ""}
   ${avisoAlong()}
   <form id="f">${vParaQuem()}<label for="nome">${TX_OUTRA.nome[+ehOutra()]}</label><input id="nome" required minlength="2" maxlength="70" autocomplete="${ehOutra() ? "off" : "name"}" value="${esc(ui.nome)}">
-  <label for="fone">${TX_OUTRA.fone[+ehOutra()]}</label><input id="fone" required inputmode="tel" autocomplete="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}">
+  <label for="fone">${TX_OUTRA.fone[+ehOutra()]}</label>${campoFone("fone", ui.fone, "required")}
   ${p ? "" : vFicha()}
   ${vOriAceite()}
   <p class="note">${p ? "Este agendamento usa o saldo do seu pacote, sem sinal. O studio confirma em seguida." :
@@ -636,13 +636,13 @@ function vCompra() {
   <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Total à vista</b></span><b>${reais(pk.preco)}</b></div>
   <p class="note">O pacote tem <b>validade de ${pk.validade} dias</b> a partir da confirmação do pagamento. Você agenda cada atendimento quando quiser, e o que não for agendado fica como saldo até o fim da validade.</p></div>
   <form id="fp"><label for="pnome">Seu nome</label><input id="pnome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">
-  <label for="pfone">Seu WhatsApp</label><input id="pfone" required inputmode="tel" autocomplete="tel" value="${esc(ui.fone)}">
+  <label for="pfone">Seu WhatsApp</label>${campoFone("pfone", ui.fone, "required")}
   ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
   <div class="row"><button type="button" class="btn w" data-act="fimcompra">Voltar</button><button class="btn p w" ${ui.enviando ? "disabled" : ""}>Comprar e pagar</button></div></form>`;
 }
 async function comprarPacote(ev) {
-  const nome = document.getElementById("pnome").value.trim(), fone = fmtFone(document.getElementById("pfone").value.trim()), pk = cfg.pacotes[ui.compra.idx];
-  if (soDigitos(fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
+  const nome = document.getElementById("pnome").value.trim(), fone = lerFone("pfone"), ef = erroFone(fone), pk = cfg.pacotes[ui.compra.idx];
+  if (ef) { ui.nome = nome; ui.fone = fone; ui.erro = ef; return render(); }
   ui.nome = nome; ui.fone = fone; ui.erro = ""; ui.enviando = true; render();
   try {
     const cod = codigo();
@@ -656,8 +656,8 @@ async function comprarPacote(ev) {
 
 /* ---------- reservar ---------- */
 async function reservar() {
-  ui.nome = document.getElementById("nome").value.trim(); ui.fone = fmtFone(document.getElementById("fone").value.trim());
-  if (soDigitos(ui.fone).length < 10) { ui.erro = "Digite o WhatsApp com DDD."; return render(); }
+  ui.nome = document.getElementById("nome").value.trim(); ui.fone = lerFone("fone");
+  const ef = erroFone(ui.fone); if (ef) { ui.erro = ef; if (document.getElementById("ficha")) lerFicha(); return render(); }
   ui.oriOk = !!document.getElementById("oriok")?.checked;
   if (!ui.pac && !outra.q) { ui.erro = "Responda para quem é o horário."; if (document.getElementById("ficha")) lerFicha(); render(); return document.getElementById("paraquem")?.scrollIntoView({ block: "start" }); }
   if (cfg.orientacoes && !ui.oriOk) { ui.erro = "Para enviar o pedido, leia as orientações e marque \"Li e concordo\"."; render(); return document.getElementById("oribox")?.scrollIntoView({ block: "start" }); }
@@ -771,7 +771,7 @@ document.addEventListener("click", async ev => {
 app.addEventListener("change", ev => { if (ev.target.closest?.("#ficha")) { lerFicha(ev.target); const u = document.getElementById("uwa"); if (u) u.href = linkUrgente(); }
   if (ev.target.name === "pq") trocaParaQuem(ev.target.value);
   if (ev.target.id === "oriok") ui.oriOk = ev.target.checked;
-  if ((ev.target.id === "fone" || ev.target.id === "pfone") && ev.target.value) ev.target.value = fmtFone(ev.target.value); }); // WhatsApp no formato (47) 92001-4431
+  const cf = ev.target.dataset?.pais || ev.target.id; if (cf === "fone" || cf === "pfone") ajustaFone(cf); }); // WhatsApp no formato (47) 92001-4431, ou do país escolhido
 // horário urgente: só abre o WhatsApp com a ficha respondida (cliente nova ou não, e como estão as unhas)
 app.addEventListener("click", ev => { const a = ev.target.closest?.("#uwa"); if (!a) return; lerFicha(); const e = erroFicha(), el = document.getElementById("uerr");
   if (e) { ev.preventDefault(); if (el) { el.textContent = e; el.hidden = false; } document.getElementById("ficha")?.scrollIntoView({ block: "start" }); return; }
