@@ -53,7 +53,7 @@ const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
 let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{código do agendamento})
 /** Versão mostrada no fim de Ajustes: mudar aqui em TODA versão nova (mesmo que só outro arquivo mude). */
-const VERSAO = "6.46", VERSAO_DIA = "02/01/2027";
+const VERSAO = "6.47", VERSAO_DIA = "02/01/2027";
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
@@ -126,7 +126,7 @@ const vExtras = (lista = []) => `<div class="exw" style="margin-top:12px"><label
   <div class="row" style="margin-top:6px"><button type="button" class="btn mini w" data-act="addextra">+ Outro procedimento</button></div></div>`;
 const lerExtras = f => [...(f?.querySelectorAll("[data-ex]") || [])].map(el => ({ nome: el.querySelector("[data-exn]").value.trim(), valor: numBR(el.querySelector("[data-exv]").value) })).filter(e => e.nome);
 /** Recalcula o formulário aberto que tem "outros procedimentos". */
-const atualizarFormAtual = () => document.getElementById("prf") ? atualizarProcs() : document.getElementById("rhf") ? atualizarHist() : document.getElementById("agf") ? atualizarAgendar() : null;
+const atualizarFormAtual = () => document.getElementById("prf") ? atualizarProcs() : document.getElementById("rhf") ? atualizarHist() : document.getElementById("urgf") ? atualizarUrgente() : document.getElementById("agf") ? atualizarAgendar() : null;
 /* ---------- horário marcado para outra pessoa com o WhatsApp de quem marcou (6.44) ----------
  * O cadastro da outra pessoa é "telefone-nome". idOutra também está em agendar/index.html (tem que ser igual). */
 const idOutra = (fone, nome) => (idCliente(fone, nome) + "-" + idCliente("", nome).slice(4)).slice(0, 39).replace(/-$/, "");
@@ -135,7 +135,7 @@ const ehOutra = cid => /^\d{9,17}-/.test(String(cid || ""));
 const foneDeOutra = (cid, fone) => ehOutra(cid) && idCliente(fone) === String(cid).split("-")[0];
 const nomeContato = cid => String(clientes[String(cid).split("-")[0]]?.nome || "").trim();
 /** Começo das mensagens. Para outra pessoa, fala com quem marcou e diz de quem é o horário. */
-const oi = r => { if (emEs(r)) { const o = foneDeOutra(r.cid, r.fone), n = (o ? nomeContato(r.cid) : String(r.nome || "").trim()).split(" ")[0];
+const oi = (r, es = emEs(r)) => { if (es) { const o = foneDeOutra(r.cid, r.fone), n = (o ? nomeContato(r.cid) : String(r.nome || "").trim()).split(" ")[0];
     return `¡Hola${n ? ", " + n : ""}!${o ? ` Te escribo por la cita de *${String(r.nome || "").trim()}*.` : ""}`; }
   if (!foneDeOutra(r.cid, r.fone)) return `Oi, ${String(r.nome || "").trim().split(" ")[0]}!`;
   const n = nomeContato(r.cid).split(" ")[0]; return `Oi${n ? ", " + n : ""}! Mensagem sobre o horário de *${String(r.nome || "").trim()}*.`; };
@@ -516,7 +516,7 @@ const PROC_ES = [["Manutenção de procedimento feito em outro lugar", "Mantenim
   ["Esmaltação em gel com blindagem nas mãos", "Esmaltado en gel con blindaje en las manos"], ["Esmaltação em gel com blindagem nos pés", "Esmaltado en gel con blindaje en los pies"],
   ["Alongamento Soft Gel", "Extensión de uñas Soft Gel"], ["Banho de gel", "Baño de gel"], ["Reconstrução de unha", "Reconstrucción de uña"],
   ["Desenhos simples, traços ou francesinha", "Diseños simples, líneas o francesa"], ["Acabamento cromado", "Acabado cromado"], ["Acabamento magnético", "Acabado magnético"],
-  ["Esmaltação tradicional", "Esmaltado tradicional"], ["Esmaltação em gel", "Esmaltado en gel"], ["Manutenção", "Mantenimiento"], ["Alongamento", "Extensión de uñas"], ["Reconstrução", "Reconstrucción"], ["Adicionais", "Adicionales"], ["Outros", "Otros"], ["Pacote", "Paquete"]];
+  ["Esmaltação tradicional", "Esmaltado tradicional"], ["Esmaltação em gel", "Esmaltado en gel"], ["Manutenção", "Mantenimiento"], ["Alongamento", "Extensión de uñas"], ["Reconstrução", "Reconstrucción"], ["Adicionais", "Adicionales"], ["Outros", "Otros"], ["Pacote", "Paquete"], ["Adicional de urgência", "Recargo por urgencia"]];
 function procEs(t) {
   let s = PROC_ES.reduce((a, [pt, es]) => a.split(pt).join(es), String(t || ""));
   s = s.replace(/(\d) unhas/g, "$1 uñas").replace(/(\d+ [^\d(]+?) e (\d)/g, "$1 y $2").replace(/\(([^)]*)\)/g, (_, x) => `(${x.replace(/ e /g, " y ")})`);
@@ -2856,6 +2856,7 @@ const waLink = () => `https://api.whatsapp.com/send?${ui.fone ? `phone=${foneWa(
 function vEnviar() {
   const t = textoLivres();
   return `<div class="pills" style="margin-bottom:10px;align-items:center"><span class="st">Mensagens em</span>${[["pt", "Português"], ["es", "Español"]].map(([k, n]) => `<button type="button" data-envidi="${k}" aria-pressed="${envEs() === (k === "es")}">${n}</button>`).join("")}</div>
+  ${vUrgBox()}
   <div class="box"><h3>Link de agendamento das clientes</h3><div class="pix" id="lnk">${esc(linkCliente())}</div><div class="row"><button class="btn w" data-copy="lnk">Copiar só o link</button></div>
   <label for="msglk">Mensagem que vai junto com o link</label><textarea id="msglk" rows="7" style="width:100%">${esc(msgLinkAtual())}</textarea>
   <p class="st" style="margin:4px 0 0">Palavras trocadas sozinhas: {link} {studio} {sinal}. O texto fica salvo para as próximas vezes.</p>
@@ -2872,6 +2873,108 @@ function vEnviar() {
   <label for="fone">WhatsApp da cliente (opcional)</label><input id="fone" inputmode="tel" placeholder="(11) 91234-5678" value="${esc(ui.fone)}"></div>
   ${t ? `<div class="st">Prévia — só os horários livres:</div><div class="prev" id="prev">${esc(t)}</div>
   <div class="row"><a class="btn p w" id="wa" href="${esc(waLivres())}" target="_blank" rel="noopener">Abrir no WhatsApp</a><button class="btn w" data-copy="prev">Copiar texto</button></div>` : `<div class="empty">Nenhum horário livre nesse período.</div>`}`;
+}
+/* ---------- confirmação de horário urgente (6.47) ----------
+ * O pedido urgente chega só pelo WhatsApp. Aqui a Carol preenche o horário e os procedimentos e manda a mensagem pedindo o sinal, com o Pix copia e cola.
+ * Nada vai para o Firebase: o que foi preenchido fica em ui.urgR (neste aparelho) até virar agendamento pelo "+ Agendar" já preenchido. */
+const URG_NOME = "Adicional de urgência";
+const urgR = () => ui.urgR && ui.urgR.dia >= hoje() ? ui.urgR : null;
+function vUrgBox() {
+  const u = urgR();
+  return `<div class="box"><h3>⚡ Confirmar horário urgente</h3><p class="st" style="margin-top:0">Preencha o horário e os procedimentos. A mensagem sai pronta, pedindo o sinal de ${reais(cfg.sinal)} com o Pix copia e cola.</p>
+  ${u && (u.nome || u.princ.length) ? `<p class="note">Em andamento: <b>${esc(u.nome || "sem nome")}</b>${u.hora ? ` · ${DS[parse(u.dia).getDay()]}, ${dm(u.dia)} às ${u.hora}` : ""}</p>
+  <div class="row"><button class="btn p w" data-act="urgabrir">Abrir a mensagem</button>${u.hora && u.princ.length ? `<button class="btn ok w" data-act="urgagendar">✅ Sinal recebido: agendar</button>` : ""}</div>
+  <div class="row"><button class="btn mini w" data-act="urglimpa">Apagar e começar outra</button></div>` : `<div class="row"><button class="btn p w" data-act="urgabrir">⚡ Preencher e montar a mensagem</button></div>`}</div>`;
+}
+function abrirUrgente() {
+  const u = urgR() || {};
+  abrirSheet(`<h3>⚡ Confirmar horário urgente</h3><form id="urgf" data-idi="${u.idi || ""}">
+  <label for="an">Cliente</label><input id="an" list="dlc" autocomplete="off" value="${esc(u.nome || "")}" placeholder="Nome da cliente">
+  <label for="afo">WhatsApp <span class="st">(vazio = você escolhe a conversa)</span></label><input id="afo" inputmode="tel" value="${esc(u.fone || "")}">
+  <label class="chk enc" id="aoutw" hidden><input type="checkbox" id="aout" ${u.outra === false ? "" : "checked"}><span id="aoutl"></span></label>
+  <div class="g2"><div><label for="ad">Dia</label><input id="ad" type="date" min="${hoje()}" value="${u.dia || hoje()}"></div><div><label for="urgh">Horário</label><input id="urgh" type="time" step="300" value="${u.hora || ""}"></div></div>
+  ${categorias(cfg).filter(cat => cfg.servicos.some(s => s.cat === cat && !s.adicional)).map(cat => `<label>${icCat(cat)} ${esc(cat)}</label>` + cfg.servicos.filter(s => s.cat === cat && !s.adicional).map(s => `<label style="display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" name="sv" value="${esc(s.nome)}" ${(u.princ || []).includes(s.nome) ? "checked" : ""} style="width:22px;min-height:22px;flex:none"> ${esc(s.nome)} · ${reais(s.preco)}</label>`).join("")).join("")}
+  ${vUnhas(u.unhas)}<div id="aadw" data-sel="${esc(JSON.stringify(u.sel || {}))}"></div>${vExtras(u.extras || [])}
+  <label for="urgv">Adicional de urgência (R$) <span class="st">(0 = não cobrar)</span></label><input id="urgv" type="number" min="0" step="0.01" inputmode="decimal" value="${(+(u.urg ?? cfg.urgente ?? 40)).toFixed(2)}">
+  <label class="chk" id="urgaw" style="margin-top:12px" hidden><input id="urga" type="checkbox"> <span id="urgal"></span></label>
+  <label class="chk" id="urghw" style="margin-top:12px" hidden><input id="urghx" type="checkbox"> <span id="urghl"></span></label>
+  <p class="note" id="urgres"></p>
+  <div id="urgok" hidden>
+  <div class="pills" style="margin:10px 0;align-items:center"><span class="st">Mensagem em</span>${[["pt", "Português"], ["es", "Español"]].map(([k, n]) => `<button type="button" data-urgidi="${k}">${n}</button>`).join("")}</div>
+  <div class="st">Prévia:</div><div class="prev" id="urgprev"></div>
+  <div class="row"><a class="btn ok w" id="urgwa" target="_blank" rel="noopener">Enviar no WhatsApp</a><button type="button" class="btn w" data-copy="urgprev">Copiar mensagem</button></div>
+  <div id="urgpixw"><div class="row"><a class="btn w" id="urgwp" target="_blank" rel="noopener">Enviar só o código Pix</a></div>
+  <p class="st" style="margin:4px 0 0">O código já vai na mensagem. Mandar de novo, sozinho, facilita para a cliente: ela segura o dedo na mensagem e copia só o código.</p>
+  <pre id="urgpix" hidden></pre></div>
+  <p class="note">A mensagem não reserva o horário na agenda. Quando o sinal cair, toque no botão abaixo para agendar.</p>
+  <div class="row"><button type="button" class="btn p w" data-act="urgagendar">✅ Sinal recebido: agendar</button></div></div>
+  <div class="row"><button type="button" class="btn w" data-act="close">Fechar</button></div></form>`);
+  const f = document.getElementById("urgf");
+  // taxas já escolhidas antes: não deixa a primeira conta remarcar
+  if (u.acrK != null) { f.dataset.acrK = u.acrK; document.getElementById("urga").checked = !!u.acr; }
+  if (u.acrHK != null) { f.dataset.acrHK = u.acrHK; document.getElementById("urghx").checked = !!u.acrH; }
+  atualizarUrgente();
+}
+function textoUrgente(r, es, code) {
+  const v = valores(r), esp = diaEspecial(r.dia, dias[r.dia]), sinal = +cfg.sinal || 0, nm = n => es ? procEs(rotProc(n)) : rotProc(n), varios = v.pr.itens.filter(i => i.nome !== URG_NOME).length > 1;
+  const ola = oi(r, es).replace(/^(Oi|¡Hola), ?!/, "$1!");
+  const itens = v.pr.itens.map(i => `• ${nm(i.nome)} — ${reais(i.preco)}${i.normal ? es ? " (precio de retorno)" : " (retorno)" : ""}`).join("\n")
+    + (v.acr ? `\n• ${es ? `Recargo por ${esp === "Domingo" ? "domingo" : "feriado"}` : `Acréscimo de ${esp === "Domingo" ? "domingo" : "feriado"}`} — ${reais(v.acr)}` : "") + (v.acrH ? `\n• ${es ? "Horario especial" : "Horário especial"} — ${reais(v.acrH)}` : "");
+  const resto = Math.max(0, v.tot - sinal);
+  if (es) return [`⚡ *Horario urgente disponible* ⚡`, ``, `${ola} Conseguí un horario para ti 💅🏻🤍`, ``,
+    `📅 *Fecha:* ${diaEs(r.dia)}`, `⏰ *Hora:* ${r.hora}`, ``, `💅🏻 *${varios ? "Procedimientos" : "Procedimiento"}*`, itens, ``,
+    `💰 *Valores*`, `Total: ${reais(v.tot)}`, ...(sinal ? [`Anticipo para confirmar: ${reais(sinal)}`, `*A pagar el día de la cita: ${reais(resto)}*`] : []),
+    ...(cfg.endereco ? [``, `📍 *Dirección*`, cfg.endereco] : []),
+    ...(sinal ? [``, `✅ *Para confirmar, paga el anticipo de ${reais(sinal)} por Pix*`, ...(code ? [`Copia el código de abajo y pégalo en la app del banco, en Pix → Pix copia e cola (el valor ya está incluido):`, ``, code] : []), ``,
+      `Después de pagar, envíame el comprobante por aquí. El horario queda reservado solo después del anticipo. 🤍`] : [``, `¿Puedes confirmar si te queda bien? 🤍`])].join("\n");
+  return [`⚡ *Horário urgente disponível* ⚡`, ``, `${ola} Consegui um horário para você 💅🏻🤍`, ``,
+    `📅 *Data:* ${DL[parse(r.dia).getDay()]}, ${dm(r.dia)}`, `⏰ *Horário:* ${r.hora}`, ``, `💅🏻 *${varios ? "Procedimentos" : "Procedimento"}*`, itens, ``,
+    `💰 *Valores*`, `Total: ${reais(v.tot)}`, ...(sinal ? [`Sinal para confirmar: ${reais(sinal)}`, `*A pagar no dia: ${reais(resto)}*`] : []),
+    ...(cfg.endereco ? [``, `📍 *Endereço*`, cfg.endereco] : []),
+    ...(sinal ? [``, `✅ *Para confirmar, pague o sinal de ${reais(sinal)} no Pix*`, ...(code ? [`Copie o código abaixo e cole no app do banco em Pix → Pix copia e cola (o valor já está incluído):`, ``, code] : []), ``,
+      `Depois de pagar, me envie o comprovante por aqui. O horário só fica garantido após o sinal. 🤍`] : [``, `Pode confirmar se fica bom para você? 🤍`])].join("\n");
+}
+function atualizarUrgente() {
+  const f = document.getElementById("urgf"); if (!f) return;
+  const $ = id => document.getElementById(id), { servs, adics } = lerServsAdmin(f), dia = val("ad"), hora = val("urgh"), nome = val("an"), cid = cidDoForm(), fone = fmtFone(val("afo"));
+  const ex = lerExtras(f), urg = numBR(val("urgv")), dur = resumo(cfg, servs).max, temDia = dia >= hoje();
+  // domingo/feriado e taxa de horário: já vêm marcados quando valem; a Carol pode desmarcar
+  const esp = temDia && +cfg.acrescimo ? diaEspecial(dia, dias[dia]) : null, fh = hora && servs.length ? faixaAtend(cfg, hora, servs, dur) : null, hk = hora + "|" + servs.join("|");
+  $("urgaw").hidden = !esp; if (f.dataset.acrK !== dia) { f.dataset.acrK = dia; $("urga").checked = !!esp; }
+  if (esp) $("urgal").textContent = `${esp}: + ${reais(cfg.acrescimo)}`;
+  $("urghw").hidden = !fh; if (fh && f.dataset.acrHK !== hk) { f.dataset.acrHK = hk; $("urghx").checked = true; }
+  if (fh) $("urghl").textContent = `Taxa de horário (a partir das ${fh.de}): + ${reais(fh.valor)}`;
+  const acr = !!esp && $("urga").checked, acrH = !!fh && $("urghx").checked;
+  const sel = JSON.parse($("aadw").dataset.sel || "{}"), princ = [...f.querySelectorAll("[name=sv]:checked")].map(x => x.value);
+  ui.urgR = { nome, fone, outra: !!$("aout").checked, dia, hora, princ, unhas: +f.querySelector("[name=unhas]")?.value || 1, sel, extras: ex, urg, acr, acrK: f.dataset.acrK, acrH, acrHK: f.dataset.acrHK, idi: f.dataset.idi || "" };
+  salvaUI(); pendRender = true; // ao fechar, a aba Enviar mostra o que ficou em andamento
+  const falta = [!nome && "o nome", !temDia && "o dia", !hora && "o horário", !servs.length && "um procedimento"].filter(Boolean);
+  $("urgok").hidden = !!falta.length;
+  if (falta.length) { $("urgres").textContent = `Falta preencher: ${falta.join(", ")}.`; return; }
+  const r = { nome, fone, cid, dia, hora, dur, servs, adics, extras: [...ex, ...(urg ? [{ nome: URG_NOME, valor: urg }] : [])], id: null, acrescimo: acr ? +cfg.acrescimo : 0, acrHora: acrH ? +fh.valor : 0 };
+  const bl = blocosDe(hora, dur), oc = ocup[dia] || {}, grd = new Set(grade(cfg, dia, dias[dia]));
+  const av = toM(hora) + dur > 1440 ? "⚠️ passaria da meia-noite" : bl.some(t => oc[t] && !vencido(oc[t], cfg)) ? "⚠️ bate com um horário já ocupado" : !bl.every(t => grd.has(t)) ? "fora do horário de atendimento" : "";
+  const v = valores(r), sinal = +cfg.sinal || 0;
+  $("urgres").innerHTML = `Total <b>${reais(v.tot)}</b>${v.desc ? ` · com retorno (−${reais(v.desc)})` : ""} · ${hora}–${fromM(Math.min(1440, toM(hora) + dur))} (estimado)${av ? ` · <b>${av}</b>` : ""}${sinal && !cfg.pixChave ? `<br>⚠️ Falta a chave Pix em Ajustes: a mensagem vai sem o código.` : ""}`;
+  const es = (f.dataset.idi || idiomaDe(r)) === "es", code = sinal && cfg.pixChave ? pixCopiaCola({ chave: cfg.pixChave, nome: cfg.pixNome || cfg.nome, cidade: cfg.pixCidade, valor: sinal, txid: "URGENTE" }) : "";
+  f.querySelectorAll("[data-urgidi]").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.urgidi === "es") === es)));
+  const txt = textoUrgente(r, es, code), wa = t => `https://api.whatsapp.com/send?${fone ? `phone=${foneWa(fone)}&` : ""}text=${encodeURIComponent(t)}`;
+  $("urgprev").textContent = txt; $("urgwa").href = wa(txt); $("urgpixw").hidden = !code; if (code) $("urgwp").href = wa(code);
+}
+/** "+ Agendar" já preenchido com o horário urgente (sinal marcado como pago). */
+function preencheAgendar(u) {
+  const f = document.getElementById("agf"), $ = id => document.getElementById(id); f.dataset.urg = "1";
+  $("an").value = u.nome; $("afo").value = u.fone; $("aout").checked = u.outra !== false;
+  f.querySelectorAll("[name=sv]").forEach(x => { x.checked = u.princ.includes(x.value); });
+  const un = f.querySelector("[name=unhas]"); if (un) un.value = String(u.unhas || 1);
+  $("aadw").dataset.sel = JSON.stringify(u.sel || {});
+  f.querySelector(".exl").innerHTML = [...u.extras, ...(u.urg ? [{ nome: URG_NOME, valor: u.urg }] : [])].map(linhaExtra).join("");
+  $("asp").checked = +cfg.sinal > 0;
+  atualizarAgendar();
+  if ($("ah").value !== u.hora) { $("ah").value = "__outro"; $("ahx").value = u.hora; atualizarAgendar(); } // horário quebrado ou já ocupado
+  if ($("aacr")) $("aacr").checked = !!u.acr;
+  if ($("aacrh")) $("aacrh").checked = !!u.acrH;
+  atualizarAgendar();
 }
 const opSobra = sel => Array.from({ length: 12 }, (_, i) => (i + 1) * 30).map(m => `<option value="${m}" ${+sel === m ? "selected" : ""}>${tempo(m)}</option>`).join("");
 const opTempo = sel => [0, 15, ...Array.from({ length: 10 }, (_, i) => (i + 1) * 30)].map(m => `<option value="${m}" ${+sel === m ? "selected" : ""}>${m ? tempo(m) : "0"}</option>`).join("");
@@ -3051,6 +3154,7 @@ function abrirAgendar(p = {}) {
   <label for="aob">Observação (opcional)</label><input id="aob">
   <div class="row"><button class="btn p w">Agendar</button><button type="button" class="btn w" data-act="close">Fechar</button></div></form>`);
   document.getElementById("agf").dataset.pref = p.hora || "";
+  if (p.urg) return preencheAgendar(p.urg);
   atualizarAgendar();
 }
 function mostraOutraForm(cid) {
@@ -3304,7 +3408,7 @@ document.addEventListener("click", async ev => {
     const sel = JSON.parse(w.dataset.sel || "{}"), l = sel[d.aalvo] || [], novo = l.includes(d.alvo) ? l.filter(x => x !== d.alvo) : [...l, d.alvo];
     if (novo.length) sel[d.aalvo] = novo; else delete sel[d.aalvo];
     w.dataset.sel = JSON.stringify(sel); b.setAttribute("aria-pressed", novo.includes(d.alvo));
-    return document.getElementById("prf") ? atualizarProcs() : document.getElementById("rhf") ? atualizarHist() : atualizarAgendar(); }
+    return document.getElementById("prf") ? atualizarProcs() : document.getElementById("rhf") ? atualizarHist() : document.getElementById("urgf") ? atualizarUrgente() : atualizarAgendar(); }
   if (d.valpac) { const p = pacs.find(x => x.cod === d.valpac); if (!p) return;
     return abrirSheet(`<h3>Valor do pacote</h3><p class="st">${esc(p.tipo)} · ${esc(p.nome || "")}</p><form id="pvf" data-cod="${p.cod}">
     <label for="pvv">Valor pago (R$)</label><input id="pvv" type="number" min="0" step="0.01" inputmode="decimal" value="${(+p.valor || 0).toFixed(2)}" required>
@@ -3483,6 +3587,10 @@ document.addEventListener("click", async ev => {
   if (a === "reset") { const em = val("em"); if (!em) { erro = "Digite o e-mail primeiro."; return render(); } try { await sendPasswordResetEmail(auth, em); erro = ""; aviso = "Enviamos um e-mail para criar uma nova senha."; } catch (e) { erro = "Não foi possível enviar: " + e.code; } render(); }
   if (a === "sair") { pararOuvir.forEach(f => f()); await signOut(auth); }
   if (a === "novo") abrirAgendar({ dia });
+  if (a === "urgabrir") return abrirUrgente();
+  if (a === "urglimpa") { delete ui.urgR; salvaUI(); fecharSheet(); return render(); }
+  if (a === "urgagendar") { const u = ui.urgR; if (u) abrirAgendar({ urg: u, dia: u.dia, hora: u.hora }); return; }
+  if (d.urgidi) { const f = document.getElementById("urgf"); if (f) { f.dataset.idi = d.urgidi; atualizarUrgente(); } return; }
   if (a === "agcli") abrirAgendar({ cid: ui.cli });
   if (a === "regpac") abrirRegistrarPacote(ui.cli);
   if (a === "reghist") abrirRegistrarHist();
@@ -3585,7 +3693,7 @@ document.addEventListener("submit", async ev => {
     const { servs, adics } = lerServsAdmin(ev.target), hora = val("ah") === "__outro" ? val("ahx") : val("ah"), nome = val("an");
     const cli = listaClientes().find(c => c.nome === nome), fone = fmtFone(val("afo") || cli?.fone || "");
     if (!servs.length || !hora) { document.getElementById("ares").innerHTML = `<span class="err">Escolha os procedimentos e um horário livre.</span>`; return; }
-    const cid = cidDoForm(), dados = { dia: val("ad"), hora, dur: +val("adu") || resumo(cfg, servs).max, nome, fone, cid, servs, adics, extras: lerExtras(ev.target), obs: val("aob"), sinalPago: document.getElementById("asp").checked, pacote: val("apac") || null, novoIdx: +val("anpt"), novoPago: val("anpd"), novoValor: document.getElementById("anpv")?.value ? numBR(val("anpv")) : undefined,
+    const ehUrg = ev.target.dataset.urg === "1", cid = cidDoForm(), dados = { dia: val("ad"), hora, dur: +val("adu") || resumo(cfg, servs).max, nome, fone, cid, servs, adics, extras: lerExtras(ev.target), obs: val("aob"), sinalPago: document.getElementById("asp").checked, pacote: val("apac") || null, novoIdx: +val("anpt"), novoPago: val("anpd"), novoValor: document.getElementById("anpv")?.value ? numBR(val("anpv")) : undefined,
       valorFixo: null, valorItens: null,
       acrescimo: document.getElementById("aacr") ? (document.getElementById("aacr").checked ? +cfg.acrescimo : 0) : undefined,
       pagoTudo: !!document.getElementById("apg")?.checked, pagoForma: val("apgf") || "pix",
@@ -3593,7 +3701,7 @@ document.addEventListener("submit", async ev => {
     if (document.getElementById("avp").checked) { const li = lerItens(document.getElementById("avit"));
       if (!li) { document.getElementById("ares").innerHTML = `<span class="err">Digite o valor de cada procedimento.</span>`; return; }
       Object.assign(dados, { valorFixo: li.soma, valorItens: li.valorItens }); }
-    agir(() => agendar(dados), "Agendado.").then(() => { if (!erro) { const nova = reservas.filter(x => x.dia === dados.dia && x.hora === hora && x.status === "confirmado").sort((a, b) => ms(b.criado) - ms(a.criado))[0]; if (nova) abrirSheet(vComprovante(nova)); } });
+    agir(() => agendar(dados), "Agendado.").then(() => { if (!erro) { if (ehUrg) { delete ui.urgR; salvaUI(); render(); } const nova = reservas.filter(x => x.dia === dados.dia && x.hora === hora && x.status === "confirmado").sort((a, b) => ms(b.criado) - ms(a.criado))[0]; if (nova) abrirSheet(vComprovante(nova)); } });
   }
   if (f === "ncf") { const nome = val("nn"), fone = fmtFone(val("nf")), cid = idCliente(fone, nome);
     agir(() => setDoc(doc(db, "clientes", cid), { nome, fone, ...(val("nds") ? { desde: val("nds") } : {}), obs: val("nob"), criado: serverTimestamp(), atualizado: serverTimestamp() }, { merge: true }), "Cliente cadastrada.").then(() => { ui.cli = cid; salvaUI(); render(); }); }
@@ -3662,7 +3770,8 @@ document.addEventListener("input", ev => {
   if (id === "rhfo") ev.target.dataset.auto = "";
   if (id === "rhn" || id === "rhfo" || id === "rhnpv" || id === "rhpv") atualizarHist();
   if (id === "busca") { ui.busca = ev.target.value; salvaUI(); document.getElementById("clist").innerHTML = itensClientes(); }
-  if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarAgendar(); }
+  if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarFormAtual(); }
+  if (ev.target.closest?.("#urgf")) atualizarUrgente();
 });
 document.addEventListener("change", ev => {
   if (ev.target.id === "adiu") return adiantPrevia();
@@ -3689,7 +3798,7 @@ document.addEventListener("change", ev => {
   if (ev.target.id === "envde" || ev.target.id === "envate") { // calendário da aba Enviar
     if (ev.target.id === "envde") { ui.envDe = ev.target.value || hoje(); if (ui.envAte && ui.envAte < ui.envDe) ui.envAte = ""; } else ui.envAte = ev.target.value;
     salvaUI(); ev.target.blur(); return render();
-  } if (ev.target.closest("#agf")) atualizarAgendar(); if (ev.target.id === "hdd" && ev.target.value) return abrirHoraDia(ev.target.value); if (ev.target.id === "hfech") document.getElementById("hdper").hidden = ev.target.checked; if (ev.target.id === "cet") { document.getElementById("cefw").hidden = !ev.target.checked; cronoPrevia(); } if (ev.target.dataset.wd !== undefined) ev.target.closest(".sem")?.classList.toggle("off", !ev.target.checked); });
+  } if (ev.target.closest("#urgf")) atualizarUrgente(); if (ev.target.closest("#agf")) atualizarAgendar(); if (ev.target.id === "hdd" && ev.target.value) return abrirHoraDia(ev.target.value); if (ev.target.id === "hfech") document.getElementById("hdper").hidden = ev.target.checked; if (ev.target.id === "cet") { document.getElementById("cefw").hidden = !ev.target.checked; cronoPrevia(); } if (ev.target.dataset.wd !== undefined) ev.target.closest(".sem")?.classList.toggle("off", !ev.target.checked); });
 document.addEventListener("keydown", ev => { if (ev.key === "Escape") fecharSheet(); });
 setInterval(() => { if (user && !sheetAberta && (ui.tab === "agenda" || ui.tab === "pedidos")) render(); }, 60000);
 setInterval(() => { document.querySelectorAll("[data-crono]").forEach(el => { const r = reservas.find(x => x.id === el.dataset.crono); if (r?.crono) el.textContent = hms(cronoMs(r.crono)); }); }, 1000);
