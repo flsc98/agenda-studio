@@ -53,7 +53,7 @@ const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
 let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{código do agendamento})
 /** Versão mostrada no fim de Ajustes: mudar aqui em TODA versão nova (mesmo que só outro arquivo mude). */
-const VERSAO = "6.50", VERSAO_DIA = "02/01/2027";
+const VERSAO = "6.51", VERSAO_DIA = "02/01/2027";
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
@@ -1757,6 +1757,24 @@ const custoMatProc = nome => r2((fichaDe(nome).mats || []).reduce((t, id) => t +
 const precoSugerido = nome => { const f = fichaDe(nome); return f.mo != null && f.mo !== "" ? r2(((+f.mo || 0) + custoMatProc(nome)) * (+f.margem || 1)) : null; };
 const salvarFin = (dados, ok) => agir(() => setDoc(doc(db, "financeiro", "geral"), { ...dados, atualizado: serverTimestamp() }, { merge: true }), ok);
 
+/* ---------- custos a pagar por forma de pagamento (6.51) ----------
+ * Os custos do mês que não saíram no Pix nem em dinheiro (cartões e os sem forma): é o mesmo total de `sugestaoBaixa(m).cartao`. */
+function custosAPagar(m) {
+  const g = {};
+  custosDoMes(m).filter(x => !custoAVista(x.c)).forEach(x => { const f = String(x.c.forma || "").trim().replace(/\s+/g, " "), k = semAcento(f), o = g[k] = g[k] || { f, v: 0, l: [] }; o.v = r2(o.v + x.valor); o.l.push(x); });
+  const l = Object.values(g).sort((a, b) => !a.f - !b.f || b.v - a.v); // os sem forma ficam no fim
+  return { l, total: r2(l.reduce((t, x) => t + x.v, 0)) };
+}
+/** Lista com o total de cada forma; tocar abre os custos. edita = os custos abrem a ficha (na tela da baixa não, para não perder o que foi digitado). */
+function vCustosAPagar(m, edita) {
+  const P = custosAPagar(m), h = hoje(), vista = custosDoMes(m).filter(x => custoAVista(x.c)), vem = x => m + "-" + String(x.c.data).slice(8, 10) > h, soma = l => r2(l.reduce((t, x) => t + x.valor, 0));
+  const pago = soma(vista.filter(x => !vem(x))), falta = soma(vista.filter(vem)), b = baixaDe(m); if (!P.l.length && !pago && !falta) return "";
+  const item = x => `<${edita ? `button data-cust="${x.c.id}"` : "div"} class="slot passado" style="grid-template-columns:62px 1fr auto;min-height:48px"><span class="h" style="font-size:14px">${dm(x.c.data)}</span><span><div class="who">${esc(x.c.item || "Custo")}</div><div class="sv">${[x.c.local ? esc(x.c.local) : "", x.de > 1 ? `parcela ${x.n}/${x.de}` : x.de === 0 ? "todo mês" : ""].filter(Boolean).join(" · ")}</div></span><b style="white-space:nowrap">${reais(x.valor)}</b></${edita ? "button" : "div"}>`;
+  return `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div class="svc"><span><b>💳 ${b ? "Custos pagos com a baixa" : "Custos a pagar"}</b> <span class="st">(${nomeMes(m).toLowerCase()})</span></span><b style="white-space:nowrap">${reais(P.total)}</b></div>
+    ${P.l.map(o => `<details style="margin:4px 0"><summary><span style="display:inline-flex;justify-content:space-between;gap:8px;width:calc(100% - 22px);vertical-align:top"><span${o.f ? "" : ` style="color:var(--warn)"`}>${o.f ? esc(o.f) : "⚠️ Sem forma de pagamento"} <span class="st">· ${o.l.length} custo${o.l.length === 1 ? "" : "s"}</span></span><b style="white-space:nowrap">${reais(o.v)}</b></span></summary>${o.l.map(item).join("")}</details>`).join("") || `<p class="st" style="margin:4px 0">Nenhum custo em cartão para pagar.</p>`}
+    ${P.l.some(o => !o.f) ? `<p class="st" style="margin:4px 0;color:var(--warn)">Escreva no custo como ele é pago para entrar no cartão certo. Se já foi pago, escreva Pix ou Dinheiro.</p>` : ""}
+    ${falta ? `<p class="st" style="margin:4px 0">Pix e dinheiro com data até o fim do mês, ainda vão sair: ${reais(falta)}.</p>` : ""}${pago ? `<p class="st" style="margin:4px 0">Já pagos no Pix ou em dinheiro: ${reais(pago)} (já saíram do caixa).</p>` : ""}</div>`;
+}
 /* ---------- divisão do líquido e caixinha (no Faturamento) ---------- */
 function vDivisao(m) {
   const C = caixaHoje(), D = divisaoMes(m, C), { R, S, b } = D, h = hoje().slice(0, 7), nm = nomeMes(m).toLowerCase();
@@ -1769,7 +1787,8 @@ function vDivisao(m) {
     : `${b ? `<p class="st" style="margin:0 0 6px;color:var(--ok)">✓ ${b.dividido != null ? "Valor dividido na baixa" : "Baixa feita"}: ${reais(D.total)}</p>` : ""}${vGrupos(D.grupos)}`;
   return `<div class="box"><h3>Divisão do líquido</h3><p class="st" style="margin-top:0">${S ? "Só o dinheiro que está mesmo no caixa, sem o que foi pago antes e sem o que tem que ficar guardado." : b ? "" : `Calculada sobre o líquido do mês.`} Porcentagens em Ajustes.</p>
     ${corpo}
-    <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span>🐷 Saldo da caixinha <span class="st">(acumulado até ${nomeMes(m).toLowerCase()})</span></span><b>${reais(saldoCaixinha(m))}</b></div>
+    ${m >= cxDesde() ? vCustosAPagar(m, true) : ""}
+    <div class="svc" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><span>🐷 Saldo da caixinha <span class="st">(acumulado até ${nomeMes(m).toLowerCase()})</span></span><b>${reais(saldoCaixinha(m))}</b></div>
     <div class="row"><button class="btn mini w" data-act="rendimento">+ Rendimento</button><button class="btn mini w" data-act="retirada">− Retirada</button><button class="btn mini w" data-act="cxinicial">Saldo inicial</button></div>
     ${[["rendimentos", "Rendimento", "+"], ["retiradas", "Retirada", "−"]].map(([l, t, sn]) => (fin.caixa?.[l] || []).filter(x => String(x.data).slice(0, 7) === m).map(x => `<div class="svc"><span class="st">${t} ${dm(x.data)}${x.motivo ? " · " + esc(x.motivo) : ""} <button class="btn mini" data-apagret="${esc(x.data + "|" + x.valor + "|" + (x.motivo || ""))}" data-lista="${l}">excluir</button></span><span class="st">${sn} ${reais(x.valor)}</span></div>`).join("")).join("")}
     <p class="note" style="margin-bottom:0">⚠️ O saldo da caixinha é calculado pelo app e <b>pode não bater exatamente</b> com o do banco por causa dos rendimentos (CDB, poupança…). Lance os rendimentos em "+ Rendimento" conferindo com o extrato${(fin.caixa?.rendimentos || []).length ? ` (último lançado: ${dm([...fin.caixa.rendimentos].sort((a, b) => String(b.data).localeCompare(String(a.data)))[0].data)})` : ""}.</p></div>`;
@@ -2231,6 +2250,7 @@ function abrirBaixa(m) {
   <div class="box">${vContaDivisao(S)}
     ${cartao ? `<div class="svc"><span>Custos em cartão ou sem forma <span class="st">(para pagar as faturas)</span></span><b style="white-space:nowrap">+ ${reais(cartao)}</b></div>` : ""}
     <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Sai do caixa</b></span><b>${reais(valor)}</b></div></div>
+  ${(x => x ? `<div class="box">${x.replace("border-top:1px solid var(--line);margin-top:8px;padding-top:8px", "")}</div>` : "")(vCustosAPagar(m))}
   <div class="box"><b>📌 Tem que ficar para ${nomeMes(F.prox).toLowerCase()}: ${F.valor < 0 ? "− " : ""}${reais(Math.abs(F.valor))}</b><br><span class="st">Sinais e pagamentos dos próximos meses, saldo das clientes e estornos a fazer.</span></div>
   <form id="bxf" data-m="${m}" novalidate><label for="bxv">Quanto saiu do caixa (R$)</label><input id="bxv" type="number" min="0" step="0.01" inputmode="decimal" value="${valor.toFixed(2)}">
   <p class="st">Mude se saiu um valor diferente.${S.sobra > 0 ? ` Já inclui os ${reais(S.sobra)} de sobra de antes.` : ""}</p>
