@@ -59,7 +59,7 @@ details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 <script type="module">
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, collection, query, where, getDocs, writeBatch, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, limpaDados, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM, campoFone, lerFone, ajustaFone, erroFone } from "../comum.js?v=5.34";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, limpaDados, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM, campoFone, lerFone, ajustaFone, erroFone } from "../comum.js?v=5.35";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
@@ -162,7 +162,6 @@ const BENEFICIOS = `<ul class="lista">
   <li>seus <b>próximos horários</b>, para salvar na agenda, escolher outro horário (com mais de 48 h) ou pedir cancelamento</li>
   <li>o <b>histórico</b> dos seus atendimentos</li>
   <li>os <b>valores de retorno</b> disponíveis para você</li>
-  <li>o <b>saldo e a validade</b> do seu pacote</li>
   <li>o botão para <b>agendar de novo</b> os mesmos procedimentos</li>
   <li>seus <b>dados de cadastro</b></li></ul>`;
 const convite = (titulo, txtBtn) => `<div class="box convite"><h3>${titulo}</h3>

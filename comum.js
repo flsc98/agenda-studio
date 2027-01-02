@@ -110,9 +110,7 @@ export const DESC_PADRAO = {
   "Pé": "Inclui cuticulagem, lixamento, base, esmalte e top coat.",
   "Mão": "Inclui cuticulagem, lixamento, base, esmalte e top coat.",
   [REC]: "Valor por unha (até 30 min cada). Se for fazer junto com outro procedimento, escolha a reconstrução como adicional dentro dele: sai R$ 15,00 por unha.",
-  [REC_AD]: "Valor por unha (até 30 min cada), junto com outro procedimento.",
-  "Pacote 4 mãos e 2 pés": "Pacote com quatro procedimentos de mão e dois de pé (esmaltação tradicional).",
-  "Pacote 2 mãos e 2 pés": "Pacote com dois procedimentos de mão e dois de pé (esmaltação tradicional)."
+  [REC_AD]: "Valor por unha (até 30 min cada), junto com outro procedimento."
 };
 /** Preenche o "O que inclui" (desc) só onde está vazio, casando pelo nome. Devolve { servicos, pacotes } ou null se não muda.
  * O app da Carol grava uma vez (migr.descricoes: true), então um texto apagado por ela não volta. */
@@ -197,11 +195,7 @@ export const CFG_PADRAO = {
     { cat: ADIC, nome: "Remoção de alongamento feito no Studio", preco: 20, min: 30, max: 30, adicional: true, semCat: [MANUT] },
     { cat: ADIC, nome: "Remoção de esmaltação em gel", preco: 20, min: 30, max: 30, adicional: true, semCat: [MANUT] }
   ],
-  // pacotes: pagos à vista; o saldo vale por "validade" dias a partir da aprovação do pagamento
-  pacotes: [
-    { nome: "Pacote 4 mãos e 2 pés", preco: 230, itens: { "Mão": 4, "Pé": 2 }, validade: 30, desc: DESC_PADRAO["Pacote 4 mãos e 2 pés"] },
-    { nome: "Pacote 2 mãos e 2 pés", preco: 160, itens: { "Mão": 2, "Pé": 2 }, validade: 30, desc: DESC_PADRAO["Pacote 2 mãos e 2 pés"] }
-  ],
+  pacotes: [], // 6.50: o studio não vende mais pacotes (os já comprados ficam na coleção pacotes)
   acrescimo: 20, // por atendimento em domingo ou feriado
   sinal: 25,
   holdMin: 30, // minutos para pagar o sinal
@@ -241,10 +235,10 @@ export function migrarServicos(c) {
 export function normalizaCfg(c) {
   const cfg = { ...CFG_PADRAO, ...c };
   if (!Array.isArray(cfg.servicos) || cfg.servicos.some(x => typeof x === "string" || !("cat" in x))) cfg.servicos = CFG_PADRAO.servicos;
-  if (!Array.isArray(cfg.pacotes)) cfg.pacotes = CFG_PADRAO.pacotes;
+  cfg.pacotes = []; // 6.50: ignora os pacotes à venda que ainda estejam salvos em config/studio
   if (!c?.migr?.reconst) { const r = migrarReconstrucao({ servicos: cfg.servicos }); if (r) cfg.servicos = r; }
   if (!c?.migr?.adicTrad) { const t = migrarAdicTrad({ servicos: cfg.servicos }); if (t) cfg.servicos = t; }
-  if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; if (Array.isArray(d.pacotes)) cfg.pacotes = d.pacotes; }
+  if (!c?.migr?.descricoes) { const d = migrarDescricoes(cfg); if (Array.isArray(d.servicos)) cfg.servicos = d.servicos; }
   if (!c?.migr?.manut) { const m = migrarManutencao({ servicos: cfg.servicos, precosAntes: cfg.precosAntes }); if (m) Object.assign(cfg, m); }
   if (!c?.migr?.manutFora) { const f = migrarManutFora({ servicos: cfg.servicos }); if (f) cfg.servicos = f; }
   cfg.servicos = cfg.servicos.map(x => x.nome === MAN_AL && x.desc === DESC_MAN_AL_V1 ? { ...x, desc: DESC_PADRAO[MAN_AL] } : x);

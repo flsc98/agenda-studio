@@ -73,7 +73,7 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { db, auth, configurado, CFG_PADRAO, normalizaCfg, limpaDados, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, campoFone, lerFone, ajustaFone, erroFone, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, ehManutFora, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.34";
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, campoFone, lerFone, ajustaFone, erroFone, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, ehManutFora, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.35";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -614,7 +614,7 @@ setInterval(() => {
   if (m <= 0) { estado = "expirado"; render(); } else if (el) el.textContent = mmss(m);
 }, 1000);
 
-/* ---------- compra de pacote ---------- */
+/* ---------- pacote já comprado que ainda aguarda pagamento ou aprovação (6.50: não há mais compra nova) ---------- */
 function vCompra() {
   const c = ui.compra;
   if (c.cod) {
@@ -631,27 +631,7 @@ function vCompra() {
       ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
       <div class="row"><button class="btn p w" data-act="pagueipac" ${ui.enviando ? "disabled" : ""}>Já paguei</button></div>${voltar}`;
   }
-  const pk = cfg.pacotes[c.idx];
-  return `<h2>${esc(pk.nome)}</h2>${pk.desc ? `<p class="st">${esc(pk.desc)}</p>` : ""}<div class="box" style="margin-top:10px">${Object.entries(pk.itens).map(([k, v]) => `<div class="svc"><span>${esc(k)}</span><b>${v}x</b></div>`).join("")}
-  <div class="svc" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Total à vista</b></span><b>${reais(pk.preco)}</b></div>
-  <p class="note">O pacote tem <b>validade de ${pk.validade} dias</b> a partir da confirmação do pagamento. Você agenda cada atendimento quando quiser, e o que não for agendado fica como saldo até o fim da validade.</p></div>
-  <form id="fp"><label for="pnome">Seu nome</label><input id="pnome" required minlength="2" maxlength="70" autocomplete="name" value="${esc(ui.nome)}">
-  <label for="pfone">Seu WhatsApp</label>${campoFone("pfone", ui.fone, "required")}
-  ${ui.erro ? `<p class="err">${esc(ui.erro)}</p>` : ""}
-  <div class="row"><button type="button" class="btn w" data-act="fimcompra">Voltar</button><button class="btn p w" ${ui.enviando ? "disabled" : ""}>Comprar e pagar</button></div></form>`;
-}
-async function comprarPacote(ev) {
-  const nome = document.getElementById("pnome").value.trim(), fone = lerFone("pfone"), ef = erroFone(fone), pk = cfg.pacotes[ui.compra.idx];
-  if (ef) { ui.nome = nome; ui.fone = fone; ui.erro = ef; return render(); }
-  ui.nome = nome; ui.fone = fone; ui.erro = ""; ui.enviando = true; render();
-  try {
-    const cod = codigo();
-    await setDoc(doc(db, "pacotes", cod), { nome, fone, cid: idCliente(fone, nome), tipo: pk.nome, itens: pk.itens, saldo: pk.itens, valor: pk.preco, validadeDias: pk.validade, status: "aguardando", pago: false, criado: serverTimestamp(), ...(conta ? { uid: conta.uid } : {}) });
-    codigos.push(cod); ls.set("meus-pacotes", codigos);
-    ui.compra = { cod, tipo: pk.nome, valor: pk.preco, validade: pk.validade, nome };
-    onSnapshot(doc(db, "pacotes", cod), s => { if (s.exists()) { pacotes[cod] = { cod, ...limpaDados(s.data()) }; render(); } }, () => {});
-  } catch (e) { console.error(e); ui.erro = "Não foi possível registrar a compra. Tente de novo."; }
-  ui.enviando = false; render(); scrollTo(0, 0);
+  return "";
 }
 
 /* ---------- reservar ---------- */
@@ -740,8 +720,7 @@ document.addEventListener("click", async ev => {
   if (d.hora) { atual().hora = d.hora; ui.erro = "";
     if (ehSep()) { const prox = partes().find(q => !q.hora && q.k !== ui.pAt); if (prox) ui.pAt = prox.k; } // passa para o próximo horário a escolher
     return render(); }
-  if (d.comprar) { ui.compra = { idx: +d.comprar }; ui.erro = ""; render(); return scrollTo(0, 0); }
-  if (d.verpac) { const p = pacotes[d.verpac]; const pk = cfg.pacotes.find(x => x.nome === p.tipo); ui.compra = { cod: d.verpac, tipo: p.tipo, valor: p.valor, validade: p.validadeDias || pk?.validade, nome: p.nome }; render(); return scrollTo(0, 0); }
+  if (d.verpac) { const p = pacotes[d.verpac]; ui.compra = { cod: d.verpac, tipo: p.tipo, valor: p.valor, validade: p.validadeDias, nome: p.nome }; render(); return scrollTo(0, 0); }
   if (d.usarpac) { ui.compra = null; ui.pac = d.usarpac; ui.servs = []; ui.adics = {}; ui.rem = {}; ui.passo = 1; ui.nome = pacotes[d.usarpac]?.nome || ui.nome; ui.fone = pacotes[d.usarpac]?.fone || ui.fone; render(); return scrollTo(0, 0); }
   const a = d.act;
   if (a === "ir1") { ui.passo = 1; ui.urgente = false; render(); scrollTo(0, 0); }
@@ -778,7 +757,7 @@ app.addEventListener("click", ev => { const a = ev.target.closest?.("#uwa"); if 
   if (el) el.hidden = true; a.href = linkUrgente(); });
 app.addEventListener("input", ev => { if (ev.target.id === "fobs") { lerFicha(); const u = document.getElementById("uwa"); if (u) u.href = linkUrgente(); }
   if (ev.target.id === "unome") { ui.nome = ev.target.value; const a = document.getElementById("uwa"); if (a) a.href = linkUrgente(); } });
-app.addEventListener("submit", ev => { ev.preventDefault(); if (ev.target.id === "fp") comprarPacote(); else reservar(); });
+app.addEventListener("submit", ev => { ev.preventDefault(); reservar(); });
 
 if (!configurado) app.innerHTML = `<h1>Quase pronto</h1><p>Falta colar a configuração do Firebase no arquivo <b>firebase-config.js</b>.</p>`;
 else carregar().then(() => { ouvirPacotes(); if (feita) { acompanhar(); if (!feita.pago) ui.passo = 4; } render(); })

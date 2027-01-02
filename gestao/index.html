@@ -47,13 +47,13 @@ import { doc, setDoc, updateDoc, getDocs, collection, query, where, documentId, 
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, migrarReconstrucao, migrarManutencao, migrarManutFora, migrarSemManutGel, contaRetorno, unhasDe, qtdUnhas, precoTxt, fmtFone, erroFone, foneEs, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
-  normalizaCfg, lerDocs, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.34";
+  normalizaCfg, lerDocs, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.35";
 
 const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
 let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{código do agendamento})
 /** Versão mostrada no fim de Ajustes: mudar aqui em TODA versão nova (mesmo que só outro arquivo mude). */
-const VERSAO = "6.49", VERSAO_DIA = "02/01/2027";
+const VERSAO = "6.50", VERSAO_DIA = "02/01/2027";
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
@@ -474,7 +474,7 @@ function vPosCancelar(r, est, recusa, ce = { devolver: sinalDe(r), retido: est =
 const estornoFeito = (id, pac) => agir(() => updateDoc(doc(db, pac ? "pacotes" : "reservas", id), { estorno: "feito", estornoEm: Date.now() }), "Estorno registrado.");
 /* ---------- compra de pacote ---------- */
 const aprovarPacote = p => agir(async () => {
-  const dias = +(p.validadeDias || cfg.pacotes.find(x => x.nome === p.tipo)?.validade || 30), validade = Timestamp.fromMillis(fimDoDia(Date.now() + dias * 864e5));
+  const dias = +(p.validadeDias || 30), validade = Timestamp.fromMillis(fimDoDia(Date.now() + dias * 864e5));
   const b = writeBatch(db);
   b.update(doc(db, "pacotes", p.cod), { status: "ativo", validade, ativadoEm: serverTimestamp() });
   b.set(doc(db, "clientes", p.cid), clienteDoc(p.cid, p.nome, p.fone), { merge: true });
@@ -672,25 +672,9 @@ const marcarFalta = (r, retido) => agir(async () => { const b = writeBatch(db);
   retido ? `Falta registrada · sinal de ${reais(sinalDe(r))} retido.` : "Falta registrada.").then(() => { if (!erro) abrirReserva(r.id); });
 /** Itens do pacote que este agendamento usa (1 de cada procedimento escolhido que tem saldo). */
 const itensUsados = (saldo, servs) => { const ip = {}; servs.forEach(n => { if ((saldo?.[n] || 0) > (ip[n] || 0)) ip[n] = (ip[n] || 0) + 1; }); return ip; };
-/** Dados de um pacote vendido fora do site (já pago), para gravar em pacotes/{código}. */
-function pacoteManual({ idx, pagoEm, saldo, valor, nome, fone, cid }) {
-  const pk = cfg.pacotes[idx]; if (!pk) throw new Error("escolha o pacote");
-  if (!pagoEm || pagoEm > hoje()) throw new Error("confira a data do pagamento");
-  const ini = parse(pagoEm).getTime() + 12 * 36e5, dias = +pk.validade || 30;
-  return { nome, fone, cid, tipo: pk.nome, itens: pk.itens, saldo: saldo || { ...pk.itens }, valor: valor ?? +pk.preco, validadeDias: dias, status: "ativo", pago: true, manual: true,
-    ativadoEm: Timestamp.fromMillis(ini), validade: Timestamp.fromMillis(fimDoDia(ini + dias * 864e5)), criado: serverTimestamp() };
-}
 function agendar(d) {
   const rs = resumo(cfg, d.servs), b = writeBatch(db), extra = {};
-  if (d.pacote === "__novo") {
-    const pk = cfg.pacotes[d.novoIdx], ip = itensUsados(pk?.itens, d.servs);
-    if (!pk) throw new Error("escolha o pacote");
-    if (!Object.keys(ip).length) throw new Error(`nenhum procedimento escolhido faz parte do ${pk.nome}`);
-    const saldo = { ...pk.itens }; Object.entries(ip).forEach(([k, n]) => saldo[k] -= n);
-    const dados = pacoteManual({ idx: d.novoIdx, pagoEm: d.novoPago, saldo, valor: d.novoValor, nome: d.nome, fone: d.fone, cid: d.cid });
-    if (chave(new Date(dados.validade.toMillis())) < d.dia) throw new Error(`o pacote vence em ${dm(chave(new Date(dados.validade.toMillis())))}, antes desse dia`);
-    const cod = codigo(); b.set(doc(db, "pacotes", cod), dados); Object.assign(extra, { pacote: cod, itensPac: ip });
-  } else if (d.pacote) {
+  if (d.pacote) {
     const p = pacs.find(x => x.cod === d.pacote), ip = {}, upd = {};
     d.servs.forEach(n => { if ((p.saldo?.[n] || 0) > (ip[n] || 0)) ip[n] = (ip[n] || 0) + 1; });
     Object.entries(ip).forEach(([k, n]) => upd["saldo." + k] = increment(-n));
@@ -1438,7 +1422,7 @@ function vFicha(cid) {
   <div class="chips" style="margin:8px 0 14px">${f ? `<span class="chip">${f.ic} cliente ${f.nome.toLowerCase()}${f.media ? ` · a cada ~${f.media} dias` : ""}</span>` : ""}<span class="chip">${s.at.length} atendimento${s.at.length === 1 ? "" : "s"}</span><span class="chip">gastou ${reais(s.gasto)}</span>${s.faltas ? `<span class="chip">${s.faltas} falta${s.faltas > 1 ? "s" : ""}</span>` : ""}${s.desde ? `<span class="chip">cliente desde ${dma(s.desde)}</span>` : ""}${s.ultimo ? `<span class="chip">último ${dma(s.ultimo)}</span>` : ""}</div>
   ${retornos.length ? `<div class="box" style="background:var(--okbg);border-color:transparent"><b>Valor de retorno:</b><br>${retornos.map(esc).join("<br>")}</div>` : ""}
   ${(() => { const rf = ultimaFicha(cid); return rf ? vFichaBox(rf, "📝 Ficha das unhas") : ""; })()}
-  ${pc.map(p => `<div class="box"><b>${esc(p.tipo)}</b> · ${p.status === "ativo" ? (pacAtivo(p) ? `válido até ${dm(dataDe(p.validade))}` : "vencido") : "aguardando aprovação"}<br>Saldo: ${esc(saldoTxt(p))}<br><span class="st">Valor: ${reais(+p.valor || 0)}${cfg.pacotes.find(k => k.nome === p.tipo) && +cfg.pacotes.find(k => k.nome === p.tipo).preco !== +p.valor ? " (personalizado)" : ""}</span>
+  ${pc.map(p => `<div class="box"><b>${esc(p.tipo)}</b> · ${p.status === "ativo" ? (pacAtivo(p) ? `válido até ${dm(dataDe(p.validade))}` : "vencido") : "aguardando aprovação"}<br>Saldo: ${esc(saldoTxt(p))}<br><span class="st">Valor: ${reais(+p.valor || 0)}</span>
     <div class="row"><button class="btn mini w" data-valpac="${p.cod}">Alterar valor do pacote</button></div>
     <div class="row">${p.status === "ativo" ? `<button class="btn w" data-msgpac="${p.cod}">Reenviar link do pacote</button>` : ""}<button class="btn d w" data-apagpac="${p.cod}">Apagar pacote</button></div></div>`).join("")}
   ${precisaSaudade(s) ? `<div class="box" style="border-color:var(--acc)"><b>Está há ${diasEntre(s.ultimo, hoje())} dias sem vir.</b> ${saudadeEnviada(cid, s) ? `<span class="st">· mensagem enviada em ${dma(saudadeEnviada(cid, s))}</span>` : ""}
@@ -1447,7 +1431,6 @@ function vFicha(cid) {
     : s.ultimo && c.fone ? `<div class="box"><b>💌 Mensagem de sumida</b> <span class="st">· último atendimento há ${diasEntre(s.ultimo, hoje())} dias${saudadeEnviada(cid, s) ? ` · enviada em ${dma(saudadeEnviada(cid, s))}` : ""}${s.prox ? " · já tem horário marcado" : ""}</span><div class="row">${btnSaudade(c, s, "btn w")}</div></div>` : ""}
   ${s.prox ? `<div class="box"><b>Próximo:</b> ${DS[parse(s.prox.dia).getDay()]}, ${dm(s.prox.dia)} às ${s.prox.hora} · ${esc(s.prox.serv)} (${statusLbl(s.prox).toLowerCase()})</div>` : ""}
   ${vAreaCliente(cid, c)}
-  ${cfg.pacotes.length ? `<div class="row"><button class="btn w" data-act="regpac">+ Registrar pacote (já pago)</button></div>` : ""}
   <div class="row"><button class="btn p w" data-act="agcli">Agendar</button>${c.fone ? `<a class="btn ok w" href="https://api.whatsapp.com/send?phone=${foneWa(c.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div>
   <form id="clif" class="box" style="margin-top:14px"><h3>Cadastro</h3>
   <label for="cno">Nome</label><input id="cno" value="${esc(c.nome)}" required>
@@ -1474,27 +1457,10 @@ function vAreaCliente(cid, c) {
   // link de acesso: o próximo agendamento (ou o último), senão o pacote
   const h = histDe(cid).filter(r => r.status === "confirmado").sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora));
   const link = linkArea(cod); // 6.15: link próprio da área (antes: link do agendamento ou do pacote)
-  const msg = emEs({ cid, fone: c.fone }) ? `¡Hola, ${String(c.nome).split(" ")[0]}! Tienes un área en el ${cfg.nome} con tus horarios, historial, precios de retorno y paquetes.\n\nPara entrar, abre el enlace y toca "Entrar com Google" (solo necesitas tu cuenta de Google):\n${link}` : `Oi, ${String(c.nome).split(" ")[0]}! Você tem uma área no ${cfg.nome} com seus horários, histórico, valores de retorno e pacotes.\n\nPara entrar, abra o link e toque em "Entrar com Google" (é só usar a sua conta Google):\n${link}`;
+  const msg = emEs({ cid, fone: c.fone }) ? `¡Hola, ${String(c.nome).split(" ")[0]}! Tienes un área en el ${cfg.nome} con tus horarios, historial y precios de retorno.\n\nPara entrar, abre el enlace y toca "Entrar com Google" (solo necesitas tu cuenta de Google):\n${link}` : `Oi, ${String(c.nome).split(" ")[0]}! Você tem uma área no ${cfg.nome} com seus horários, histórico e valores de retorno.\n\nPara entrar, abra o link e toque em "Entrar com Google" (é só usar a sua conta Google):\n${link}`;
   return `<div class="box"><h3>Área da cliente</h3><p class="st" style="margin-top:0">${google ? "<b>Conta Google ligada ✓</b> Ela já entra na área pelo botão “Minha área” do site." : "Ainda não entrou com a conta Google. Envie o link da área: ela abre, entra com o Google e a área aparece."}</p>
   ${semAreas ? `<p class="err" style="margin-top:0">A área ainda não está ativa: publique as regras novas do Firebase (passo a passo no LEIAME).</p>` : ""}
   <div class="row">${c.fone ? `<a class="btn ${google ? "" : "ok "}w" href="https://api.whatsapp.com/send?phone=${foneWa(c.fone)}&text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${google ? "Reenviar link da Minha área" : "Enviar link da Minha área no WhatsApp"}</a>` : ""}<button type="button" class="btn w" data-copiar="${esc(link)}">Copiar link</button></div></div>`;
-}
-
-/* ---------- registrar pacote vendido fora do site ---------- */
-const camposSaldo = idx => { const pk = cfg.pacotes[idx]; return pk ? Object.entries(pk.itens).map(([k, n]) => `<div><label>${esc(k)} (de ${n})</label><input type="number" min="0" max="${n}" step="1" data-rps="${esc(k)}" value="${n}"></div>`).join("") : ""; };
-function abrirRegistrarPacote(cid) {
-  const c = listaClientes().find(x => x.id === cid); if (!c) return;
-  abrirSheet(`<h3>Registrar pacote</h3><p class="st">${esc(c.nome)} · para pacote vendido e pago fora do site. Ele já entra ativo.</p><form id="rpf" data-cid="${esc(cid)}">
-  <label for="rpt">Pacote</label><select id="rpt">${cfg.pacotes.map((k, i) => `<option value="${i}">${esc(k.nome)} · ${reais(k.preco)} · ${k.validade} dias</option>`).join("")}</select>
-  <div class="g2"><div><label for="rpd">Pago em</label><input id="rpd" type="date" max="${hoje()}" value="${hoje()}" required></div><div><label for="rpv">Valor pago (R$)</label><input id="rpv" type="number" min="0" step="0.01" value="${cfg.pacotes[0]?.preco ?? 0}"></div></div>
-  <label>Saldo que ainda falta usar</label><p class="st" style="margin-top:0">Se ela já fez algum atendimento do pacote fora do sistema, diminua aqui.</p><div class="g2" id="rpsaldo">${camposSaldo(0)}</div>
-  <p class="note" id="rpn"></p><p class="err" id="rperr" role="alert"></p>
-  <div class="row"><button class="btn p w">Registrar</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`);
-  notaRegistrar();
-}
-function notaRegistrar() {
-  const pk = cfg.pacotes[+val("rpt")], n = document.getElementById("rpn"); if (!pk || !n) return;
-  n.textContent = `Válido até ${dm(somaDias(val("rpd") || hoje(), +pk.validade || 30))}. O valor entra no Faturamento no mês do pagamento.`;
 }
 
 /* ---------- duração de um atendimento já marcado ---------- */
@@ -1686,15 +1652,10 @@ function atualizarHist() {
   const nome = val("rhn"), cli = listaClientes().find(c => c.nome === nome), cid = cli && (!val("rhfo") || idCliente(val("rhfo"), nome) === cli.id || foneDeOutra(cli.id, val("rhfo"))) ? cli.id : idCliente(val("rhfo"), nome);
   // pacote da cliente (pacote fechado antes do app ou já registrado): os itens dele saem por R$ 0 e descontam o saldo
   const pw = document.getElementById("rhpw"), pl = pacsDe(cid).filter(p => p.status === "ativo"), esc0 = document.getElementById("rhpac")?.value || "";
-  if (pw && pw.dataset.cid !== cid) { pw.dataset.cid = cid; const nv = esc0 === "__novo";
-    pw.innerHTML = `<label for="rhpac">Pacote</label><select id="rhpac"><option value="">Não usar pacote</option>${pl.map(p => `<option value="${p.cod}" ${p.cod === esc0 ? "selected" : ""}>Usar: ${esc(p.tipo)} (${esc(saldoTxt(p))})${pacAtivo(p) ? "" : " · vencido"}</option>`).join("")}<option value="__novo" ${nv ? "selected" : ""}>+ Pacote novo (já pago)</option></select>
-    <div id="rhnovo" class="box" style="margin:8px 0 0;padding:10px 12px" ${nv ? "" : "hidden"}><label for="rhnpt" style="margin-top:0">Qual pacote</label><select id="rhnpt">${cfg.pacotes.map((k, i) => `<option value="${i}">${esc(k.nome)} · ${reais(k.preco)}</option>`).join("")}</select>
-    <div class="g2"><div><label for="rhnpd">Pago em</label><input id="rhnpd" type="date" max="${hoje()}" value="${val("rhd") || hoje()}"></div><div><label for="rhnpv">Valor pago (R$)</label><input id="rhnpv" type="number" min="0" step="0.01" inputmode="decimal"></div></div>
-    <p class="st" style="margin:4px 0 0">O pacote fica registrado na ficha da cliente, com o saldo já descontado deste atendimento.</p></div>`; }
-  const pac = document.getElementById("rhpac")?.value || "", novo = pac === "__novo", npk = novo ? cfg.pacotes[+val("rhnpt")] : null;
-  const nw = document.getElementById("rhnovo"); if (nw) nw.hidden = !novo;
-  const npv = document.getElementById("rhnpv"); if (novo && npk && npv && npv.dataset.idx !== val("rhnpt")) { npv.dataset.idx = val("rhnpt"); npv.value = (+npk.preco || 0).toFixed(2); }
-  const pp = novo ? (npk ? { saldo: npk.itens } : null) : pac ? pacs.find(x => x.cod === pac) : null, ip = pp ? itensUsados(pp.saldo, servs) : {};
+  if (pw && pw.dataset.cid !== cid) { pw.dataset.cid = cid;
+    pw.innerHTML = pl.length ? `<label for="rhpac">Pacote</label><select id="rhpac"><option value="">Não usar pacote</option>${pl.map(p => `<option value="${p.cod}" ${p.cod === esc0 ? "selected" : ""}>Usar: ${esc(p.tipo)} (${esc(saldoTxt(p))})${pacAtivo(p) ? "" : " · vencido"}</option>`).join("")}</select>` : ""; }
+  const pac = document.getElementById("rhpac")?.value || "";
+  const pp = pac ? pacs.find(x => x.cod === pac) : null, ip = pp ? itensUsados(pp.saldo, servs) : {};
   const ex = lerExtras(f), tab = servs.length || ex.length ? valores({ servs, adics, extras: ex, dia, cid, id: null, ...(pp ? { pacote: pac, itensPac: ip } : {}) }) : null;
   const pw2 = document.getElementById("rhpp"); if (pw2) pw2.hidden = val("rhst") !== "parcial";
   // a cliente não veio: o valor fica opcional e o pacote não é usado
@@ -1714,14 +1675,8 @@ function registrarHist() {
   if (!faltou && (val("rhv") === "" || isNaN(valor) || valor < 0)) return err.textContent = "Digite o valor do atendimento.";
   if (st === "sinal" && !(valor > +cfg.sinal)) return err.textContent = `O valor do atendimento precisa ser maior que o sinal (${reais(cfg.sinal)}).`;
   if (st === "parcial" && !(pv > 0 && pv < valor)) return err.textContent = `Digite quanto ela pagou (mais que zero e menos que ${reais(valor)}).`;
-  const pac0 = faltou ? "" : document.getElementById("rhpac")?.value || "", novo = pac0 === "__novo", npk = novo ? cfg.pacotes[+val("rhnpt")] : null;
-  if (novo && !npk) return err.textContent = "Escolha o pacote.";
-  const pac = novo ? codigo() : pac0, pp = novo ? { tipo: npk.nome, saldo: npk.itens } : pac ? pacs.find(x => x.cod === pac) : null, ip = pp ? itensUsados(pp.saldo, servs) : {};
+  const pac = faltou ? "" : document.getElementById("rhpac")?.value || "", pp = pac ? pacs.find(x => x.cod === pac) : null, ip = pp ? itensUsados(pp.saldo, servs) : {};
   if (pp && !Object.keys(ip).length) return err.textContent = `Nenhum procedimento marcado faz parte do ${pp.tipo} (ou acabou o saldo).`;
-  let pacNovo = null;
-  if (novo) { const saldo = {}; Object.entries(npk.itens).forEach(([k, n]) => saldo[k] = Math.max(0, n - (ip[k] || 0)));
-    try { pacNovo = pacoteManual({ idx: +val("rhnpt"), pagoEm: val("rhnpd"), saldo, valor: val("rhnpv") === "" ? +npk.preco : numBR(val("rhnpv")), nome, fone: "", cid: "" }); }
-    catch (e) { return err.textContent = "Pacote: " + e.message + "."; } }
   const cli = listaClientes().find(c => c.nome === nome), fone = fmtFone(val("rhfo") || cli?.fone || "");
   const cid = cli && (!val("rhfo") || idCliente(val("rhfo"), nome) === cli.id || foneDeOutra(cli.id, val("rhfo"))) ? cli.id : idCliente(fone, nome), rs = resumo(cfg, servs);
   agir(async () => { const b = writeBatch(db);
@@ -1730,8 +1685,7 @@ function registrarHist() {
       ...(faltou && (val("rhv") === "" || isNaN(valor)) ? {} : { valorFixo: Math.max(0, Math.round((valor - ex.reduce((t, e) => t + e.valor, 0)) * 100) / 100) }),
       acrescimo: 0, obs: val("rho"), sinalPago: faltou, manual: true, historico: true, status: faltou ? "faltou" : "confirmado", criado: serverTimestamp(), ...(pp ? { pacote: pac, itensPac: ip } : {}),
       ...(faltou ? {} : st === "apagar" ? { aPagar: true } : st === "sinal" ? { aPagar: true, sinalPago: true } : st === "parcial" ? { aPagar: true, parciais: [{ valor: pv, forma: val("rhpf") || "pix", em: parse(dia).getTime() + 12 * 36e5 }] } : {}) });
-    if (faltou) {} else if (pacNovo) b.set(doc(db, "pacotes", pac), { ...pacNovo, fone, cid });
-    else if (pp) { const upd = {}; Object.entries(ip).forEach(([k, n]) => upd["saldo." + k] = increment(-n)); b.update(doc(db, "pacotes", pac), upd); }
+    if (!faltou && pp) { const upd = {}; Object.entries(ip).forEach(([k, n]) => upd["saldo." + k] = increment(-n)); b.update(doc(db, "pacotes", pac), upd); }
     b.set(doc(db, "clientes", cid), clienteDoc(cid, nome, fone), { merge: true });
     await b.commit(); }, faltou ? `Falta de ${dm(dia)} registrada (sinal de ${reais(cfg.sinal)} retido).` : `Atendimento de ${dm(dia)} registrado (${reais(valor)}${st === "apagar" ? ", a pagar" : st === "sinal" ? `, pagou o sinal · deve ${reais(Math.round((valor - cfg.sinal) * 100) / 100)}` : st === "parcial" ? `, pagou ${reais(pv)} · deve ${reais(Math.round((valor - pv) * 100) / 100)}` : ""}).`).then(() => { if (!erro) { ui.mes = dia.slice(0, 7); salvaUI(); render(); } });
 }
@@ -2615,7 +2569,7 @@ function vFatDia() {
   <div class="row" style="margin:0 0 10px;align-items:center"><button class="btn mini" data-fatdia="${somaDias(d, -1)}" aria-label="Dia anterior">‹</button><input id="fatdia" type="date" value="${d}" style="flex:1"><button class="btn mini" data-fatdia="${somaDias(d, 1)}" aria-label="Próximo dia">›</button>${d !== hoje() ? `<button class="btn mini" data-fatdia="${hoje()}">Hoje</button>` : ""}</div>
   <p class="st" style="margin:0 0 8px"><b>${DL[parse(d).getDay()]}, ${dm(d)}</b>${d > hoje() ? " · agendado" : d === hoje() ? " · realizado + agendado de hoje" : ""}</p>
   <div style="display:flex;flex-wrap:wrap;gap:12px">${kp(ui.comPac && vpD ? "Valor total (com pacotes)" : "Valor total", reais(tot))}${kp("Atendimentos", l.length)}${kp("Procedimentos", np)}${kp("Horas trabalhadas", horasTxt(min))}${kp("Valor por hora", min ? reais(tot / (min / 60)) : "—")}</div>
-  ${l.length ? `<p class="st" style="margin:8px 0 0">Horas: ${cron ? `${cron} pelo cronômetro${cron < l.length ? `, ${l.length - cron} pelo tempo reservado` : ""}` : "pelo tempo reservado (sem cronômetro finalizado)"}. ${ui.comPac ? (vpD ? `Inclui ${reais(vpD)} em venda de pacotes.` : "Sem venda de pacotes neste dia.") : "Valor total sem venda de pacotes."}</p>` : `<p class="st" style="margin:8px 0 0">Nenhum atendimento neste dia.</p>`}</div>`;
+  ${l.length ? `<p class="st" style="margin:8px 0 0">Horas: ${cron ? `${cron} pelo cronômetro${cron < l.length ? `, ${l.length - cron} pelo tempo reservado` : ""}` : "pelo tempo reservado (sem cronômetro finalizado)"}. ${vpD ? `Inclui ${reais(vpD)} em venda de pacotes.` : ""}</p>` : `<p class="st" style="margin:8px 0 0">Nenhum atendimento neste dia.</p>`}</div>`;
 }
 /** Lista de tudo o que entra no "Realizado" do mês (para conferir e apagar duplicados). */
 function vRealizado(m, { feitos, pv, faltas, doMes, realizado }) {
@@ -2699,7 +2653,7 @@ function vCaixa() {
   ${vMetaKpi(m, feitos.length)}${(() => { const R = resultadoMes(m); return kpiBtn("🧾 Custos do mês", reais(R.custo), `${R.cm.length} lançamento${R.cm.length === 1 ? "" : "s"} · ▸ ver custos`, "vercustos", false)
     + `<div class="box" style="margin:0;background:color-mix(in srgb, var(--ok) 14%, var(--bg));border-color:color-mix(in srgb, var(--ok) 45%, var(--bg))"><div class="st">💚 Líquido</div><div style="font-size:clamp(22px,6vw,30px);font-weight:700;color:${R.liq < 0 ? "var(--warn)" : "var(--ok)"};white-space:nowrap">${reais(R.liq)}</div><div class="st">bruto − custos</div></div>`; })()}
   ${(() => { const C = caixaHoje(); return kpiBtn("🏦 Deve ter em caixa", `<span style="color:${C.total < 0 ? "var(--warn)" : "inherit"}">${C.total < 0 ? "− " : ""}${reais(Math.abs(C.total))}</span>`, `${C.din < 0 ? "− " : ""}${reais(Math.abs(C.din))} em dinheiro · ▸ abrir o caixa`, "vercaixa", false); })()}
-  ${kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`)}${kpi("Ticket médio", reais(conf.length ? (soma(conf) + (ui.comPac ? vendPac : 0)) / conf.length : 0), ui.comPac ? "por atendimento, com pacotes" : "por atendimento, sem pacotes")}
+  ${pv.length ? kpi("Pacotes vendidos", reais(vendPac), `${pv.length} pacote${pv.length === 1 ? "" : "s"}`) : ""}${kpi("Ticket médio", reais(conf.length ? (soma(conf) + (ui.comPac ? vendPac : 0)) / conf.length : 0), vendPac ? "por atendimento, com pacotes" : "por atendimento")}
   ${(() => { const l = clientesQueDevem(), t = r2(l.reduce((x, c) => x + c.tot, 0)); return kpiBtn("💸 A receber das clientes", `<span style="color:${t > 0 ? "var(--warn)" : "inherit"}">${reais(t)}</span>`, `${l.length} cliente${l.length === 1 ? "" : "s"} · ${ui.receberAberto ? "▴ fechar lista" : "▸ ver quem deve"}`, "tgreceber", ui.receberAberto); })()}
   ${(() => { const l = clientesComSaldo(), t = r2(l.reduce((x, c) => x + c.sd, 0)); return kpiBtn("💚 Saldo das clientes", `<span style="color:var(--ok)">${reais(t)}</span>`, `${l.length} cliente${l.length === 1 ? "" : "s"} · ${ui.saldoCliAberto ? "▴ fechar lista" : "▸ ver de onde vem"}`, "tgsaldocli", ui.saldoCliAberto); })()}</div>
   ${ui.realAberto ? vRealizado(m, { feitos, pv, faltas, doMes, realizado }) : ""}
@@ -2797,7 +2751,7 @@ function vEstat() {
   <div class="g2"><div><label for="estde">De</label><input id="estde" type="date" max="${h}" value="${cal ? ini : ""}"></div><div><label for="estate">Até (opcional)</label><input id="estate" type="date" min="${cal ? ini : ""}" max="${h}" value="${cal && fim !== ini ? fim : ""}"></div></div>
   ${cal ? `<div class="row" style="margin-top:6px"><button type="button" class="btn w" data-act="estlimpa">Limpar datas</button></div>` : ""}</div>
   <p class="st" style="margin:-4px 0 12px"><b>${titPer}</b></p>
-  <div class="g2" style="margin-bottom:14px">${kpi("Atendimentos feitos", feitos.length, `${cids.length} cliente${cids.length === 1 ? "" : "s"} atendida${cids.length === 1 ? "" : "s"}`)}${kpi(ui.comPac ? "Faturamento (atendimentos + pacotes)" : "Faturamento dos atendimentos", reais(fat), ui.comPac ? `${reais(fatAt)} + ${reais(vpE)} em pacotes` : "sem a venda de pacotes")}
+  <div class="g2" style="margin-bottom:14px">${kpi("Atendimentos feitos", feitos.length, `${cids.length} cliente${cids.length === 1 ? "" : "s"} atendida${cids.length === 1 ? "" : "s"}`)}${kpi(vpE ? "Faturamento (atendimentos + pacotes)" : "Faturamento dos atendimentos", reais(fat), vpE ? `${reais(fatAt)} + ${reais(vpE)} em pacotes` : "")}
   ${kpi("Ticket médio", reais(feitos.length ? fat / feitos.length : 0), "por atendimento")}${kpi("Clientes novas", novas, "primeiro atendimento no período")}
   ${(() => { const mt = feitos.reduce((t, r) => t + minTrab(r), 0), nc = feitos.filter(r => r.crono?.fim).length; return kpi("Valor por hora trabalhada", mt ? reais(fat / (mt / 60)) : "—", `${horasTxt(mt)} trabalhadas${feitos.length ? ` · ${nc === feitos.length ? "pelo cronômetro" : nc ? `${nc} de ${feitos.length} pelo cronômetro, resto pelo tempo reservado` : "pelo tempo reservado"}` : ""}`) + kpi("Procedimentos feitos", feitos.reduce((t, r) => t + nProcs(r), 0), "sem contar adicionais"); })()}
   ${kpi("Faltas", faltas, feitos.length + faltas ? `${Math.round(faltas / (feitos.length + faltas) * 100)}% dos horários` : "")}${kpi("Cancelamentos", canc, "")}</div>
@@ -2835,8 +2789,7 @@ function textoLivres() {
   for (let k = de; k <= ate; k = somaDias(k, 1)) { const j = janelasLivres(cfg, k, dias[k], ocup[k]);
     if (j.length) out.push(`*${es ? diaEs(k) : `${DS[parse(k).getDay()]}, ${dm(k)}`}*\n${j.map(x => x.de + (es ? " a " : " às ") + x.ate).join("  •  ")}`); }
   if (!out.length) return "";
-  const precosTxt = ui.precos ? "\n\n" + categorias(cfg).map(c => `*${nm(c)}*\n` + cfg.servicos.filter(s => s.cat === c).map(s => `• ${nm(s.nome)} — ${reais(s.preco)}${s.diasRet ? es ? ` (retorno en hasta ${s.diasRet} días: ${reais(s.precoRet)})` : ` (retorno em até ${s.diasRet} dias: ${reais(s.precoRet)})` : ""}`).join("\n")).join("\n\n")
-    + (cfg.pacotes.length ? (es ? "\n\n*Paquetes* (pago por adelantado, validez de 30 días)\n" : "\n\n*Pacotes* (pagamento antecipado, validade de 30 dias)\n") + cfg.pacotes.map(p => `• ${nm(p.nome)} — ${reais(p.preco)}`).join("\n") : "") : "";
+  const precosTxt = ui.precos ? "\n\n" + categorias(cfg).map(c => `*${nm(c)}*\n` + cfg.servicos.filter(s => s.cat === c).map(s => `• ${nm(s.nome)} — ${reais(s.preco)}${s.diasRet ? es ? ` (retorno en hasta ${s.diasRet} días: ${reais(s.precoRet)})` : ` (retorno em até ${s.diasRet} dias: ${reais(s.precoRet)})` : ""}`).join("\n")).join("\n\n") : "";
   const ret = cfg.acrescimo ? `\nDomingos e feriados: + ${reais(cfg.acrescimo)} por atendimento.` : "";
   if (es) return (ui.msgEs ?? MSG_LIVRES_ES).replace("{studio}", cfg.nome) + "\n\n" + out.join("\n\n") + precosTxt + `\n\nPara confirmar se cobra un anticipo de ${reais(cfg.sinal)}.` + (cfg.acrescimo ? `\nDomingos y feriados: + ${reais(cfg.acrescimo)} por cita.` : "") + `\nReserva directamente aquí: ${linkCliente()}`;
   return ui.msg.replace("{studio}", cfg.nome) + "\n\n" + out.join("\n\n") + precosTxt + `\n\nPara confirmar é cobrado um sinal de ${reais(cfg.sinal)}.` + ret + `\nAgende direto por aqui: ${linkCliente()}`;
@@ -3023,13 +2976,6 @@ const lerServs = () => [...document.querySelectorAll("[data-sv]")].map(el => { c
   if (g("desc")) o.desc = g("desc");
   if (q("porUnha")?.checked) o.porUnha = true;
   if (q("adicional").checked) { o.adicional = true; const sc = q("semCat")?.value.split(",").map(x => x.trim()).filter(Boolean) || []; if (sc.length) o.semCat = sc; } return o; });
-const linhaPac = (p, i) => `<div class="box" style="padding:10px 12px" data-pk="${i}"><div class="svc"><input data-f="nome" value="${esc(p.nome)}" placeholder="Nome do pacote"><button type="button" class="x" data-rmpk="${i}" aria-label="Remover">✕</button></div>
-  <div class="g2"><div><label>Valor à vista (R$)</label><input data-f="preco" type="number" min="0" step="0.01" value="${p.preco}"></div><div><label>Validade (dias)</label><input data-f="validade" type="number" min="1" value="${p.validade}"></div></div>
-  <label>Itens (procedimento: quantidade)</label><input data-f="itens" value="${esc(Object.entries(p.itens || {}).map(([k, v]) => k + ": " + v).join(", "))}" placeholder="Mão: 4, Pé: 2">
-  <label>O que inclui <span class="st">(opcional, aparece para as clientes)</span></label><textarea data-f="desc" rows="2" maxlength="400" placeholder="ex.: Inclui cuticulagem, lixamento, base, esmalte e top coat.">${esc(p.desc || "")}</textarea></div>`;
-const lerPacs = () => [...document.querySelectorAll("[data-pk]")].map(el => { const g = f => el.querySelector(`[data-f=${f}]`).value.trim(), itens = {};
-  g("itens").split(",").forEach(x => { const [k, v] = x.split(":").map(y => y.trim()); if (k && +v > 0) itens[k] = Math.round(+v); });
-  const o = { nome: g("nome"), preco: Math.max(0, Number(g("preco").replace(",", ".")) || 0), validade: Math.max(1, Math.round(+g("validade") || 30)), itens }; if (g("desc")) o.desc = g("desc"); return o; });
 function vAjustes() {
   const c = cfg;
   return `<datalist id="dlcat">${categorias(c).map(x => `<option value="${esc(x)}"></option>`).join("")}</datalist>
@@ -3038,9 +2984,6 @@ function vAjustes() {
   <div id="svced">${c.servicos.map(linhaServ).join("")}</div>
   <div class="row"><button class="btn w" data-act="addsv">+ Procedimento</button><button class="btn p w" data-act="salvasv">Salvar procedimentos</button></div>
   <div class="row"><button type="button" class="btn w" data-act="svtoggle">Recolher procedimentos</button></div></div></div>
-  <div class="box"><h3>Pacotes</h3><p class="st">Pagos à vista. Os itens precisam ter o mesmo nome do procedimento (ex.: Mão, Pé).</p>
-  <div id="pked">${c.pacotes.map(linhaPac).join("")}</div>
-  <div class="row"><button class="btn w" data-act="addpk">+ Pacote</button><button class="btn p w" data-act="salvapk">Salvar pacotes</button></div></div>
   <form id="cfgf" novalidate><div class="box"><h3>Atendimento</h3>
   <label for="nome">Nome do studio</label><input id="nome" value="${esc(c.nome)}">
   <label>Dias e horários de atendimento</label><p class="st" style="margin-top:0">Marque os dias em que atende. Cada dia pode ter um ou mais períodos (ex.: 09:00 às 12:00 e 14:00 às 18:00). Para mudar só uma data, use Agenda → Horário do dia.</p>
@@ -3205,16 +3148,9 @@ function atualizarAgendar() {
     else if (bl.some(t => oc[t] && !vencido(oc[t], cfg))) avisoH = "⚠️ bate com um horário já ocupado";
     else if (!bl.every(t => exp.has(t))) avisoH = "fora do horário de atendimento"; }
   const pw = document.getElementById("apacw"), ativos = pacsDe(cid).filter(pacAtivo), escolhido = document.getElementById("apac")?.value || "";
-  if (pw.dataset.cid !== cid) { pw.dataset.cid = cid; pw.innerHTML = ativos.length || cfg.pacotes.length ? `<label for="apac">Pacote</label><select id="apac"><option value="">Não usar pacote</option>${ativos.map(p => `<option value="${p.cod}" ${p.cod === escolhido ? "selected" : ""}>Usar: ${esc(p.tipo)} (${esc(saldoTxt(p))})</option>`).join("")}${cfg.pacotes.length ? `<option value="__novo" ${escolhido === "__novo" ? "selected" : ""}>+ Registrar pacote novo (já pago)</option>` : ""}</select>
-    <div id="anovo" hidden class="box" style="margin:8px 0 0;padding:10px 12px"><label for="anpt" style="margin-top:0">Qual pacote</label><select id="anpt">${cfg.pacotes.map((k, i) => `<option value="${i}">${esc(k.nome)} · ${reais(k.preco)}</option>`).join("")}</select>
-    <div class="g2"><div><label for="anpd">Pago em</label><input id="anpd" type="date" max="${hoje()}" value="${hoje()}"></div><div><label for="anpv">Valor pago (R$)</label><input id="anpv" type="number" min="0" step="0.01" inputmode="decimal"></div></div>
-    <p class="st" style="margin:4px 0 0">Mude o valor se foi fechado por um preço diferente da tabela.</p><p class="note" id="anpn" style="margin-bottom:0"></p></div>` : ""; }
-  const pac = document.getElementById("apac")?.value, novo = pac === "__novo", pk = novo ? cfg.pacotes[+val("anpt")] : null;
-  const p = novo ? { saldo: pk?.itens } : pacs.find(x => x.cod === pac), ip = p ? itensUsados(p.saldo, servs) : {};
-  const nv = document.getElementById("anovo"); if (nv) nv.hidden = !novo;
-  const pv = document.getElementById("anpv"); if (novo && pk && pv && pv.dataset.idx !== val("anpt")) { pv.dataset.idx = val("anpt"); pv.value = (+pk.preco || 0).toFixed(2); }
-  if (novo && pk) { const ini = val("anpd") || hoje(), ate = somaDias(ini, +pk.validade || 30), valPac = pv && pv.value !== "" ? numBR(pv.value) : +pk.preco;
-    document.getElementById("anpn").innerHTML = `Entra ativo, válido até ${dm(ate)}. ${Object.keys(ip).length ? `Este horário usa ${esc(Object.entries(ip).map(([k, n]) => n + "x " + k).join(", "))}; fica de saldo ${esc(Object.entries(pk.itens).map(([k, n]) => `${k}: ${n - (ip[k] || 0)}`).join(" · "))}.` : `<b>Marque um procedimento do pacote</b> (${esc(Object.keys(pk.itens).join(", "))}).`} O valor de ${reais(valPac)}${valPac !== +pk.preco ? ` (tabela: ${reais(pk.preco)})` : ""} entra no Faturamento no mês do pagamento.`; }
+  if (pw.dataset.cid !== cid) { pw.dataset.cid = cid; pw.innerHTML = ativos.length ? `<label for="apac">Pacote</label><select id="apac"><option value="">Não usar pacote</option>${ativos.map(p => `<option value="${p.cod}" ${p.cod === escolhido ? "selected" : ""}>Usar: ${esc(p.tipo)} (${esc(saldoTxt(p))})</option>`).join("")}</select>` : ""; }
+  const pac = document.getElementById("apac")?.value;
+  const p = pacs.find(x => x.cod === pac), ip = p ? itensUsados(p.saldo, servs) : {};
   const vp = document.getElementById("avp")?.checked, vw = document.getElementById("avpw"), vi = document.getElementById("avit");
   if (vw) vw.hidden = !vp;
   // acréscimo: já vem marcado em domingo/feriado conhecido; a Carol marca à mão num feriado que o app não conhece
@@ -3414,7 +3350,7 @@ document.addEventListener("click", async ev => {
   if (d.valpac) { const p = pacs.find(x => x.cod === d.valpac); if (!p) return;
     return abrirSheet(`<h3>Valor do pacote</h3><p class="st">${esc(p.tipo)} · ${esc(p.nome || "")}</p><form id="pvf" data-cod="${p.cod}">
     <label for="pvv">Valor pago (R$)</label><input id="pvv" type="number" min="0" step="0.01" inputmode="decimal" value="${(+p.valor || 0).toFixed(2)}" required>
-    <p class="st">Valor da tabela: ${reais(cfg.pacotes.find(k => k.nome === p.tipo)?.preco ?? 0)}. Vale para o Faturamento (no mês do pagamento) e a mensagem do pacote.</p>
+    <p class="st">Vale para o Faturamento (no mês do pagamento) e a mensagem do pacote.</p>
     <div class="row"><button class="btn p w">Salvar valor</button><button type="button" class="btn w" data-act="close">Cancelar</button></div></form>`); }
   if (d.propor) return abrirPropor(r(d.propor));
   if (d.propok) { const x = r(d.propok), dia2 = val("ppd"), h2 = val("pph"); if (!x || !dia2 || !h2) return;
@@ -3547,7 +3483,6 @@ document.addEventListener("click", async ev => {
   if (d.mes) { ui.mes = d.mes; if (ui.tab === "custos") ui.cexp = undefined; salvaUI(); return render(); }
   if (d.fatdia) { ui.fatDia = d.fatdia; return render(); }
   if (d.copytxt) { const t = textoComprovante(r(d.copytxt)); try { await navigator.clipboard.writeText(t); b.textContent = "Copiado!"; } catch (e) { b.textContent = "Não foi possível copiar"; } return; }
-  if (d.rmpk) { const l = lerPacs(); l.splice(+d.rmpk, 1); document.getElementById("pked").innerHTML = l.map(linhaPac).join(""); return; }
   if (d.comp) { const rc = r(d.comp); fecharSheet(); return abrirSheet(vComprovante(rc)); }
   if (d.sinal) return abrirSinal(r(d.sinal));
   if (d.tirasinal) return tirarSinal(r(d.tirasinal));
@@ -3594,7 +3529,6 @@ document.addEventListener("click", async ev => {
   if (a === "urgagendar") { const u = ui.urgR; if (u) abrirAgendar({ urg: u, dia: u.dia, hora: u.hora }); return; }
   if (d.urgidi) { const f = document.getElementById("urgf"); if (f) { f.dataset.idi = d.urgidi; atualizarUrgente(); } return; }
   if (a === "agcli") abrirAgendar({ cid: ui.cli });
-  if (a === "regpac") abrirRegistrarPacote(ui.cli);
   if (a === "reghist") abrirRegistrarHist();
   if (a === "prtab") { const f = document.getElementById("prf"), x = reservas.find(y => y.id === f?.dataset.id); if (!x) return;
     const { servs, adics } = lerServsAdmin(f), tab = {}; valores({ ...x, servs, adics, valorFixo: null, valorItens: null }).pr.itens.forEach(i => tab[i.nome] = +i.preco || 0);
@@ -3620,10 +3554,6 @@ document.addEventListener("click", async ev => {
   if (a === "lkpadrao") { delete ui.lkRasc; return agir(() => setDoc(doc(db, "config", "studio"), { [lkCampo()]: "" }, { merge: true }), "Texto padrão restaurado."); }
   if (a === "addah") { document.getElementById("ahlist")?.insertAdjacentHTML("beforeend", linhaAh()); return; }
   if (a === "addsv") { const l = lerServs(); l.push({ cat: "", nome: "", preco: 0, min: 60, max: 60 }); document.getElementById("svced").innerHTML = l.map(linhaServ).join(""); }
-  if (a === "addpk") { const l = lerPacs(); l.push({ nome: "", preco: 0, validade: 30, itens: {} }); document.getElementById("pked").innerHTML = l.map(linhaPac).join(""); }
-  if (a === "salvapk") { const l = lerPacs().filter(p => p.nome); const nomes = new Set(cfg.servicos.map(s => s.nome)), ruim = l.flatMap(p => Object.keys(p.itens)).filter(k => !nomes.has(k));
-    if (ruim.length) { erro = `Itens de pacote sem procedimento com esse nome: ${[...new Set(ruim)].join(", ")}.`; return render(); }
-    agir(() => setDoc(doc(db, "config", "studio"), { pacotes: l }, { merge: true }), "Pacotes salvos."); }
   if (a === "salvasv") { const l = lerServs().filter(s => s.nome); if (new Set(l.map(s => s.nome)).size !== l.length) { erro = "Há procedimentos com o mesmo nome."; return render(); }
     agir(() => setDoc(doc(db, "config", "studio"), { servicos: l }, { merge: true }), "Procedimentos salvos."); }
 });
@@ -3681,21 +3611,11 @@ document.addEventListener("submit", async ev => {
   if (f === "vlf") { const id = ev.target.dataset.id, li = lerItens(ev.target);
     if (!li) return;
     return agir(() => updateDoc(doc(db, "reservas", id), { valorFixo: li.soma, valorItens: li.valorItens }), `Valor salvo: ${reais(li.soma)}.`).then(() => { if (!erro) abrirReserva(id); }); }
-  if (f === "rpf") {
-    const cid = ev.target.dataset.cid, c = listaClientes().find(x => x.id === cid), idx = +val("rpt"), pk = cfg.pacotes[idx], saldo = {};
-    document.querySelectorAll("[data-rps]").forEach(el => { saldo[el.dataset.rps] = Math.max(0, Math.min(+pk.itens[el.dataset.rps] || 0, Math.round(+el.value || 0))); });
-    let dados; try { dados = pacoteManual({ idx, pagoEm: val("rpd"), saldo, valor: Math.max(0, Number(val("rpv").replace(",", ".")) || 0), nome: c.nome, fone: c.fone || "", cid }); }
-    catch (e) { document.getElementById("rperr").textContent = "Não deu: " + e.message + "."; return; }
-    if (dados.validade.toMillis() < Date.now()) { document.getElementById("rperr").textContent = "Com essa data de pagamento o pacote já estaria vencido."; return; }
-    const cod = codigo();
-    return agir(async () => { const b = writeBatch(db); b.set(doc(db, "pacotes", cod), dados); b.set(doc(db, "clientes", cid), clienteDoc(cid, c.nome, c.fone || ""), { merge: true }); await b.commit(); }, "Pacote registrado.")
-      .then(() => { const p = pacs.find(x => x.cod === cod); if (!erro && p) abrirSheet(vMsgPacote(p)); });
-  }
   if (f === "agf") {
     const { servs, adics } = lerServsAdmin(ev.target), hora = val("ah") === "__outro" ? val("ahx") : val("ah"), nome = val("an");
     const cli = listaClientes().find(c => c.nome === nome), fone = fmtFone(val("afo") || cli?.fone || "");
     if (!servs.length || !hora) { document.getElementById("ares").innerHTML = `<span class="err">Escolha os procedimentos e um horário livre.</span>`; return; }
-    const ehUrg = ev.target.dataset.urg === "1", cid = cidDoForm(), dados = { dia: val("ad"), hora, dur: +val("adu") || resumo(cfg, servs).max, nome, fone, cid, servs, adics, extras: lerExtras(ev.target), obs: val("aob"), sinalPago: document.getElementById("asp").checked, pacote: val("apac") || null, novoIdx: +val("anpt"), novoPago: val("anpd"), novoValor: document.getElementById("anpv")?.value ? numBR(val("anpv")) : undefined,
+    const ehUrg = ev.target.dataset.urg === "1", cid = cidDoForm(), dados = { dia: val("ad"), hora, dur: +val("adu") || resumo(cfg, servs).max, nome, fone, cid, servs, adics, extras: lerExtras(ev.target), obs: val("aob"), sinalPago: document.getElementById("asp").checked, pacote: val("apac") || null,
       valorFixo: null, valorItens: null,
       acrescimo: document.getElementById("aacr") ? (document.getElementById("aacr").checked ? +cfg.acrescimo : 0) : undefined,
       pagoTudo: !!document.getElementById("apg")?.checked, pagoForma: val("apgf") || "pix",
@@ -3770,7 +3690,7 @@ document.addEventListener("input", ev => {
     const fo = document.getElementById("rhfo"); if (c && c.fone && fo && (!fo.value || fo.dataset.auto === "1")) { fo.value = fmtFone(c.fone); fo.dataset.auto = "1"; if (c.nome !== ev.target.value) ev.target.value = c.nome; }
     else if (!c && fo && fo.dataset.auto === "1") { fo.value = ""; fo.dataset.auto = ""; } }
   if (id === "rhfo") ev.target.dataset.auto = "";
-  if (id === "rhn" || id === "rhfo" || id === "rhnpv" || id === "rhpv") atualizarHist();
+  if (id === "rhn" || id === "rhfo" || id === "rhpv") atualizarHist();
   if (id === "busca") { ui.busca = ev.target.value; salvaUI(); document.getElementById("clist").innerHTML = itensClientes(); }
   if (id === "an") { const c = listaClientes().find(x => x.nome === ev.target.value); if (c && c.fone && !val("afo")) document.getElementById("afo").value = c.fone; atualizarFormAtual(); }
   if (ev.target.closest?.("#urgf")) atualizarUrgente();
@@ -3790,8 +3710,6 @@ document.addEventListener("change", ev => {
   if (ev.target.closest("#rhf")) atualizarHist();
   if (ev.target.closest("#prf")) atualizarProcs();
   if (ev.target.closest("#rmf")) atualizarRemarcar();
-  if (ev.target.id === "rpt") { document.getElementById("rpsaldo").innerHTML = camposSaldo(+ev.target.value); document.getElementById("rpv").value = cfg.pacotes[+ev.target.value]?.preco ?? 0; }
-  if (ev.target.id === "rpt" || ev.target.id === "rpd") notaRegistrar();
   if (ev.target.id === "fatdia") { ui.fatDia = ev.target.value || ""; ev.target.blur(); return render(); }
   if (ev.target.id === "estde" || ev.target.id === "estate") { // calendário das Estatísticas
     if (ev.target.id === "estde") { ui.estDe = ev.target.value || ""; if (ui.estAte && ui.estAte < ui.estDe) ui.estAte = ""; } else { ui.estAte = ev.target.value; if (!ui.estDe && ui.estAte) ui.estDe = ui.estAte; }
