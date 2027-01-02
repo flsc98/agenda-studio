@@ -53,7 +53,7 @@ const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
 let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{código do agendamento})
 /** Versão mostrada no fim de Ajustes: mudar aqui em TODA versão nova (mesmo que só outro arquivo mude). */
-const VERSAO = "6.47", VERSAO_DIA = "02/01/2027";
+const VERSAO = "6.48", VERSAO_DIA = "02/01/2027";
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
@@ -231,7 +231,9 @@ function valores(r) {
   return { pr, acr, acrH, tot, desc: pr.economia, sinal, falta: Math.max(0, tot - sinal) };
 }
 const totalDe = r => valores(r).tot;
-const pacAtivo = p => p.status === "ativo" && ms(p.validade) > Date.now();
+/** O pacote vale até o fim do último dia (23:59), não até a hora em que foi ativado. */
+const fimDoDia = t => new Date(t).setHours(23, 59, 59, 999);
+const pacAtivo = p => p.status === "ativo" && !!p.validade && fimDoDia(ms(p.validade)) >= Date.now();
 const pacsDe = cid => pacs.filter(p => p.cid === cid);
 const saldoTxt = p => Object.entries(p.saldo || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
 const dataDe = t => chave(new Date(ms(t)));
@@ -472,7 +474,7 @@ function vPosCancelar(r, est, recusa, ce = { devolver: sinalDe(r), retido: est =
 const estornoFeito = (id, pac) => agir(() => updateDoc(doc(db, pac ? "pacotes" : "reservas", id), { estorno: "feito", estornoEm: Date.now() }), "Estorno registrado.");
 /* ---------- compra de pacote ---------- */
 const aprovarPacote = p => agir(async () => {
-  const dias = +(p.validadeDias || cfg.pacotes.find(x => x.nome === p.tipo)?.validade || 30), validade = Timestamp.fromMillis(Date.now() + dias * 864e5);
+  const dias = +(p.validadeDias || cfg.pacotes.find(x => x.nome === p.tipo)?.validade || 30), validade = Timestamp.fromMillis(fimDoDia(Date.now() + dias * 864e5));
   const b = writeBatch(db);
   b.update(doc(db, "pacotes", p.cod), { status: "ativo", validade, ativadoEm: serverTimestamp() });
   b.set(doc(db, "clientes", p.cid), clienteDoc(p.cid, p.nome, p.fone), { merge: true });
@@ -676,7 +678,7 @@ function pacoteManual({ idx, pagoEm, saldo, valor, nome, fone, cid }) {
   if (!pagoEm || pagoEm > hoje()) throw new Error("confira a data do pagamento");
   const ini = parse(pagoEm).getTime() + 12 * 36e5, dias = +pk.validade || 30;
   return { nome, fone, cid, tipo: pk.nome, itens: pk.itens, saldo: saldo || { ...pk.itens }, valor: valor ?? +pk.preco, validadeDias: dias, status: "ativo", pago: true, manual: true,
-    ativadoEm: Timestamp.fromMillis(ini), validade: Timestamp.fromMillis(ini + dias * 864e5), criado: serverTimestamp() };
+    ativadoEm: Timestamp.fromMillis(ini), validade: Timestamp.fromMillis(fimDoDia(ini + dias * 864e5)), criado: serverTimestamp() };
 }
 function agendar(d) {
   const rs = resumo(cfg, d.servs), b = writeBatch(db), extra = {};
