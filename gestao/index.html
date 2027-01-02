@@ -53,7 +53,7 @@ const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
 let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{código do agendamento})
 /** Versão mostrada no fim de Ajustes: mudar aqui em TODA versão nova (mesmo que só outro arquivo mude). */
-const VERSAO = "6.45", VERSAO_DIA = "02/01/2027";
+const VERSAO = "6.46", VERSAO_DIA = "02/01/2027";
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
@@ -776,6 +776,57 @@ function vCrono(r) {
   <div class="crt${e === "pausado" ? " crp" : ""}" ${e === "rodando" || e === "pausado" ? `data-crono="${r.id}"` : ""}>${e === "fim" ? tempo(minDe(cronoMs(c))) : hms(cronoMs(c))}</div>
   <div class="st">${info}</div><div class="row">${botoes}</div>${e === "rodando" || e === "pausado" ? `<div class="row" style="margin-top:6px"><button type="button" class="btn mini w" data-cr="editar" data-crid="${r.id}">Editar horário de início</button></div>` : ""}</div>`;
 }
+/* ---------- tempo médio de cada cliente (6.46) ----------
+ * Sai do cronômetro dos atendimentos dela. O cronômetro é do atendimento inteiro, então a média é por combinação de procedimentos principais.
+ * Adicionais diferentes (remoção, cromado…) são compensados pelo tempo estimado deles em Ajustes.
+ */
+const ehAdicional = n => !!cfg.servicos.find(x => x.nome === n)?.adicional;
+const princDe = servs => [...new Set((servs || []).filter(n => !ehAdicional(n)))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+const minAdics = servs => (servs || []).filter(ehAdicional).reduce((t, n) => { const x = cfg.servicos.find(y => y.nome === n); return t + ((+x.min || 0) + (+x.max || 0)) / 2; }, 0);
+const mediaDe = l => l.reduce((t, x) => t + x, 0) / l.length;
+/** Atendimentos dela com cronômetro finalizado, do mais novo para o mais antigo. ok = false: tempo estranho (cronômetro esquecido ligado ou parado logo), fora da média. */
+function temposDe(cid) {
+  return histDe(cid).filter(r => !r.semCliente && r.status === "confirmado" && r.crono?.fim && cronoMs(r.crono) > 0 && princDe(r.servs).length)
+    .sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora))
+    .map(r => { const m = minDe(cronoMs(r.crono)), est = resumo(cfg, r.servs).max || +r.dur || G; return { r, m, k: princDe(r.servs).join("|"), ok: m >= Math.max(10, est / 4) && m <= est * 2.5 }; });
+}
+/** Tempo médio dela para estes procedimentos: { media, n, pior, soma } ou null. soma = ela nunca fez juntos, são as médias de cada um somadas. */
+function tempoMedio(cid, servs) {
+  const pr = princDe(servs); if (!cid || !pr.length) return null;
+  const ts = temposDe(cid).filter(x => x.ok), base = k => ts.filter(x => x.k === k).map(x => Math.max(10, x.m - minAdics(x.r.servs))), ad = minAdics(servs);
+  const res = (ls, soma) => ({ media: Math.round(ls.reduce((t, l) => t + mediaDe(l), 0) + ad), pior: Math.round(ls.reduce((t, l) => t + Math.max(...l), 0) + ad), n: Math.min(...ls.map(l => l.length)), soma });
+  const junto = base(pr.join("|")); if (junto.length) return res([junto], false);
+  const cada = pr.length > 1 ? pr.map(base) : []; return cada.length && cada.every(l => l.length) ? res(cada, true) : null;
+}
+/** Tempo a reservar: a média arredondada para cima, de 15 em 15 min. */
+const tempoSug = t => Math.max(G, Math.ceil(t.media / 15) * 15);
+const vezesTxt = n => n === 1 ? "só 1 vez medida" : `média de ${n} vezes`;
+const baseTxt = t => t.soma ? `somando o tempo de cada procedimento, ${vezesTxt(t.n)}` : vezesTxt(t.n);
+const podeSugTempo = r => ativa(r) && !r.semCliente && !r.historico && !r.concluido && !r.crono?.ini && r.dia >= hoje();
+/** Sugestão de tempo de um atendimento marcado. completo = na ficha do atendimento (mostra também quando o tempo já está certo). */
+function vSugTempo(r, completo = false, botao = true) {
+  const t = podeSugTempo(r) ? tempoMedio(r.cid, r.servs) : null; if (!t) return "";
+  const sug = tempoSug(t), atual = durDe(r), menos = sug < atual, cf = sug > atual ? conflitoDur(r, sug) : "";
+  if (sug === atual) return completo ? `<div class="box"><b>⏱️ Ela costuma levar ${tempo(t.media)}</b> <span class="st">· ${baseTxt(t)}</span><div class="st">O tempo reservado (${tempo(atual)}) já está certo.</div></div>` : "";
+  const txt = `<b>⏱️ Ela costuma levar ${tempo(t.media)}</b> <span class="st">· ${baseTxt(t)} · reservado ${tempo(atual)}</span>`;
+  const btn = cf || !botao ? "" : `<div class="row" style="margin-top:6px"><button type="button" class="btn mini ${completo ? "p " : ""}w" data-sugdur="${r.id}" data-min="${sug}">${menos ? "Reduzir" : "Aumentar"} para ${tempo(sug)} (${r.hora}–${fromM(toM(r.hora) + sug)})</button></div>`;
+  if (!completo) return `<div style="margin-top:6px">${txt}${btn}</div>`;
+  const livres = blocosDe(r.hora, atual).length - blocosDe(r.hora, sug).length;
+  const notas = [menos && t.pior > sug ? `Atenção: o mais demorado levou ${tempo(t.pior)}.` : "", menos && !livres ? "Não chega a abrir horário novo, porque a agenda é de 30 em 30 min." : "",
+    cf ? `Para aumentar para ${tempo(sug)}, o horário das ${cf} precisaria estar livre.` : ""].filter(Boolean).join(" ");
+  return `<div class="box" style="border-color:var(--acc)">${txt}${notas ? `<div class="st" style="margin-top:4px">${notas}</div>` : ""}${btn}</div>`;
+}
+/** Ficha da cliente: histórico do tempo de cada procedimento, com a média. */
+function vTemposCli(cid) {
+  const ts = temposDe(cid), sem = histDe(cid).filter(r => r.status === "confirmado" && r.dia < hoje() && !r.crono?.fim && (r.servs || []).length).length, g = {};
+  ts.forEach(x => (g[x.k] = g[x.k] || []).push(x));
+  const nota = sem ? `<p class="st" style="margin:8px 0 0">${sem === 1 ? "1 atendimento está" : `${sem} atendimentos estão`} sem tempo marcado. Se você lembrar quanto levou, abra no Histórico e toque em “Esqueci de iniciar”.</p>` : "";
+  return `<h2 style="margin-top:8px">Tempo dos procedimentos</h2><div class="box">${ts.length ? Object.entries(g).map(([k, l], i) => { const ok = l.filter(x => x.ok), ms_ = ok.map(x => x.m), nomes = k.split("|");
+    return `<div style="${i ? "border-top:1px solid var(--line);margin-top:10px;padding-top:10px" : ""}"><div class="svc" style="margin:0"><span><b>${esc(nomes.map(rotProc).join(" + "))}</b></span><b style="flex:none">${ok.length ? "⏱ " + tempo(Math.round(mediaDe(ms_))) : "—"}</b></div>
+    <div class="st">${ok.length ? vezesTxt(ok.length) : "sem média ainda"}${ok.length > 1 ? ` · de ${tempo(Math.min(...ms_))} a ${tempo(Math.max(...ms_))}` : ""} · estimado ${tempo(resumo(cfg, nomes).max)}</div>
+    <details style="margin-top:6px"><summary class="st">Ver cada vez (${l.length})</summary>${l.map(x => `<button type="button" class="slot livre" style="grid-template-columns:76px 1fr auto;margin-top:6px" data-res="${x.r.id}"><span class="h" style="font-size:17px">${dma(x.r.dia)}</span><span class="sv">${esc(servLbl(x.r))}${x.ok ? "" : `<br><b style="color:var(--warn)">Tempo estranho, fora da média. Toque para corrigir.</b>`}</span><b>${tempo(x.m)}</b></button>`).join("")}</details></div>`; }).join("")
+    : `<p class="st" style="margin:0">Ainda sem tempo medido. Use o cronômetro na ficha do atendimento (Iniciar e Finalizar) e a média dela aparece aqui.</p>`}${nota}</div>`;
+}
 /** Faixa no topo com os atendimentos em andamento. */
 function vCronoBarra() {
   return cronosAbertos().map(r => { const e = cronoEst(r.crono);
@@ -1166,7 +1217,7 @@ function vAvisos() {
   if (!ab.length && !es.length && !cp.length) return tr + (window.Notification && Notification.permission === "default" ? `<div class="row" style="margin-top:0;margin-bottom:12px"><button class="btn w" data-act="notif">Ativar aviso de novos pedidos</button></div>` : "");
   return tr + ab.map(r => `<div class="ped" style="background:${r.pago ? "var(--okbg)" : "var(--warnbg)"};border-color:transparent">
     <b>${r.pacote ? "Agendamento pelo pacote" : r.pago ? "Cliente informou que pagou o sinal" : "Novo pedido · aguardando pagamento"}</b><br>
-    ${esc(r.nome)} · ${esc(servLbl(r))}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${reais(totalDe(r))}${passaTxt(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${fichaChip(r)}${durNovaTxt(r) ? `<div class="st" style="color:var(--warn)">⏱️ ${durNovaTxt(r)}</div>` : ""}
+    ${esc(r.nome)} · ${esc(servLbl(r))}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${reais(totalDe(r))}${passaTxt(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${fichaChip(r)}${durNovaTxt(r) ? `<div class="st" style="color:var(--warn)">⏱️ ${durNovaTxt(r)}</div>` : ""}${vSugTempo(r)}
     <div class="st">${r.pacote ? `Usa saldo do pacote: ${esc(Object.entries(r.itensPac || {}).map(([k, n]) => n + "x " + k).join(", "))}.` : r.pago ? `Confira se caiu o sinal de ${reais(sinalDe(r))} (Pix no banco ou cartão na InfinitePay).` : `Prazo para pagar: <b class="cd" data-criado="${ms(r.criado)}">${mmss(restaMs(r.criado, cfg))}</b>`}</div>
     <div class="row"><button class="btn ok w" data-conf="${r.id}">Aprovar</button><button class="btn d w" data-canc="${r.id}">Recusar</button>${r.fone ? `<a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div>
     <div class="row" style="margin-top:6px"><button class="btn w" data-procs="${r.id}">✏️ Alterar procedimentos</button></div>
@@ -1210,7 +1261,7 @@ function cartaoPedido(r) {
   const perdeu = !meu && blocosDe(r.hora, r.dur).some(t => { const o = ocupDoc[idHorario(r.dia, t)]; return o && !vencido(o, cfg) && !(o.ini === r.hora && ms(o.criado) === ms(r.criado)); });
   const wa = `https://api.whatsapp.com/send?phone=${foneWa(r.fone)}&text=${encodeURIComponent(emEs(r) ? `${oi(r)} Recibí tu pedido para el ${diaEs(r.dia)} a las ${r.hora}.` : `${oi(r)} Recebi seu pedido para ${DL[parse(r.dia).getDay()].toLowerCase()}, ${dm(r.dia)} às ${r.hora}.`)}`;
   return `<div class="ped"><b>${esc(r.nome)}</b> · ${esc(servLbl(r))}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${esc(r.fone)}
-  <div class="st">${linhaValores(r)}</div>${fichaChip(r)}${durNovaTxt(r) ? `<div class="st" style="color:var(--warn)">⏱️ ${durNovaTxt(r)}</div>` : ""}
+  <div class="st">${linhaValores(r)}</div>${fichaChip(r)}${durNovaTxt(r) ? `<div class="st" style="color:var(--warn)">⏱️ ${durNovaTxt(r)}</div>` : ""}${vSugTempo(r)}
   <div class="st">${perdeu ? "Prazo vencido — outro atendimento pegou o horário" : !meu || venc ? `Não pagou em ${prazoMin(cfg)} min — o horário voltou a ficar livre` : r.pago ? "Cliente informou que pagou — confira no banco" : "Aguardando pagamento"}</div>
   <div class="row">${perdeu ? "" : `<button class="btn ok w" data-conf="${r.id}">Aprovar</button>`}<button class="btn d w" data-canc="${r.id}">${perdeu || venc ? "Descartar" : "Recusar"}</button><a class="btn w" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a></div>${perdeu ? "" : `<div class="row" style="margin-top:6px"><button class="btn w" data-procs="${r.id}">✏️ Alterar procedimentos</button></div>`}</div>`;
 }
@@ -1223,7 +1274,7 @@ function vPedidos() {
   <h2 style="margin-top:22px">Pedidos que passaram do prazo</h2>
   ${vencidos.length ? vencidos.map(cartaoPedido).join("") : `<div class="empty">Nenhum.</div>`}
   <h2 style="margin-top:22px">Próximos atendimentos</h2>
-  ${prox.length ? prox.map(r => `<div style="margin-bottom:14px"><button class="slot agendado" style="grid-template-columns:76px 1fr" data-res="${r.id}"><span class="h" style="font-size:17px">${dm(r.dia)}<br>${r.hora}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(servLbl(r))}${valores(r).desc ? " · retorno" : ""}${r.pacote ? " · pacote" : ""}</div></span></button>${podeLembrar(r) ? `<div class="row" style="margin-top:0">${btnLembrete(r, "mini ")}</div>` : ""}</div>`).join("") : `<div class="empty">Nenhum agendamento ainda.</div>`}`;
+  ${prox.length ? prox.map(r => `<div style="margin-bottom:14px"><button class="slot agendado" style="grid-template-columns:76px 1fr" data-res="${r.id}"><span class="h" style="font-size:17px">${dm(r.dia)}<br>${r.hora}</span><span><div class="who">${esc(r.nome)}</div><div class="sv">${esc(servLbl(r))}${valores(r).desc ? " · retorno" : ""}${r.pacote ? " · pacote" : ""}</div></span></button>${vSugTempo(r) ? `<div style="margin:-2px 0 8px">${vSugTempo(r)}</div>` : ""}${podeLembrar(r) ? `<div class="row" style="margin-top:0">${btnLembrete(r, "mini ")}</div>` : ""}</div>`).join("") : `<div class="empty">Nenhum agendamento ainda.</div>`}`;
 }
 
 /* ---------- clientes ---------- */
@@ -1408,6 +1459,7 @@ function vFicha(cid) {
   <div class="row"><button class="btn p w">Salvar cadastro</button></div></form>
   <div class="row" style="margin:-4px 0 6px"><button class="btn w" data-juntarcli="${esc(cid)}">🔗 Juntar com outro cadastro dela</button></div>
   <div class="row" style="margin:0 0 14px"><button class="btn d w" data-exccli="${esc(cid)}">Excluir cliente</button></div>
+  ${vTemposCli(cid)}
   <h2 style="margin-top:8px">Histórico</h2>
   ${hist.length ? hist.map(r => `<button class="slot ${r.status === "confirmado" ? "livre" : r.status === "pendente" ? "pendente" : "bloqueado"}" style="grid-template-columns:76px 1fr auto" data-res="${r.id}"><span class="h" style="font-size:17px">${dma(r.dia)}<br>${r.hora}</span><span><div class="who">${esc(servLbl(r))}</div><div class="sv">${reais(totalDe(r))}${valores(r).desc ? " (retorno)" : ""}${r.pacote ? " · pacote" : ""}${r.crono?.fim ? " · ⏱ " + tempo(minDe(cronoMs(r.crono))) : ""}${r.obs ? " · " + esc(r.obs) : ""}</div>${pagoLinha(r)}</span><span class="tag">${statusLbl(r)}</span></button>`).join("") : `<div class="empty">Sem atendimentos ainda.</div>`}`;
 }
@@ -1448,6 +1500,7 @@ function abrirDuracao(r) {
   const est = resumo(cfg, r.servs || []).max || G, atual = r.durNova || r.dur || est, ops = [...new Set([...Array.from({ length: 32 }, (_, i) => (i + 1) * 15), est, atual])].sort((a, b) => a - b);
   abrirSheet(`<h3>⏱️ Duração do atendimento</h3><p class="st">${esc(r.nome)} · ${dm(r.dia)} às ${r.hora} · ${esc(servLbl(r))}</p>
   <form id="duf" data-id="${r.id}"><label for="duv">Duração reservada</label><select id="duv">${ops.map(m => `<option value="${m}" ${m === atual ? "selected" : ""}>${tempo(m)}${m === est ? " (estimado)" : ""}</option>`).join("")}</select>
+  ${(() => { const t = tempoMedio(r.cid, r.servs); return t && podeSugTempo(r) ? `<p class="st">⏱️ Ela costuma levar <b>${tempo(t.media)}</b> (${baseTxt(t)}).</p>` : ""; })()}
   <p class="st">Hoje: ${r.hora}–${fimDe(r)}. Diminuir libera o resto do horário na agenda; aumentar só dá se o horário seguinte estiver livre.</p>
   <p class="err" id="duerr" role="alert"></p>
   <div class="row"><button class="btn p w">Salvar duração</button><button type="button" class="btn w" data-res="${r.id}">Voltar</button></div></form>`);
@@ -3030,7 +3083,8 @@ function atualizarAgendar() {
   if (du.dataset.mexeu !== "1" || !du.value) { if (du.dataset.est !== String(est)) { du.dataset.est = est;
     const ms_ = [...new Set([...Array.from({ length: 32 }, (_, i) => (i + 1) * 15), est])].sort((a, b) => a - b);
     du.innerHTML = ms_.map(m => `<option value="${m}" ${m === est ? "selected" : ""}>${tempo(m)}${m === est ? " (estimado)" : ""}</option>`).join(""); } }
-  const dur = +du.value || est;
+  const dur = +du.value || est, tm = tempoMedio(cid, servs), sg = tm ? tempoSug(tm) : 0; // 6.46: tempo médio dela
+  document.getElementById("adun").innerHTML = tm ? `⏱️ Ela costuma levar <b>${tempo(tm.media)}</b> (${baseTxt(tm)}).${sg !== dur ? ` <button type="button" class="btn mini" data-usardur="${sg}">Usar ${tempo(sg)}</button>` : ""}` : "Começa com o tempo estimado dos procedimentos. Diminua se o atendimento leva menos tempo.";
   const sel = document.getElementById("ah"), atual = sel.value || f.dataset.pref, ops = dia >= hoje() ? iniciosAdmin(dia, dur) : [];
   const pref = atual === "__outro" || ops.some(o => o.t === atual) ? atual : (ops.find(o => !o.fora) || ops[0])?.t;
   sel.innerHTML = (ops.length ? ops.map(o => `<option value="${o.t}" ${o.t === pref ? "selected" : ""}>${o.t}${o.fora ? " · fora do horário de atendimento" : ""}</option>`).join("") : `<option value="">Sem horário livre de 30 em 30 min</option>`)
@@ -3211,6 +3265,7 @@ function abrirReserva(id) {
   ${r.status === "confirmado" && !r.concluido ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-remarcar="${r.id}">📅 Alterar data e horário</button></div>` : ""}
   ${["confirmado", "pendente"].includes(r.status) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-procs="${r.id}">✏️ Alterar procedimentos (trocar, tirar ou incluir)</button></div>` : ""}
   ${ativa(r) && !r.semCliente ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-outra="${r.id}">👥 É para outra pessoa (passar para o cadastro dela)</button></div>` : ""}
+  ${vSugTempo(r, true)}
   ${ativa(r) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-durac="${r.id}">⏱️ Duração: ${tempo(durDe(r))} (mudar)</button></div>` : ""}
   ${ativa(r) || r.dia >= somaDias(hoje(), -60) ? `<div class="row" style="margin-top:-6px"><button class="btn mini w" data-valor="${r.id}">${v.fixo ? "Alterar valor combinado" : "Alterar valor (personalizado)"}</button></div>` : ""}
   ${podeCrono(r) ? vCrono(r) : ""}
@@ -3304,6 +3359,9 @@ document.addEventListener("click", async ev => {
   if (d.trocano) return recusarTroca(trocas[d.trocano]);
   if (d.remarcar) return abrirRemarcar(reservas.find(x => x.id === d.remarcar));
   if (d.durac) return abrirDuracao(r(d.durac));
+  if (d.usardur) { const du = document.getElementById("adu"); if (du) { du.value = d.usardur; atualizarAgendar(); } return; }
+  if (d.sugdur) { const x = r(d.sugdur), dur = +d.min, naFicha = sheetAberta; if (!x || !dur) return;
+    return agir(() => mudarDuracao(x, dur), `Duração de ${x.nome}: ${tempo(dur)}.`).then(() => { if (!erro && naFicha) abrirReserva(x.id); }); }
   if (d.outra) { const x = r(d.outra); return x && abrirOutra(x); }
   if (d.mesma) return agir(() => updateDoc(doc(db, "reservas", d.mesma), { mesmaPessoa: true }), "Certo: é a mesma pessoa.").then(() => { if (!erro && sheetAberta) abrirReserva(d.mesma); });
   if (d.conc) { const x = r(d.conc); if (!x) return;
