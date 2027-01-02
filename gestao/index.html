@@ -48,12 +48,15 @@ import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordRe
 import { menorProc, finsPassar, migrarServicos, migrarDescricoes, migrarAdicTrad, migrarReconstrucao, migrarManutencao, migrarManutFora, migrarSemManutGel, contaRetorno, unhasDe, qtdUnhas, precoTxt, fmtFone, erroFone, foneEs, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, notaAdic, adicsPara, alvosAdic, servsComAdics, rotulosItens, servTexto, soDigitos, db, auth, configurado, CFG_PADRAO, G, esc, hoje, somaDias, parse, DS, DL, dm, dma, reais, foneWa, pad, toM, fromM, ms, idHorario, idCliente,
   vencido, resumo, faixa, tempo, blocosDe, blocosDoDia, iniciosLivres, janelasLivres, prazoMin, restaMs,
   normalizaCfg, lerDocs, categorias, precos, acrescimoDia, diaEspecial, linkAgenda, chave, chavePix, pixCopiaCola, opcoesCartao, perSemana, perEspecial, limpaPer, lePer, textoPer, ENCAIXES, codigo, grade, linkIcs } from "../comum.js?v=5.35";
+import { firebaseConfig } from "../firebase-config.js?v=5.28";
+import * as avisos from "../avisos.js?v=1";
+import { textoAviso } from "../aviso-texto.js?v=1";
 
 const app = document.getElementById("app");
 let custos = [], mats = [], fin = {}; // custos, materiais e financeiro (página Custos)
 let trocas = {}; // pedidos de troca de horário feitos pela cliente (trocas/{código do agendamento})
 /** Versão mostrada no fim de Ajustes: mudar aqui em TODA versão nova (mesmo que só outro arquivo mude). */
-const VERSAO = "6.51", VERSAO_DIA = "02/01/2027";
+const VERSAO = "6.52", VERSAO_DIA = "02/01/2027";
 let cfg = { ...CFG_PADRAO }, dias = {}, ocup = {}, ocupDoc = {}, reservas = [], clientes = {}, pacs = [], user = null, erro = "", aviso = "";
 let ui = { tab: "agenda", sel: hoje(), mes: hoje().slice(0, 7), envDe: hoje(), envAte: somaDias(hoje(), 6), msg: "Oi! Seguem os horários disponíveis no {studio}:", fone: "", precos: true, cli: null, busca: "", svAberto: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem("agenda-ui") || "{}")); } catch (e) {}
@@ -103,7 +106,7 @@ function ouvir() {
   pararOuvir.push(onSnapshot(collection(db, "custos"), s => { custos = []; s.forEach(d => custos.push({ id: d.id, ...d.data(op) })); render(); }, semFin));
   pararOuvir.push(onSnapshot(collection(db, "materiais"), s => { mats = []; s.forEach(d => mats.push({ id: d.id, ...d.data(op) })); render(); }, semFin));
   pararOuvir.push(onSnapshot(doc(db, "financeiro", "geral"), s => { fin = s.exists() ? s.data(op) : {}; render(); }, semFin));
-  pararOuvir.push(onSnapshot(collection(db, "trocas"), s => { trocas = {}; lerDocs(s, op).forEach(([id, d]) => trocas[id] = { id, ...d }); render(); }, e => console.warn("trocas:", e)));
+  pararOuvir.push(onSnapshot(collection(db, "trocas"), s => { trocas = {}; lerDocs(s, op).forEach(([id, d]) => trocas[id] = { id, ...d }); avisarNovos(); render(); }, e => console.warn("trocas:", e)));
   pararOuvir.push(onSnapshot(collection(db, "clientes"), s => { clientes = {}; s.forEach(d => clientes[d.id] = { id: d.id, ...d.data() }); pronto("clientes"); padronizarFones(); render(); }, falha));
   // área da cliente: se as regras novas ainda não foram publicadas, só desliga a sincronização
   const semRegras = e => { console.warn("área da cliente:", e); semAreas = true; };
@@ -246,21 +249,51 @@ const emAberto = r => r.status === "pendente" && dona(r) && (r.pago || restaMs(r
 const estornos = () => [...reservas.filter(r => r.estorno === "pendente"), ...pacs.filter(p => p.estorno === "pendente").map(p => ({ ...p, ehPac: true }))];
 const compras = () => pacs.filter(p => p.status === "aguardando").sort((a, b) => (b.pago ? 1 : 0) - (a.pago ? 1 : 0) || ms(a.criado) - ms(b.criado));
 const mmss = m => { const x = Math.max(0, Math.floor(m / 1000)); return pad(Math.floor(x / 60)) + ":" + pad(x % 60); };
-/* ---------- aviso de pedido novo (som + notificação, com o app aberto) ---------- */
+/* ---------- aviso de pedido novo (com o app aberto: som e aviso na tela; com ele fechado, quem avisa é o servidor: avisos.js) ---------- */
 let conhecidos = null, inicioOuvir = 0;
 function avisarNovos() {
   const chaveR = r => r.id + (r.pago ? "p" : "");
-  const atuais = [...reservas.filter(r => r.status === "pendente"), ...pacs.filter(p => p.status === "aguardando").map(p => ({ ...p, id: p.cod, serv: p.tipo, dia: chave(new Date()), hora: "" }))];
+  const atuais = [...reservas.filter(r => r.status === "pendente"), ...pacs.filter(p => p.status === "aguardando").map(p => ({ ...p, id: p.cod, serv: p.tipo, dia: chave(new Date()), hora: "" })),
+    ...Object.values(trocas).filter(t => t.status === "pendente" && Date.now() - ms(t.criado) < 15 * 60e3).map(t => ({ ...t, id: "t" + t.id + ms(t.criado), ped: t.id, ehTroca: true }))];
   if (conhecidos && Date.now() - inicioOuvir > 5000) {
     const novos = atuais.filter(r => !conhecidos.has(chaveR(r)));
     if (novos.length) {
       try { const ac = new (window.AudioContext || window.webkitAudioContext)(); [0, .18].forEach(t => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.value = .15; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + .12); }); } catch (e) {}
       try { navigator.vibrate?.([120, 80, 120]); } catch (e) {}
-      try { if (window.Notification && Notification.permission === "granted") novos.forEach(r => new Notification(r.pago ? "Cliente informou pagamento" : "Novo pedido de agendamento", { body: `${r.nome} · ${servLbl(r)} · ${dm(r.dia)} às ${r.hora}` })); } catch (e) {}
+      novos.forEach(r => { if (+r.parte > 1) return; // pedido dividido em vários horários: um aviso só
+        const tipo = r.ehTroca ? "troca" : !r.servs ? (r.pago ? "pacpago" : "pacote") : r.pago && !r.pacote && +cfg.sinal > 0 ? "pago" : "pedido";
+        avisos.mostrarAviso(tipo, r.ped || r.id, textoAviso(tipo, { ...r, serv: r.ehTroca ? resDaTroca(r)?.serv : servLbl(r) }, "unhas")).catch(e => console.warn("aviso:", e)); });
     }
   }
   conhecidos = new Set(atuais.map(chaveR));
 }
+/* ---------- avisos no celular (avisos.js), aparelho por aparelho ---------- */
+window.STUDIO = { sid: "app", firebase: firebaseConfig }; // avisos.js lê daqui; "app" é o mesmo SID_UNICO da função do servidor
+const bancoAvisos = { salvar: (reg, d) => setDoc(doc(db, "aparelhos", reg), { ...d, visto: serverTimestamp() }), apagar: reg => writeBatch(db).delete(doc(db, "aparelhos", reg)).commit() };
+const ehEquipe = () => !!user && user.providerData.some(p => p.providerId === "password"); // a conta Google da cliente não recebe avisos
+/** Quadro "Avisos no celular", em Ajustes. */
+function vAvisosAj() {
+  const fechado = avisos.noAr;
+  return `<div class="box"><h3>🔔 Avisos no celular</h3><p class="st">Receba um aviso quando chegar pedido novo, pagamento informado ou pedido de troca${fechado ? ", mesmo com o app fechado" : ". Por enquanto, só com o app aberto"}. Cada aparelho é ligado separado: abra o app nele e ligue aqui.</p>
+  ${{ ligado: `<p class="note" style="color:var(--ok);font-weight:600">Ligado neste aparelho.</p>${fechado ? `<div class="row"><button type="button" class="btn w" data-act="avdesliga">Desligar neste aparelho</button></div>` : `<div class="row"><button type="button" class="btn w" data-act="avteste">Mostrar um aviso de teste</button></div><p class="st">Para desligar, use Notificações nas configurações do celular.</p>`}`,
+    desligado: `<div class="row"><button type="button" class="btn p w" data-act="avliga">Ligar avisos neste aparelho</button></div>`,
+    bloqueado: `<p class="note" style="color:var(--warn);font-weight:600">As notificações estão bloqueadas neste aparelho.</p><p class="st">Abra as configurações do celular, procure este app (ou o navegador) em Notificações e permita. Depois volte aqui.</p>`,
+    instalar: `<p class="note"><b>No iPhone, os avisos só funcionam com o app na tela inicial.</b></p><ol class="st"><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone novo e entre na sua conta.</li><li>Volte em Ajustes, Avisos no celular, e toque em Ligar. Precisa do iOS 16.4 ou mais novo.</li></ol>`,
+    semsuporte: `<p class="note">Este navegador não recebe avisos. No Android e no computador, use o Chrome. No iPhone, atualize o iOS.</p>` }[avisos.estado()]}
+  <p class="st" style="margin-bottom:0">O aviso pode aparecer na tela bloqueada, com o nome da cliente, o procedimento, o dia e a hora. Nunca mostra telefone, valor nem ficha.</p></div>`;
+}
+/** Toque no aviso: abre Pedidos e mostra o pedido. alvoPed fica guardado até os pedidos chegarem do servidor. */
+let alvoPed = new URLSearchParams(location.search).get("pedido") || "";
+function abrirPedido(id) {
+  alvoPed = id; ui.tab = "pedidos"; ui.cli = null; salvaUI(); render();
+  setTimeout(() => { if (alvoPed !== id || sheetAberta) return; alvoPed = ""; abrirReserva(id); }, 6000); // já resolvido ou com prazo vencido: abre a ficha do horário
+}
+function mostraAlvo() {
+  const el = alvoPed && document.querySelector(`[data-ped="${CSS.escape(alvoPed)}"]`); if (!el) return;
+  alvoPed = ""; el.scrollIntoView({ block: "center" }); el.style.outline = "3px solid var(--acc)"; el.style.outlineOffset = "2px";
+}
+if (alvoPed) { history.replaceState(null, "", location.pathname); ui.tab = "pedidos"; }
+navigator.serviceWorker?.addEventListener("message", ev => { if (ev.data && typeof ev.data.abrirPedido === "string" && user) abrirPedido(ev.data.abrirPedido); });
 const pendentes = () => reservas.filter(r => r.status === "pendente" && r.dia >= hoje()).sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora));
 function listaClientes() {
   const m = { ...clientes };
@@ -1141,6 +1174,7 @@ function render() {
   const st = document.getElementById("strip");
   if (st) { if (sx != null) st.scrollLeft = sx; else st.querySelector("[aria-current=true]")?.scrollIntoView({ inline: "center", block: "nearest" }); }
   scrollTo(0, y);
+  if (alvoPed && ui.tab === "pedidos") setTimeout(mostraAlvo);
 }
 document.addEventListener("focusout", () => setTimeout(() => { if (pendRender && !sheetAberta && !document.activeElement?.matches?.("input,textarea,select")) { pendRender = false; render(); } }, 50));
 
@@ -1191,17 +1225,18 @@ function linhaValores(r) {
 }
 function vAvisos() {
   const ab = reservas.filter(emAberto).sort((a, b) => (b.pago ? 1 : 0) - (a.pago ? 1 : 0) || ms(a.criado) - ms(b.criado)), es = estornos(), cp = compras();
-  const cartCompra = cp.map(p => `<div class="ped" style="background:${p.pago ? "var(--okbg)" : "var(--warnbg)"};border-color:transparent">
+  const cartCompra = cp.map(p => `<div class="ped" data-ped="${p.cod}" style="background:${p.pago ? "var(--okbg)" : "var(--warnbg)"};border-color:transparent">
     <b>${p.pago ? "Compra de pacote · cliente informou que pagou" : "Compra de pacote · aguardando pagamento"}</b><br>${esc(p.nome)} · ${esc(p.tipo)} · <b>${reais(p.valor)}</b><br><span class="st">${esc(saldoTxt(p))}</span>
     <div class="st">${p.pago ? `Confira no banco se caiu o Pix de ${reais(p.valor)}.` : "Ainda não informou o pagamento."}</div>
     <div class="row"><button class="btn ok w" data-aprovpac="${p.cod}">Aprovar</button><button class="btn d w" data-recpac="${p.cod}">Recusar</button>${p.fone ? `<a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(p.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div></div>`).join("");
   const tr = trocasAbertas().map(t => { const r = resDaTroca(t), [d0, h0] = String(t.de || "").split(" ");
-    return `<div class="ped" style="background:var(--warnbg);border-color:transparent"><b>🔁 Pedido de troca de horário</b><br>${esc(r?.nome || t.nome || "Cliente")} · ${esc(r?.serv || "")}<br>
+    return `<div class="ped" data-ped="${t.id}" style="background:var(--warnbg);border-color:transparent"><b>🔁 Pedido de troca de horário</b><br>${esc(r?.nome || t.nome || "Cliente")} · ${esc(r?.serv || "")}<br>
     De ${d0 ? `${DS[parse(d0).getDay()]}, ${dm(d0)} às ${esc(h0)}` : "—"} para <b>${DS[parse(t.dia).getDay()]}, ${dm(t.dia)} às ${esc(t.hora)}–${fromM(toM(t.hora) + (+t.dur || G))}</b>
     ${r ? "" : `<div class="st">Não achei o agendamento (pode ter sido cancelado). Recuse para liberar o horário.</div>`}
     <div class="row">${r ? `<button class="btn ok w" data-trocaok="${t.id}">Aprovar troca</button>` : ""}<button class="btn d w" data-trocano="${t.id}">Recusar</button>${r?.fone ? `<a class="btn w" href="https://api.whatsapp.com/send?phone=${foneWa(r.fone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div></div>`; }).join("");
-  if (!ab.length && !es.length && !cp.length) return tr + (window.Notification && Notification.permission === "default" ? `<div class="row" style="margin-top:0;margin-bottom:12px"><button class="btn w" data-act="notif">Ativar aviso de novos pedidos</button></div>` : "");
-  return tr + ab.map(r => `<div class="ped" style="background:${r.pago ? "var(--okbg)" : "var(--warnbg)"};border-color:transparent">
+  const liga = avisos.estado() === "desligado" ? `<div class="row" style="margin-top:0;margin-bottom:12px"><button class="btn w" data-act="avliga">🔔 Ligar avisos de pedidos neste aparelho</button></div>` : "";
+  if (!ab.length && !es.length && !cp.length) return liga + tr;
+  return liga + tr + ab.map(r => `<div class="ped" data-ped="${r.id}" style="background:${r.pago ? "var(--okbg)" : "var(--warnbg)"};border-color:transparent">
     <b>${r.pacote ? "Agendamento pelo pacote" : r.pago ? "Cliente informou que pagou o sinal" : "Novo pedido · aguardando pagamento"}</b><br>
     ${esc(r.nome)} · ${esc(servLbl(r))}<br>${DS[parse(r.dia).getDay()]}, ${dm(r.dia)} · <b>${esc(r.hora)}–${fimDe(r)}</b> · ${reais(totalDe(r))}${passaTxt(r) ? `<br><b style="color:var(--warn)">${passaTxt(r)}</b>` : ""}${fichaChip(r)}${durNovaTxt(r) ? `<div class="st" style="color:var(--warn)">⏱️ ${durNovaTxt(r)}</div>` : ""}${vSugTempo(r)}
     <div class="st">${r.pacote ? `Usa saldo do pacote: ${esc(Object.entries(r.itensPac || {}).map(([k, n]) => n + "x " + k).join(", "))}.` : r.pago ? `Confira se caiu o sinal de ${reais(sinalDe(r))} (Pix no banco ou cartão na InfinitePay).` : `Prazo para pagar: <b class="cd" data-criado="${ms(r.criado)}">${mmss(restaMs(r.criado, cfg))}</b>`}</div>
@@ -3053,6 +3088,7 @@ function vAjustes() {
   <div class="box"><h3>💬 Mensagem para clientes sumidas</h3><p class="st">Vai no botão "Enviar mensagem de saudade" (clientes com mais de ${DIAS_SAUDADE} dias sem vir). Palavras trocadas sozinhas: {nome} primeiro nome · {dias} dias sem vir · {procedimento} último procedimento · {studio} nome do studio · {link} página de agendamento.</p><textarea id="msgsd" style="min-height:220px">${esc(String(c.msgSaudade || "").trim() || MSG_SAUDADE_PADRAO)}</textarea></div>
   <div class="row"><button class="btn p w">Salvar ajustes</button></div></form>
   ${vDivisaoAjustes()}
+  ${vAvisosAj()}
   <div class="box"><h3>Cópia de segurança</h3><p class="st">Baixa um arquivo com tudo do app (agendamentos, clientes, pacotes, horários e ajustes). Guarde no computador ou no OneDrive. Bom fazer uma vez por semana. É mais fácil pelo computador.</p>
   <p class="st">${(() => { let u = ""; try { u = localStorage.getItem("backup-ultimo") || ""; } catch (e) {} return u ? "Última cópia baixada neste aparelho: " + esc(u) : "Nenhuma cópia baixada neste aparelho ainda."; })()}</p>
   <div class="row"><button type="button" class="btn w" data-act="backup">⬇️ Baixar cópia de segurança</button></div></div>
@@ -3540,9 +3576,11 @@ document.addEventListener("click", async ev => {
     <p class="note">No app do banco: Pix → Pix copia e cola → cole. Confira se aparecem o seu nome e R$ 1,00. Pode cancelar sem pagar.</p>
     <div class="row"><button class="btn w" data-act="close">Fechar</button></div>`);
   }
-  if (a === "notif") { try { await Notification.requestPermission(); } catch (e) {} render(); }
+  if (a === "avliga") { b.disabled = true; b.textContent = "Ligando…"; return agir(async () => { if (!await avisos.ligar(bancoAvisos)) throw new Error("o aparelho não deixou mostrar avisos. Veja como liberar em Ajustes, Avisos no celular."); }, "Avisos ligados neste aparelho."); }
+  if (a === "avdesliga") { b.disabled = true; return agir(() => avisos.desligar(bancoAvisos), "Avisos desligados neste aparelho."); }
+  if (a === "avteste") return agir(() => avisos.mostrarAviso("teste", "", { titulo: "Aviso de teste", corpo: "É assim que um pedido novo vai aparecer." }), "Aviso de teste enviado.");
   if (a === "reset") { const em = val("em"); if (!em) { erro = "Digite o e-mail primeiro."; return render(); } try { await sendPasswordResetEmail(auth, em); erro = ""; aviso = "Enviamos um e-mail para criar uma nova senha."; } catch (e) { erro = "Não foi possível enviar: " + e.code; } render(); }
-  if (a === "sair") { pararOuvir.forEach(f => f()); await signOut(auth); }
+  if (a === "sair") { pararOuvir.forEach(f => f()); pararOuvir = []; await avisos.desligar(bancoAvisos).catch(e => console.warn("avisos:", e)); await signOut(auth); }
   if (a === "novo") abrirAgendar({ dia });
   if (a === "urgabrir") return abrirUrgente();
   if (a === "urglimpa") { delete ui.urgR; salvaUI(); fecharSheet(); return render(); }
@@ -3745,7 +3783,11 @@ setInterval(() => { document.querySelectorAll("[data-crono]").forEach(el => { co
 setInterval(() => { let fim = false; document.querySelectorAll(".cd").forEach(el => { const m = restaMs(+el.dataset.criado, cfg); el.textContent = mmss(m); if (m <= 0) fim = true; }); if (fim && !sheetAberta) render(); }, 1000);
 
 if (!configurado) render();
-else onAuthStateChanged(auth, u => { user = u; erro = ""; if (u) ouvir(); render(); });
+else onAuthStateChanged(auth, u => {
+  user = u; erro = ""; if (u) ouvir(); render();
+  avisos.conferir(bancoAvisos, ehEquipe()).catch(e => console.warn("avisos:", e));
+  if (u && alvoPed) abrirPedido(alvoPed);
+});
 </script>
 </body>
 </html>

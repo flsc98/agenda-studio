@@ -1,13 +1,13 @@
 /* Service worker do app (clientes e Carol).
    Sempre busca a versão mais nova na internet; o que ficou guardado só é usado sem internet.
    Firebase, fontes e outros sites não passam por aqui. */
-const CACHE = "agenda-studio-v5";
+const CACHE = "agenda-studio-v5", GUARDA = "avisos-aparelho"; // GUARDA: se este aparelho recebe avisos (avisos.js)
 
 self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (k !== CACHE && k !== GUARDA) await caches.delete(k);
     await self.clients.claim();
   })());
 });
@@ -46,5 +46,29 @@ self.addEventListener("fetch", (e) => {
       if (navegar) return new Response(SEM_INTERNET, { headers: { "Content-Type": "text/html; charset=utf-8" } });
       throw err;
     }
+  })());
+});
+
+/* ---------- avisos (avisos.js) ---------- */
+// Chegou do servidor, com o app aberto ou fechado. Só mostra se os avisos estiverem ligados neste aparelho.
+self.addEventListener("push", (e) => e.waitUntil((async () => {
+  let d; try { d = e.data.json().data; } catch (err) { return; }
+  if (!d || !d.sid || !d.titulo) return;
+  const g = await caches.match("/" + GUARDA, { cacheName: GUARDA }), meu = g && (await g.json()).sid;
+  if (meu !== d.sid) return;
+  await self.registration.showNotification(d.titulo, { body: d.corpo || "", tag: [d.sid, d.id, d.tipo].join(":"), icon: new URL("icones/admin-192.png", self.registration.scope).href, data: { sid: d.sid, id: d.id } });
+})()));
+
+// Toque no aviso: usa a janela do Gerenciamento que já está aberta ou abre uma.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const { sid, id } = e.notification.data || {};
+  if (!sid) return;
+  e.waitUntil((async () => {
+    const pasta = new URL("gestao/", self.registration.scope).pathname;
+    const js = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const j = js.find((c) => new URL(c.url).pathname.startsWith(pasta));
+    if (j) { j.postMessage({ abrirPedido: id || "" }); try { return await j.focus(); } catch (err) { /* o navegador não deixou: abre outra */ } }
+    return self.clients.openWindow(pasta + "?pedido=" + encodeURIComponent(id || ""));
   })());
 });
