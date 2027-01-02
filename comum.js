@@ -263,6 +263,21 @@ export function normalizaCfg(c) {
 export const categorias = cfg => { const l = [...new Set(cfg.servicos.map(s => s.cat || "Outros"))]; return l.sort((a, b) => (FILTROS.indexOf(a) + 99) % 99 - (FILTROS.indexOf(b) + 99) % 99); };
 
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/* ---------- formato dos dados lidos ----------
+ * Datas, horas, códigos e números nunca têm estes sinais; os textos (nome, observações, procedimentos) não mudam aqui. */
+const SINAIS = /[<>"'`&]/g;
+const CAMPOS_FMT = new Set(["dia", "hora", "ini", "fim", "de", "ate", "desde", "st", "status", "cid", "ag", "cod", "pac", "pacote", "tr", "uid", "grupo", "horarioAnterior",
+  "dur", "total", "valor", "preco", "normal", "acrescimo", "acrHora", "parte", "partes", "validadeDias", "itens", "saldo", "itensPac"]);
+/** Devolve os dados de um documento com esses campos no formato certo (o que já está certo fica igual). */
+export function limpaDados(v, fmt = false) {
+  if (typeof v === "string") return fmt ? v.replace(SINAIS, "") : v;
+  if (Array.isArray(v)) return v.map(x => limpaDados(x, fmt));
+  if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype)
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, limpaDados(x, fmt || CAMPOS_FMT.has(k))]));
+  return v;
+}
+/** Lê uma coleção: [[id, dados], …], sem documentos de id inválido. */
+export function lerDocs(s, op) { const l = []; s.forEach(d => { if (d.id.search(SINAIS) < 0) l.push([d.id, limpaDados(d.data(op))]); }); return l; }
 export const pad = n => String(n).padStart(2, "0");
 export const chave = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 export const parse = k => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };

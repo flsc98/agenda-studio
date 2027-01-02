@@ -72,8 +72,8 @@ setTimeout(() => { const p = document.querySelector("#app .st"); if (p && /Carre
 <script type="module">
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, documentId, writeBatch, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
-  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, campoFone, lerFone, ajustaFone, erroFone, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, ehManutFora, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.33";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, limpaDados, categorias, FILTROS, esc, hoje, somaDias, parse, DS, DL, dm, reais, foneWa, soDigitos, idHorario, idCliente, pixCopiaCola,
+  resumo, faixa, tempo, iniciosLivres, blocosDe, fromM, toM, prazoMin, pad, ms, campoFone, lerFone, ajustaFone, erroFone, diaEspecial, acrescimoDia, linkAgenda, codigo, linkIcs, negrito, fmtFone, alvosAdic, servsComAdics, rotulosItens, servTexto, adicsPara, ehManutFora, notaAdic, acrescimoHora, faixaHora, faixaAtend, acrescimoAtend, exib, exibTexto, porUnha, qtdUnhas, precoTxt } from "../comum.js?v=5.34";
 
 const app = document.getElementById("app"), bag = document.getElementById("bag");
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -131,7 +131,7 @@ async function carregar() {
 function ouvirPacotes() {
   codigos.forEach(cod => onSnapshot(doc(db, "pacotes", cod), s => {
     if (!s.exists()) { delete pacotes[cod]; codigos = codigos.filter(c => c !== cod); ls.set("meus-pacotes", codigos); }
-    else pacotes[cod] = { cod, ...s.data() };
+    else pacotes[cod] = { cod, ...limpaDados(s.data()) };
     if (!ui.enviando && ui.passo !== 3) render();
   }, () => {}));
 }
@@ -649,7 +649,7 @@ async function comprarPacote(ev) {
     await setDoc(doc(db, "pacotes", cod), { nome, fone, cid: idCliente(fone, nome), tipo: pk.nome, itens: pk.itens, saldo: pk.itens, valor: pk.preco, validadeDias: pk.validade, status: "aguardando", pago: false, criado: serverTimestamp(), ...(conta ? { uid: conta.uid } : {}) });
     codigos.push(cod); ls.set("meus-pacotes", codigos);
     ui.compra = { cod, tipo: pk.nome, valor: pk.preco, validade: pk.validade, nome };
-    onSnapshot(doc(db, "pacotes", cod), s => { if (s.exists()) { pacotes[cod] = { cod, ...s.data() }; render(); } }, () => {});
+    onSnapshot(doc(db, "pacotes", cod), s => { if (s.exists()) { pacotes[cod] = { cod, ...limpaDados(s.data()) }; render(); } }, () => {});
   } catch (e) { console.error(e); ui.erro = "Não foi possível registrar a compra. Tente de novo."; }
   ui.enviando = false; render(); scrollTo(0, 0);
 }

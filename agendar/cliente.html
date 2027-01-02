@@ -59,7 +59,7 @@ details[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 <script type="module">
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, collection, query, where, getDocs, writeBatch, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { db, auth, configurado, CFG_PADRAO, normalizaCfg, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM, campoFone, lerFone, ajustaFone, erroFone } from "../comum.js?v=5.33";
+import { db, auth, configurado, CFG_PADRAO, normalizaCfg, limpaDados, esc, hoje, parse, DS, DL, dm, reais, foneWa, toM, ms, linkAgenda, chave, linkIcs, negrito, pixCopiaCola, opcoesCartao, exib, iniciosLivres, blocosDe, somaDias, idHorario, fromM, campoFone, lerFone, ajustaFone, erroFone } from "../comum.js?v=5.34";
 
 /*
  * cliente.html?ag=código  → um agendamento (link da mensagem de confirmação), sem login
@@ -81,18 +81,18 @@ let ui = { mudar: null, pix: null, todos: false, erro: "", entrando: false, verA
 let pararArea = null, pararPac = [], pararPedido = [], pedido = undefined;
 
 /* ---------- dados ---------- */
-if (configurado && qAg) onSnapshot(doc(db, "agend", qAg), s => { agd = s.exists() ? s.data() : null; render(); }, e => { console.error(e); agd = null; render(); });
+if (configurado && qAg) onSnapshot(doc(db, "agend", qAg), s => { agd = s.exists() ? limpaDados(s.data()) : null; render(); }, e => { console.error(e); agd = null; render(); });
 
 function ouvirArea() {
   if (pararArea) pararArea(); pararArea = null; pararPac.forEach(f => f()); pararPac = [];
   if (!conta || !cod) { area = null; return render(); }
   area = undefined; render();
   pararArea = onSnapshot(doc(db, "areas", cod), s => {
-    area = s.exists() ? s.data() : null;
+    area = s.exists() ? limpaDados(s.data()) : null;
     if (area) {
       ls.set("minha-area-dados", { nome: area.nome, fone: area.fone }); // a página de agendamento já preenche nome e WhatsApp
       pararPac.forEach(f => f()); pararPac = [];
-      (area.pacotes || []).forEach(c => pararPac.push(onSnapshot(doc(db, "pacotes", c), p => { if (p.exists()) pacotes[c] = { cod: c, ...p.data() }; else delete pacotes[c]; render(); }, () => {})));
+      (area.pacotes || []).forEach(c => pararPac.push(onSnapshot(doc(db, "pacotes", c), p => { if (p.exists()) pacotes[c] = { cod: c, ...limpaDados(p.data()) }; else delete pacotes[c]; render(); }, () => {})));
     }
     render();
   }, e => { console.warn(e); area = null; render(); });
@@ -171,7 +171,7 @@ const convite = (titulo, txtBtn) => `<div class="box convite"><h3>${titulo}</h3>
 
 /* ---------- pedido de troca de horário (só com mais de 48 h; a Carol aprova) ---------- */
 let trocas = {}, ouvTr = {}, cards = {}, dd = {}, oc = {};
-function ouvirTroca(ag) { if (!ag || ouvTr[ag] || !configurado) return; ouvTr[ag] = onSnapshot(doc(db, "trocas", ag), s => { trocas[ag] = s.exists() ? s.data() : null; render(); }, () => { trocas[ag] = null; }); }
+function ouvirTroca(ag) { if (!ag || ouvTr[ag] || !configurado) return; ouvTr[ag] = onSnapshot(doc(db, "trocas", ag), s => { trocas[ag] = s.exists() ? limpaDados(s.data()) : null; render(); }, () => { trocas[ag] = null; }); }
 async function carregarAgenda() {
   const ini = hoje(), fim = somaDias(ini, (cfg.diasVisiveis || 15) - 1);
   const [ds, os] = await Promise.all([getDocs(query(collection(db, "dias"), where(documentId(), ">=", ini), where(documentId(), "<=", fim))),
